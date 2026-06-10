@@ -6,6 +6,11 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release etiketi (örn. v0.1.0). Doldurulursa kurulum dosyası GitHub Releases'e yayınlanır."
+        required: false
+        default: ""
 
 jobs:
   frontend:
@@ -54,14 +59,30 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      # Yalnızca v* etiketinde: kurulum dosyasını GitHub Releases'e yayınla
-      # (Releases sekmesinden doğrudan, tek tıkla indirilebilir .exe)
+      # Yayınlanacak etiketi belirle: v* etiketi push'u veya elle girilen release_tag
+      - name: Release etiketini belirle
+        id: rel
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          elif [[ -n "${{ inputs.release_tag }}" ]]; then
+            echo "tag=${{ inputs.release_tag }}" >> "$GITHUB_OUTPUT"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Kurulum dosyasını GitHub Releases'e yayınla
+      # (Releases sekmesinden doğrudan, tek tıkla indirilebilir .exe).
+      # Etiket yoksa action onu otomatik oluşturur.
       - name: GitHub Release yayınla
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.rel.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          name: UpdateFlow ${{ github.ref_name }}
-          tag_name: ${{ github.ref_name }}
+          name: UpdateFlow ${{ steps.rel.outputs.tag }}
+          tag_name: ${{ steps.rel.outputs.tag }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
