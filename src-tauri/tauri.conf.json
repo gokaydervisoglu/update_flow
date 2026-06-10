@@ -36,10 +36,12 @@
       "icons/icon.ico"
     ],
     "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
       "nsis": {
         "languages": ["Turkish", "English"],
-        "installMode": "currentUser",
-        "installWebview2Mode": "downloadBootstrapper"
+        "installMode": "currentUser"
       }
     }
   }
