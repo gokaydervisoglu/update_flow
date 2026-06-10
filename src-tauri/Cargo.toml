@@ -1,6 +1,6 @@
 [package]
 name = "updateflow"
-version = "0.1.0"
+version = "0.2.0"
 description = "Windows için modern güncelleme merkezi (winget, Windows Update, GPU sürücüleri)"
 authors = ["gokaydervisoglu"]
 edition = "2021"

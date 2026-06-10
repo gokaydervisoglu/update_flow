@@ -33,6 +33,8 @@ interface Store {
   gpus: GpuInfo[];
   sys: SystemInfo | null;
   wingetVer: string | null;
+  /** null = henüz kontrol edilmedi, false = winget yok, true = mevcut */
+  wingetAvailable: boolean | null;
 
   logs: LogLine[];
   clearLogs: () => void;
@@ -76,6 +78,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [gpus, setGpus] = useState<GpuInfo[]>([]);
   const [sys, setSys] = useState<SystemInfo | null>(null);
   const [wingetVer, setWingetVer] = useState<string | null>(null);
+  const [wingetAvailable, setWingetAvailable] = useState<boolean | null>(null);
 
   const [logs, setLogs] = useState<LogLine[]>([]);
   const [upgrading, setUpgrading] = useState(false);
@@ -170,7 +173,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     api.systemInfo().then(setSys).catch(() => {});
     api.gpuInfo().then(setGpus).catch(() => {});
-    api.wingetVersion().then(setWingetVer).catch(() => {});
+    api.wingetVersion()
+      .then((v) => { setWingetVer(v); setWingetAvailable(true); })
+      .catch(() => { setWingetAvailable(false); });
   }, []);
 
   const refreshWinget = useCallback(async () => {
@@ -296,6 +301,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         gpus,
         sys,
         wingetVer,
+        wingetAvailable,
         logs,
         clearLogs,
         upgrading,
