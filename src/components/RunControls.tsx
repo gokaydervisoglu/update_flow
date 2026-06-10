@@ -1,0 +1,92 @@
+import { useState } from "react";
+import { Loader2, OctagonX, CheckCircle2, XCircle, Clock, Ban } from "lucide-react";
+import { useStore } from "../store";
+import { Badge, Button } from "./ui";
+import type { PkgRunState } from "../types";
+
+/** Güncelleme sürerken görünen iki kademeli iptal butonu. */
+export function CancelButton() {
+  const { upgrading, cancelling, cancel } = useStore();
+  const [open, setOpen] = useState(false);
+
+  if (!upgrading) return null;
+
+  return (
+    <div className="relative">
+      <Button
+        variant="danger"
+        busy={cancelling}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <OctagonX size={15} /> İptal
+      </Button>
+      {open && !cancelling && (
+        <div className="absolute right-0 top-full z-20 mt-2 w-80 rounded-xl border border-slate-700 bg-slate-900 p-1.5 shadow-2xl shadow-black/50">
+          <button
+            onClick={() => {
+              setOpen(false);
+              void cancel(false);
+            }}
+            className="w-full rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-slate-800"
+          >
+            <p className="text-sm font-medium text-slate-200">
+              Sırayı durdur <span className="text-emerald-400">(önerilen)</span>
+            </p>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Mevcut paketin kurulumu tamamlanır, sıradakiler başlamaz.
+            </p>
+          </button>
+          <button
+            onClick={() => {
+              setOpen(false);
+              void cancel(true);
+            }}
+            className="w-full rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-rose-500/10"
+          >
+            <p className="text-sm font-medium text-rose-300">Zorla durdur</p>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Aktif kurulum hemen kesilir; o paket yarım kalabilir.
+            </p>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Paket satırındaki çalışma durumu rozeti. */
+export function PkgStatusBadge({ state }: { state: PkgRunState }) {
+  switch (state.status) {
+    case "queued":
+      return (
+        <Badge>
+          <Clock size={11} className="mr-1" /> Sırada
+        </Badge>
+      );
+    case "running":
+      return (
+        <Badge tone="violet">
+          <Loader2 size={11} className="mr-1 animate-spin" />
+          Güncelleniyor{state.percent !== undefined ? ` %${state.percent}` : "…"}
+        </Badge>
+      );
+    case "success":
+      return (
+        <Badge tone="green">
+          <CheckCircle2 size={11} className="mr-1" /> Güncellendi
+        </Badge>
+      );
+    case "failed":
+      return (
+        <Badge tone="rose">
+          <XCircle size={11} className="mr-1" /> Başarısız
+        </Badge>
+      );
+    case "cancelled":
+      return (
+        <Badge tone="amber">
+          <Ban size={11} className="mr-1" /> İptal edildi
+        </Badge>
+      );
+  }
+}

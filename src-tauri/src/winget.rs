@@ -115,6 +115,25 @@ fn parse_row(row: &[char], cols: &[usize]) -> Option<WingetPackage> {
     })
 }
 
+/// winget ilerleme satırından yüzdeyi çıkarır ("  ██████  47%", "12.5 %" vb.).
+pub fn extract_percent(line: &str) -> Option<u8> {
+    let idx = line.rfind('%')?;
+    let num: String = line[..idx]
+        .chars()
+        .rev()
+        .skip_while(|c| c.is_whitespace())
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    let value: f32 = num.parse().ok()?;
+    if !(0.0..=100.0).contains(&value) {
+        return None;
+    }
+    Some(value.round() as u8)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,5 +176,15 @@ Discord             Discord.Discord    1.0.9151  1.0.9155       winget
     fn empty_output_yields_no_packages() {
         assert!(parse_upgrade_table("No installed package found.").is_empty());
         assert!(parse_upgrade_table("").is_empty());
+    }
+
+    #[test]
+    fn extracts_percent_from_progress_lines() {
+        assert_eq!(extract_percent("  ██████████░░░░  47%"), Some(47));
+        assert_eq!(extract_percent("12.5 %"), Some(13));
+        assert_eq!(extract_percent("100%"), Some(100));
+        assert_eq!(extract_percent("1.2 MB / 24.0 MB"), None);
+        assert_eq!(extract_percent("İndiriliyor https://example.com"), None);
+        assert_eq!(extract_percent("%"), None);
     }
 }

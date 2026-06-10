@@ -5,10 +5,13 @@ mod winget;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(commands::UpgradeState::default())
         .invoke_handler(tauri::generate_handler![
             commands::winget_version,
             commands::winget_list_upgrades,
             commands::winget_upgrade,
+            commands::cancel_upgrade,
+            commands::launch_nvidia_app,
             commands::windows_updates_scan,
             commands::windows_update_start_install,
             commands::open_windows_update_settings,

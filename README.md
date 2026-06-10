@@ -8,6 +8,9 @@
 
 - 📊 **Genel Bakış paneli** — bekleyen tüm güncellemeleri (uygulama + Windows + sürücü) tek bakışta görün, **Tümünü Güncelle** ile tek tıkla kurun.
 - 📦 **Uygulama güncellemeleri (winget)** — yüklü paketlerin yeni sürümlerini listeler; arama, tekli/çoklu seçim veya toplu güncelleme. Türkçe ve İngilizce winget çıktısıyla uyumludur.
+- 🚦 **Paket bazlı canlı durum** — toplu güncellemede her paket sırayla işlenir; satırında *Sırada → Güncelleniyor (% ilerleme) → Güncellendi/Başarısız* rozeti görünür, biten paketler "Bu oturumda güncellendi" listesinde kalır.
+- ⏹ **İptal** — süren güncelleme iki kademeyle durdurulabilir: *Sırayı durdur* (mevcut paket biter, güvenli) veya *Zorla durdur* (aktif süreç hemen kesilir).
+- 🚀 **NVIDIA App otomasyonu** — NVIDIA paketi güncellenince NVIDIA App otomatik açılır (kapatılabilir); Sürücüler sekmesinden tek tıkla da açılır.
 - 🪟 **Windows Update** — Microsoft Update kataloğunu COM API üzerinden tarar (KB numarası, boyut, önem derecesi); yüklemeyi USO istemcisiyle tetikler veya sizi doğru Ayarlar sayfasına götürür.
 - 🎮 **Sürücüler / GPU** — ekran kartlarını ve sürücü sürümlerini gösterir; NVIDIA WDDM sürümünü bilinen `560.94` biçimine çevirir, NVIDIA App / GeForce Experience'ı winget üzerinden günceller.
 - 📜 **Canlı işlem günlüğü** — winget çıktısı (indirme yüzdesi dahil) gerçek zamanlı olarak arayüze akar.
