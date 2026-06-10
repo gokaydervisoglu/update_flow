@@ -17,6 +17,8 @@ export const api = {
   wingetUpgrade: (ids: string[]) => invoke<boolean>("winget_upgrade", { ids }),
   /** force=false: mevcut paket biter, sıra durur. force=true: süreç hemen öldürülür. */
   cancelUpgrade: (force: boolean) => invoke<void>("cancel_upgrade", { force }),
+  /** Sahipsiz kalanlar dahil TÜM winget süreçlerini ağaçlarıyla sonlandırır. */
+  killAllWinget: () => invoke<string>("kill_all_winget"),
   launchNvidiaApp: () => invoke<string>("launch_nvidia_app"),
   windowsUpdatesScan: () => invoke<WindowsUpdateItem[]>("windows_updates_scan"),
   windowsUpdateStartInstall: () => invoke<boolean>("windows_update_start_install"),

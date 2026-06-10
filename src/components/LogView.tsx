@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { ScrollText, Trash2 } from "lucide-react";
 import { useStore } from "../store";
 import { Button, Card, EmptyState, cx } from "./ui";
-import { CancelButton } from "./RunControls";
+import { CancelButton, KillWingetButton } from "./RunControls";
 
 export function LogView() {
   const { logs, clearLogs, upgrading } = useStore();
@@ -21,6 +21,7 @@ export function LogView() {
         </div>
         <div className="flex items-center gap-2">
           <CancelButton />
+          <KillWingetButton />
           <Button variant="ghost" onClick={clearLogs} disabled={logs.length === 0}>
             <Trash2 size={15} /> Temizle
           </Button>

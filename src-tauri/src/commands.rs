@@ -171,17 +171,57 @@ pub async fn cancel_upgrade(app: AppHandle, force: bool) -> Result<(), String> {
     state.cancel_requested.store(true, Ordering::SeqCst);
     if force {
         state.force_kill.store(true, Ordering::SeqCst);
-        let mut guard = state
-            .child
-            .lock()
-            .map_err(|_| "İptal durumu kilitlenemedi".to_string())?;
-        if let Some(child) = guard.as_mut() {
-            child
-                .kill()
-                .map_err(|e| format!("winget süreci durdurulamadı: {e}"))?;
-        }
+        kill_active_child(&state);
     }
     Ok(())
+}
+
+/// Aktif winget alt sürecini, başlattığı kurulum süreçleriyle birlikte
+/// (süreç ağacı) sonlandırır. Uygulama kapanışında da çağrılır.
+pub fn kill_active_child(state: &UpgradeState) {
+    let Ok(mut guard) = state.child.lock() else {
+        return;
+    };
+    if let Some(child) = guard.as_mut() {
+        let pid = child.id().to_string();
+        let _ = hidden_command("taskkill")
+            .args(["/F", "/T", "/PID", &pid])
+            .status();
+        let _ = child.kill();
+    }
+}
+
+/// Sistemdeki TÜM winget süreçlerini (önceki oturumdan sahipsiz kalanlar
+/// dahil) süreç ağaçlarıyla birlikte sonlandırır ve kuyruktaki işlemleri
+/// iptal eder.
+#[tauri::command]
+pub async fn kill_all_winget(app: AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<UpgradeState>();
+        let state = state.inner();
+        state.cancel_requested.store(true, Ordering::SeqCst);
+        state.force_kill.store(true, Ordering::SeqCst);
+        kill_active_child(state);
+
+        let out = hidden_command("taskkill")
+            .args(["/F", "/T", "/IM", "winget.exe"])
+            .output()
+            .map_err(|e| format!("taskkill çalıştırılamadı: {e}"))?;
+        if out.status.success() {
+            Ok("Tüm winget süreçleri durduruldu.".to_string())
+        } else if out.status.code() == Some(128) {
+            // 128: eşleşen süreç yok
+            Ok("Çalışan winget süreci bulunamadı.".to_string())
+        } else {
+            let err = String::from_utf8_lossy(&out.stderr);
+            Err(format!(
+                "winget süreçleri durdurulamadı: {}",
+                err.trim()
+            ))
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn emit(app: &AppHandle, line: String, kind: &str) {

@@ -4,9 +4,9 @@ import { useStore } from "../store";
 import { Badge, Button } from "./ui";
 import type { PkgRunState } from "../types";
 
-/** Güncelleme sürerken görünen iki kademeli iptal butonu. */
+/** Güncelleme sürerken görünen kademeli iptal butonu. */
 export function CancelButton() {
-  const { upgrading, cancelling, cancel } = useStore();
+  const { upgrading, cancelling, cancel, killWinget } = useStore();
   const [open, setOpen] = useState(false);
 
   if (!upgrading) return null;
@@ -48,9 +48,49 @@ export function CancelButton() {
               Aktif kurulum hemen kesilir; o paket yarım kalabilir.
             </p>
           </button>
+          <button
+            onClick={() => {
+              setOpen(false);
+              void killWinget();
+            }}
+            className="w-full rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-rose-500/10"
+          >
+            <p className="text-sm font-medium text-rose-300">
+              Tümünü durdur (winget'i kapat)
+            </p>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Sistemdeki bütün winget süreçleri, başlattıkları kurulumlarla
+              birlikte sonlandırılır.
+            </p>
+          </button>
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Sistemdeki tüm winget süreçlerini durduran bağımsız buton. Güncelleme
+ * sürmüyorken de görünür — önceki oturumdan arkada kalmış winget'leri
+ * temizlemek için.
+ */
+export function KillWingetButton() {
+  const { killWinget, cancelling } = useStore();
+  const [busy, setBusy] = useState(false);
+
+  const run = async () => {
+    setBusy(true);
+    try {
+      await killWinget();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Button variant="ghost" busy={busy || cancelling} onClick={run}>
+      <OctagonX size={15} className="text-rose-400" /> winget'i Durdur
+    </Button>
   );
 }
 

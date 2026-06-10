@@ -48,6 +48,8 @@ interface Store {
 
   cancelling: boolean;
   cancel: (force: boolean) => Promise<void>;
+  /** Sahipsiz kalanlar dahil tüm winget süreçlerini durdurur. */
+  killWinget: () => Promise<void>;
 
   openNvidiaAfterUpdate: boolean;
   setOpenNvidiaAfterUpdate: (v: boolean) => void;
@@ -262,6 +264,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [pushLog],
   );
 
+  const killWinget = useCallback(async () => {
+    if (upgradingRef.current) setCancelling(true);
+    try {
+      const msg = await api.killAllWinget();
+      pushLog(`⛔ ${msg}`, "info");
+    } catch (e) {
+      pushLog(`winget durdurulamadı: ${errText(e)}`, "error");
+      setCancelling(false);
+    }
+  }, [pushLog]);
+
   const clearLogs = useCallback(() => setLogs([]), []);
 
   // İlk açılışta winget taramasını başlat
@@ -292,6 +305,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         lastRun,
         cancelling,
         cancel,
+        killWinget,
         openNvidiaAfterUpdate,
         setOpenNvidiaAfterUpdate,
       }}
