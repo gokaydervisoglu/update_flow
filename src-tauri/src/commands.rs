@@ -79,7 +79,15 @@ pub async fn winget_version() -> Result<String, String> {
     let out = hidden_command("winget")
         .arg("--version")
         .output()
-        .map_err(|e| format!("winget bulunamadı: {e}"))?;
+        .map_err(|_| {
+            "winget (App Installer) bu bilgisayarda bulunamadı.\n\
+             Windows 11'de yerleşik gelir. Windows 10 kullanıyorsanız\n\
+             Microsoft Store'dan 'App Installer' uygulamasını yükleyin:\n\
+             https://aka.ms/getwinget".to_string()
+        })?;
+    if !out.status.success() || out.stdout.is_empty() {
+        return Err("winget çalıştırılamadı — App Installer yüklü olduğundan emin olun.".to_string());
+    }
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
