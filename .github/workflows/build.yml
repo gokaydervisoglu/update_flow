@@ -23,6 +23,9 @@ jobs:
   windows:
     name: Windows installer (NSIS)
     runs-on: windows-latest
+    # Release oluşturabilmek için yazma izni gerekir
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -39,6 +42,9 @@ jobs:
         working-directory: src-tauri
       - name: Tauri build
         run: npm run tauri build
+
+      # Her çalışmada: kurulum dosyasını Actions artefaktı olarak sakla
+      # (Actions sekmesinden, zip içinde indirilebilir; 30 gün saklanır)
       - name: Installer artefaktını yükle
         uses: actions/upload-artifact@v4
         with:
@@ -47,3 +53,16 @@ jobs:
             src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
           retention-days: 30
+
+      # Yalnızca v* etiketinde: kurulum dosyasını GitHub Releases'e yayınla
+      # (Releases sekmesinden doğrudan, tek tıkla indirilebilir .exe)
+      - name: GitHub Release yayınla
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: UpdateFlow ${{ github.ref_name }}
+          tag_name: ${{ github.ref_name }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            src-tauri/target/release/bundle/nsis/*.exe
