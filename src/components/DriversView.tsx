@@ -1,0 +1,121 @@
+import { Cpu, Zap, Gauge } from "lucide-react";
+import { nvidiaFriendlyVersion } from "../lib/api";
+import { useStore } from "../store";
+import { Badge, Button, Card, EmptyState } from "./ui";
+
+/** winget'te bilinen GPU/sürücü araçları */
+const NVIDIA_TOOLS = [
+  { id: "Nvidia.App", label: "NVIDIA App" },
+  { id: "Nvidia.GeForceExperience", label: "GeForce Experience" },
+];
+
+export function DriversView() {
+  const { gpus, winget, upgrade, upgrading, busyIds } = useStore();
+
+  const nvidiaUpdates = (winget ?? []).filter((p) => /nvidia/i.test(p.id + p.name));
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h1 className="text-lg font-semibold text-white">Sürücüler / GPU</h1>
+        <p className="text-sm text-slate-400">
+          Ekran kartı sürücü durumu ve NVIDIA araçları
+        </p>
+      </div>
+
+      {gpus.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={<Cpu size={22} />}
+            title="GPU bilgisi alınamadı"
+            description="Ekran kartı bilgisi yalnızca Windows üzerinde okunabilir."
+          />
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {gpus.map((g) => {
+            const isNvidia = /nvidia/i.test(g.name);
+            const friendly = isNvidia ? nvidiaFriendlyVersion(g.driverVersion) : null;
+            return (
+              <Card key={g.name} className="p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="rounded-xl bg-slate-800/70 p-2.5">
+                      <Gauge size={18} className={isNvidia ? "text-emerald-400" : "text-slate-300"} />
+                    </div>
+                    <div>
+                      <p className="font-medium text-slate-200">{g.name}</p>
+                      <p className="text-xs text-slate-500">
+                        Sürücü tarihi: {g.driverDate || "bilinmiyor"}
+                      </p>
+                    </div>
+                  </div>
+                  {isNvidia && <Badge tone="green">NVIDIA</Badge>}
+                </div>
+                <div className="mt-4 flex items-baseline gap-2">
+                  <span className="text-2xl font-semibold text-white">
+                    {friendly ?? g.driverVersion}
+                  </span>
+                  {friendly && (
+                    <span className="text-xs text-slate-500">(WDDM {g.driverVersion})</span>
+                  )}
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      <Card className="p-5">
+        <h2 className="mb-1 text-sm font-semibold text-slate-200">
+          NVIDIA güncellemeleri
+        </h2>
+        <p className="mb-4 text-xs text-slate-500">
+          winget taramasında bulunan NVIDIA paketleri buradan tek tıkla güncellenir.
+          Sürücünün kendisi için NVIDIA App'i kullanmanız önerilir.
+        </p>
+        {nvidiaUpdates.length === 0 ? (
+          <p className="text-sm text-slate-400">
+            Bekleyen NVIDIA paketi güncellemesi yok. NVIDIA App üzerinden sürücü
+            kontrolü yapabilirsiniz.
+          </p>
+        ) : (
+          <ul className="divide-y divide-slate-800/60">
+            {nvidiaUpdates.map((p) => (
+              <li key={p.id} className="flex items-center justify-between gap-4 py-3">
+                <div>
+                  <p className="text-sm text-slate-200">{p.name}</p>
+                  <p className="text-xs text-slate-500">
+                    {p.version} → <span className="text-emerald-400">{p.available}</span>
+                  </p>
+                </div>
+                <Button
+                  variant="subtle"
+                  className="!px-3 !py-1.5 text-xs"
+                  busy={upgrading && (busyIds.has(p.id) || busyIds.has("__all__"))}
+                  disabled={upgrading}
+                  onClick={() => upgrade([p.id])}
+                >
+                  <Zap size={13} /> Güncelle
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-800/60 pt-4">
+          {NVIDIA_TOOLS.map((t) => (
+            <Button
+              key={t.id}
+              variant="ghost"
+              className="!px-3 !py-1.5 text-xs"
+              disabled={upgrading}
+              onClick={() => upgrade([t.id])}
+            >
+              {t.label} güncelle / kur
+            </Button>
+          ))}
+        </div>
+      </Card>
+    </div>
+  );
+}
