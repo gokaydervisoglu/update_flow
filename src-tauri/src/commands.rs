@@ -1,17 +1,44 @@
 use std::io::Read;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::powershell::{hidden_command, json_as_array, run_powershell};
-use crate::winget::{parse_upgrade_table, WingetPackage};
+use crate::winget::{clean_log_line, extract_percent, parse_upgrade_table, WingetPackage};
+
+/// Süren güncelleme kuyruğunun paylaşılan durumu: iptal bayrakları ve
+/// aktif winget alt sürecinin tanıtıcısı (zorla durdurma için).
+#[derive(Default)]
+pub struct UpgradeState {
+    pub child: Mutex<Option<std::process::Child>>,
+    pub cancel_requested: AtomicBool,
+    pub force_kill: AtomicBool,
+}
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct LogLine {
     pub line: String,
     pub kind: String,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct StatusEvent {
+    pub id: String,
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgressEvent {
+    pub id: String,
+    pub percent: u8,
 }
 
 #[derive(Serialize, Clone)]
@@ -56,39 +83,142 @@ pub async fn winget_version() -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
+fn list_upgrades_blocking() -> Result<Vec<WingetPackage>, String> {
+    let out = hidden_command("winget")
+        .args(["upgrade", "--include-unknown"])
+        .args(WINGET_COMMON_ARGS)
+        .output()
+        .map_err(|e| {
+            format!("winget çalıştırılamadı: {e}. App Installer'ın kurulu olduğundan emin olun.")
+        })?;
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    Ok(parse_upgrade_table(&text))
+}
+
 #[tauri::command]
 pub async fn winget_list_upgrades() -> Result<Vec<WingetPackage>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let out = hidden_command("winget")
-            .args(["upgrade", "--include-unknown"])
-            .args(WINGET_COMMON_ARGS)
-            .output()
-            .map_err(|e| {
-                format!("winget çalıştırılamadı: {e}. App Installer'ın kurulu olduğundan emin olun.")
-            })?;
-        let text = String::from_utf8_lossy(&out.stdout).to_string();
-        Ok(parse_upgrade_table(&text))
+    tauri::async_runtime::spawn_blocking(list_upgrades_blocking)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Paketleri sırayla günceller; `ids` boşsa önce liste alınıp tamamı kuyruğa
+/// konur. Sıralı çalışmak, paket başına `update-status` / `update-progress`
+/// olayları yayınlamayı ve kuyruğun iptalini mümkün kılar.
+#[tauri::command]
+pub async fn winget_upgrade(app: AppHandle, ids: Vec<String>) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<UpgradeState>();
+        let state = state.inner();
+        state.cancel_requested.store(false, Ordering::SeqCst);
+        state.force_kill.store(false, Ordering::SeqCst);
+
+        let queue: Vec<String> = if ids.is_empty() {
+            let found: Vec<String> = list_upgrades_blocking()?
+                .into_iter()
+                .map(|p| p.id)
+                .collect();
+            // Arayüz kuyruğu görebilsin diye tüm paketler önce "queued" yayınlanır
+            for id in &found {
+                emit_status(&app, id, "queued", None);
+            }
+            found
+        } else {
+            ids
+        };
+
+        let mut all_ok = true;
+        for (i, id) in queue.iter().enumerate() {
+            if state.cancel_requested.load(Ordering::SeqCst) {
+                for rest in &queue[i..] {
+                    emit_status(&app, rest, "cancelled", Some("Kuyruk iptal edildi"));
+                }
+                emit(&app, "⏹ Güncelleme kuyruğu iptal edildi.".to_string(), "info");
+                return Ok(false);
+            }
+
+            emit_status(&app, id, "running", None);
+            emit(&app, format!("— {id} —"), "info");
+
+            match stream_winget(&app, state, &["upgrade", "--exact", "--id", id], id) {
+                Ok(true) => emit_status(&app, id, "success", None),
+                Ok(false) => {
+                    all_ok = false;
+                    if state.force_kill.swap(false, Ordering::SeqCst) {
+                        emit_status(&app, id, "cancelled", Some("Kullanıcı durdurdu"));
+                    } else {
+                        emit_status(&app, id, "failed", Some("winget hata koduyla sonlandı"));
+                    }
+                }
+                Err(e) => {
+                    all_ok = false;
+                    emit_status(&app, id, "failed", Some(e.as_str()));
+                }
+            }
+        }
+        Ok(all_ok)
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
-/// `ids` boşsa `winget upgrade --all` çalışır; doluysa her paket sırayla
-/// güncellenir. Çıktı satır satır `update-log` olayıyla arayüze akar.
+/// Süren güncellemeyi iptal eder. `force=false`: mevcut paket biter, sıradakiler
+/// başlamaz (güvenli). `force=true`: aktif winget süreci hemen sonlandırılır
+/// (o paketin kurulumu yarım kalabilir).
 #[tauri::command]
-pub async fn winget_upgrade(app: AppHandle, ids: Vec<String>) -> Result<bool, String> {
+pub async fn cancel_upgrade(app: AppHandle, force: bool) -> Result<(), String> {
+    let state = app.state::<UpgradeState>();
+    state.cancel_requested.store(true, Ordering::SeqCst);
+    if force {
+        state.force_kill.store(true, Ordering::SeqCst);
+        kill_active_child(&state);
+    }
+    Ok(())
+}
+
+/// Aktif winget alt sürecini, başlattığı kurulum süreçleriyle birlikte
+/// (süreç ağacı) sonlandırır. Uygulama kapanışında da çağrılır.
+pub fn kill_active_child(state: &UpgradeState) {
+    let Ok(mut guard) = state.child.lock() else {
+        return;
+    };
+    if let Some(child) = guard.as_mut() {
+        let pid = child.id().to_string();
+        let _ = hidden_command("taskkill")
+            .args(["/F", "/T", "/PID", &pid])
+            .status();
+        let _ = child.kill();
+    }
+}
+
+/// Sistemdeki TÜM winget süreçlerini (önceki oturumdan sahipsiz kalanlar
+/// dahil) süreç ağaçlarıyla birlikte sonlandırır ve kuyruktaki işlemleri
+/// iptal eder.
+#[tauri::command]
+pub async fn kill_all_winget(app: AppHandle) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut all_ok = true;
-        if ids.is_empty() {
-            all_ok = stream_winget(&app, &["upgrade", "--all"])?;
+        let state = app.state::<UpgradeState>();
+        let state = state.inner();
+        state.cancel_requested.store(true, Ordering::SeqCst);
+        state.force_kill.store(true, Ordering::SeqCst);
+        kill_active_child(state);
+
+        let out = hidden_command("taskkill")
+            .args(["/F", "/T", "/IM", "winget.exe"])
+            .output()
+            .map_err(|e| format!("taskkill çalıştırılamadı: {e}"))?;
+        if out.status.success() {
+            Ok("Tüm winget süreçleri durduruldu.".to_string())
+        } else if out.status.code() == Some(128) {
+            // 128: eşleşen süreç yok
+            Ok("Çalışan winget süreci bulunamadı.".to_string())
         } else {
-            for id in &ids {
-                emit(&app, format!("— {id} —"), "info");
-                let ok = stream_winget(&app, &["upgrade", "--exact", "--id", id])?;
-                all_ok = all_ok && ok;
-            }
+            let err = String::from_utf8_lossy(&out.stderr);
+            Err(format!(
+                "winget süreçleri durdurulamadı: {}",
+                err.trim()
+            ))
         }
-        Ok(all_ok)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -104,7 +234,23 @@ fn emit(app: &AppHandle, line: String, kind: &str) {
     );
 }
 
-fn stream_winget(app: &AppHandle, args: &[&str]) -> Result<bool, String> {
+fn emit_status(app: &AppHandle, id: &str, status: &str, message: Option<&str>) {
+    let _ = app.emit(
+        "update-status",
+        StatusEvent {
+            id: id.to_string(),
+            status: status.to_string(),
+            message: message.map(|m| m.to_string()),
+        },
+    );
+}
+
+fn stream_winget(
+    app: &AppHandle,
+    state: &UpgradeState,
+    args: &[&str],
+    pkg_id: &str,
+) -> Result<bool, String> {
     let mut child = hidden_command("winget")
         .args(args)
         .args([
@@ -122,20 +268,40 @@ fn stream_winget(app: &AppHandle, args: &[&str]) -> Result<bool, String> {
         .stdout
         .take()
         .ok_or_else(|| "winget çıktısı okunamadı".to_string())?;
+    let mut stderr = child.stderr.take();
+
+    // Zorla iptal edilebilmesi için süreç tanıtıcısı paylaşılan duruma konur
+    *state
+        .child
+        .lock()
+        .map_err(|_| "Süreç durumu kilitlenemedi".to_string())? = Some(child);
 
     // winget ilerlemeyi \r ile aynı satıra yazar; \r ve \n'i satır sonu sayarak
     // her parçayı ayrı olay olarak yayınlarız. Spinner (Braille) karakterleri ayıklanır.
+    let reader = std::io::BufReader::new(stdout);
     let mut buf: Vec<u8> = Vec::new();
     let mut last_emitted = String::new();
-    for byte in stdout.bytes() {
-        let b = byte.map_err(|e| format!("winget çıktısı okunamadı: {e}"))?;
+    let mut last_percent: Option<u8> = None;
+    for byte in reader.bytes() {
+        // Süreç zorla öldürüldüğünde okuma hatası normaldir; döngüden çıkılır
+        let b = match byte {
+            Ok(b) => b,
+            Err(_) => break,
+        };
         if b == b'\n' || b == b'\r' {
-            flush_line(app, &mut buf, &mut last_emitted);
+            flush_line(app, &mut buf, &mut last_emitted, pkg_id, &mut last_percent);
         } else {
             buf.push(b);
         }
     }
-    flush_line(app, &mut buf, &mut last_emitted);
+    flush_line(app, &mut buf, &mut last_emitted, pkg_id, &mut last_percent);
+
+    let mut child = state
+        .child
+        .lock()
+        .map_err(|_| "Süreç durumu kilitlenemedi".to_string())?
+        .take()
+        .ok_or_else(|| "winget süreci kayboldu".to_string())?;
 
     let status = child
         .wait()
@@ -143,7 +309,7 @@ fn stream_winget(app: &AppHandle, args: &[&str]) -> Result<bool, String> {
 
     if !status.success() {
         let mut err = String::new();
-        if let Some(mut stderr) = child.stderr.take() {
+        if let Some(stderr) = stderr.as_mut() {
             let _ = stderr.read_to_string(&mut err);
         }
         let err = err.trim();
@@ -154,27 +320,75 @@ fn stream_winget(app: &AppHandle, args: &[&str]) -> Result<bool, String> {
     Ok(status.success())
 }
 
-fn flush_line(app: &AppHandle, buf: &mut Vec<u8>, last_emitted: &mut String) {
+fn flush_line(
+    app: &AppHandle,
+    buf: &mut Vec<u8>,
+    last_emitted: &mut String,
+    pkg_id: &str,
+    last_percent: &mut Option<u8>,
+) {
     if buf.is_empty() {
         return;
     }
     let raw = String::from_utf8_lossy(buf).to_string();
     buf.clear();
-    let clean: String = raw
-        .chars()
-        .filter(|c| !('\u{2800}'..='\u{28FF}').contains(c) && !c.is_control())
-        .collect();
-    let clean = clean.trim().to_string();
-    if clean.is_empty() || clean == *last_emitted {
+    // Gürültü (ANSI dizileri, spinner kareleri, yüzdesiz çubuklar) elenir
+    let Some(clean) = clean_log_line(&raw) else {
+        return;
+    };
+    if clean == *last_emitted {
         return;
     }
     *last_emitted = clean.clone();
-    let kind = if clean.contains('%') || clean.contains('█') || clean.contains('▒') {
-        "progress"
-    } else {
-        "info"
-    };
-    emit(app, clean, kind);
+    let is_progress = clean.contains('%') || clean.contains('█') || clean.contains('▒');
+    if is_progress {
+        if let Some(percent) = extract_percent(&clean) {
+            if *last_percent != Some(percent) {
+                *last_percent = Some(percent);
+                let _ = app.emit(
+                    "update-progress",
+                    ProgressEvent {
+                        id: pkg_id.to_string(),
+                        percent,
+                    },
+                );
+            }
+        }
+    }
+    emit(app, clean, if is_progress { "progress" } else { "info" });
+}
+
+/// NVIDIA App'i (yoksa GeForce Experience'ı) başlatır. Bilinen kurulum
+/// yolları denenir; bulunamazsa Başlat menüsü kayıtlarından aranır.
+#[tauri::command]
+pub async fn launch_nvidia_app() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let candidates = [
+            r"C:\Program Files\NVIDIA Corporation\NVIDIA app\CEF\NVIDIA app.exe",
+            r"C:\Program Files\NVIDIA Corporation\NVIDIA App\CEF\NVIDIA App.exe",
+            r"C:\Program Files\NVIDIA Corporation\NVIDIA GeForce Experience\NVIDIA GeForce Experience.exe",
+        ];
+        for path in candidates {
+            if std::path::Path::new(path).exists() {
+                hidden_command(path)
+                    .spawn()
+                    .map_err(|e| format!("NVIDIA App başlatılamadı: {e}"))?;
+                return Ok("started".to_string());
+            }
+        }
+        let script = r#"
+$app = Get-StartApps | Where-Object { $_.Name -like '*NVIDIA*' } | Select-Object -First 1
+if ($app) { Start-Process ("shell:AppsFolder\" + $app.AppID); 'started' } else { 'notfound' }
+"#;
+        let out = run_powershell(script)?;
+        if out.contains("started") {
+            Ok("started".to_string())
+        } else {
+            Err("NVIDIA App bulunamadı. Sürücüler sekmesinden winget ile kurabilirsiniz (Nvidia.App).".to_string())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

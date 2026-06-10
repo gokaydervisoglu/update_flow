@@ -10,6 +10,7 @@ import {
 import { useStore } from "../store";
 import { nvidiaFriendlyVersion } from "../lib/api";
 import { Badge, Button, Card } from "./ui";
+import { CancelButton } from "./RunControls";
 import type { ViewId } from "../types";
 
 function StatCard({
@@ -52,8 +53,21 @@ function StatCard({
 }
 
 export function Dashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
-  const { winget, wingetLoading, wu, gpus, sys, upgrading, upgrade, wingetVer } =
-    useStore();
+  const {
+    winget,
+    wingetLoading,
+    wu,
+    gpus,
+    sys,
+    upgrading,
+    upgrade,
+    wingetVer,
+    lastRun,
+    pkgRun,
+  } = useStore();
+
+  const runningId = Object.entries(pkgRun).find(([, st]) => st.status === "running")?.[0];
+  const runningPct = runningId ? pkgRun[runningId]?.percent : undefined;
 
   const wingetCount = winget?.length ?? null;
   const wuCount = wu?.length ?? null;
@@ -71,22 +85,25 @@ export function Dashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
               Merhaba 👋 {sys ? sys.computerName : ""}
             </h1>
             <p className="mt-1 text-sm text-slate-400">
-              {wingetLoading
-                ? "Güncellemeler taranıyor…"
-                : totalPending > 0
-                  ? `${totalPending} bekleyen güncelleme bulundu.`
-                  : "Sistem güncel görünüyor."}
+              {upgrading && runningId
+                ? `Güncelleniyor: ${runningId}${runningPct !== undefined ? ` (%${runningPct})` : ""}`
+                : wingetLoading
+                  ? "Güncellemeler taranıyor…"
+                  : totalPending > 0
+                    ? `${totalPending} bekleyen güncelleme bulundu.`
+                    : "Sistem güncel görünüyor."}
             </p>
             {wingetVer && (
               <p className="mt-1 text-xs text-slate-500">winget {wingetVer}</p>
             )}
           </div>
           <div className="flex items-center gap-3">
-            {!wingetLoading && totalPending === 0 && (
+            {!wingetLoading && !upgrading && totalPending === 0 && (
               <Badge tone="green">
                 <CheckCircle2 size={13} className="mr-1" /> Güncel
               </Badge>
             )}
+            <CancelButton />
             <Button
               busy={upgrading}
               disabled={wingetLoading || (wingetCount ?? 0) === 0}
@@ -98,6 +115,26 @@ export function Dashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
           </div>
         </div>
       </Card>
+
+      {lastRun && !upgrading && (
+        <Card className="flex flex-wrap items-center gap-3 p-4 text-sm">
+          <span className="font-medium text-slate-200">Son çalıştırma:</span>
+          {lastRun.success > 0 && <Badge tone="green">{lastRun.success} güncellendi</Badge>}
+          {lastRun.failed > 0 && <Badge tone="rose">{lastRun.failed} başarısız</Badge>}
+          {lastRun.cancelled > 0 && (
+            <Badge tone="amber">{lastRun.cancelled} iptal edildi</Badge>
+          )}
+          {lastRun.success === 0 && lastRun.failed === 0 && lastRun.cancelled === 0 && (
+            <span className="text-slate-400">işlem yapılmadı</span>
+          )}
+          <button
+            onClick={() => onNavigate("winget")}
+            className="ml-auto text-xs text-indigo-400 hover:text-indigo-300"
+          >
+            Ayrıntılar →
+          </button>
+        </Card>
+      )}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <StatCard

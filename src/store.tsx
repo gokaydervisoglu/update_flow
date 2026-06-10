@@ -7,10 +7,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api, onUpdateLog } from "./lib/api";
+import { api, onUpdateLog, onUpdateProgress, onUpdateStatus } from "./lib/api";
 import type {
+  CompletedPackage,
   GpuInfo,
   LogLine,
+  PkgRunState,
+  RunSummary,
   SystemInfo,
   WindowsUpdateItem,
   WingetPackage,
@@ -35,8 +38,21 @@ interface Store {
   clearLogs: () => void;
 
   upgrading: boolean;
-  busyIds: Set<string>;
   upgrade: (ids: string[]) => Promise<void>;
+
+  /** Paket kimliği → bu çalıştırmadaki durumu (sırada/güncelleniyor/bitti…) */
+  pkgRun: Record<string, PkgRunState>;
+  /** Bu oturumda başarıyla güncellenen paketler (liste yenilense de kalır) */
+  completed: CompletedPackage[];
+  lastRun: RunSummary | null;
+
+  cancelling: boolean;
+  cancel: (force: boolean) => Promise<void>;
+  /** Sahipsiz kalanlar dahil tüm winget süreçlerini durdurur. */
+  killWinget: () => Promise<void>;
+
+  openNvidiaAfterUpdate: boolean;
+  setOpenNvidiaAfterUpdate: (v: boolean) => void;
 }
 
 const StoreContext = createContext<Store | null>(null);
@@ -46,6 +62,7 @@ function errText(e: unknown): string {
 }
 
 const PROGRESS_RE = /[█▒░]|\d{1,3}\s?%|\d+(\.\d+)?\s?(KB|MB|GB)\s*\/\s*\d+/;
+const NVIDIA_SETTING_KEY = "updateflow.openNvidiaApp";
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [winget, setWinget] = useState<WingetPackage[] | null>(null);
@@ -62,11 +79,36 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const [logs, setLogs] = useState<LogLine[]>([]);
   const [upgrading, setUpgrading] = useState(false);
-  const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
+  const [pkgRun, setPkgRun] = useState<Record<string, PkgRunState>>({});
+  const [completed, setCompleted] = useState<CompletedPackage[]>([]);
+  const [lastRun, setLastRun] = useState<RunSummary | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [openNvidiaAfterUpdate, setOpenNvidiaState] = useState(
+    () => localStorage.getItem(NVIDIA_SETTING_KEY) !== "0",
+  );
+
   const upgradingRef = useRef(false);
+  const wingetRef = useRef<WingetPackage[] | null>(null);
+  const nvidiaOpenRef = useRef(openNvidiaAfterUpdate);
+  const countsRef = useRef({ success: 0, failed: 0, cancelled: 0 });
 
   useEffect(() => {
-    let unlisten: (() => void) | undefined;
+    wingetRef.current = winget;
+  }, [winget]);
+
+  const setOpenNvidiaAfterUpdate = useCallback((v: boolean) => {
+    localStorage.setItem(NVIDIA_SETTING_KEY, v ? "1" : "0");
+    nvidiaOpenRef.current = v;
+    setOpenNvidiaState(v);
+  }, []);
+
+  const pushLog = useCallback((line: string, kind: LogLine["kind"]) => {
+    setLogs((prev) => [...prev, { line, kind }]);
+  }, []);
+
+  useEffect(() => {
+    const unlisteners: Array<() => void> = [];
+
     onUpdateLog((line) => {
       setLogs((prev) => {
         // Ardışık ilerleme satırlarını (% / indirme çubuğu) tek satırda güncelle
@@ -77,10 +119,53 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return prev.length > 800 ? [...prev.slice(-600), line] : [...prev, line];
       });
     })
-      .then((fn) => (unlisten = fn))
+      .then((fn) => unlisteners.push(fn))
       .catch(() => {});
-    return () => unlisten?.();
-  }, []);
+
+    onUpdateStatus((ev) => {
+      setPkgRun((prev) => ({
+        ...prev,
+        [ev.id]: { status: ev.status, message: ev.message, percent: prev[ev.id]?.percent },
+      }));
+      if (ev.status === "success") {
+        countsRef.current.success += 1;
+        const pkg = wingetRef.current?.find((p) => p.id === ev.id);
+        setCompleted((prev) => [
+          ...prev,
+          {
+            id: ev.id,
+            name: pkg?.name ?? ev.id,
+            from: pkg?.version ?? "",
+            to: pkg?.available ?? "",
+            at: Date.now(),
+          },
+        ]);
+        if (/nvidia/i.test(ev.id) && nvidiaOpenRef.current) {
+          api
+            .launchNvidiaApp()
+            .then(() => pushLog("🚀 NVIDIA App açıldı.", "info"))
+            .catch((e) => pushLog(`NVIDIA App açılamadı: ${errText(e)}`, "error"));
+        }
+      } else if (ev.status === "failed") {
+        countsRef.current.failed += 1;
+      } else if (ev.status === "cancelled") {
+        countsRef.current.cancelled += 1;
+      }
+    })
+      .then((fn) => unlisteners.push(fn))
+      .catch(() => {});
+
+    onUpdateProgress((ev) => {
+      setPkgRun((prev) => {
+        const cur = prev[ev.id] ?? { status: "running" as const };
+        return { ...prev, [ev.id]: { ...cur, percent: ev.percent } };
+      });
+    })
+      .then((fn) => unlisteners.push(fn))
+      .catch(() => {});
+
+    return () => unlisteners.forEach((fn) => fn());
+  }, [pushLog]);
 
   useEffect(() => {
     api.systemInfo().then(setSys).catch(() => {});
@@ -117,39 +202,78 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (upgradingRef.current) return;
       upgradingRef.current = true;
       setUpgrading(true);
-      setBusyIds(new Set(ids.length ? ids : ["__all__"]));
-      setLogs((prev) => [
-        ...prev,
-        {
-          line:
-            ids.length === 0
-              ? "▶ Tüm paketler güncelleniyor (winget upgrade --all)…"
-              : `▶ Güncelleniyor: ${ids.join(", ")}`,
-          kind: "info",
-        },
-      ]);
+      setCancelling(false);
+      setLastRun(null);
+      countsRef.current = { success: 0, failed: 0, cancelled: 0 };
+
+      // Kuyruk önden biliniyorsa hepsini "sırada" işaretle; bilinmiyorsa
+      // (boş istek + liste yüklenmemiş) backend queued olaylarını yayınlar.
+      const queue = ids.length ? ids : (wingetRef.current?.map((p) => p.id) ?? []);
+      setPkgRun(Object.fromEntries(queue.map((id) => [id, { status: "queued" as const }])));
+
+      pushLog(
+        ids.length === 0
+          ? `▶ Tüm paketler sırayla güncelleniyor (${queue.length || "?"} paket)…`
+          : `▶ Güncelleniyor: ${ids.join(", ")}`,
+        "info",
+      );
       try {
         const ok = await api.wingetUpgrade(ids);
-        setLogs((prev) => [
-          ...prev,
-          ok
-            ? { line: "✔ Güncelleme tamamlandı.", kind: "done" }
-            : {
-                line: "⚠ Güncelleme bitti ancak bazı paketler başarısız olmuş olabilir.",
-                kind: "error",
-              },
-        ]);
+        pushLog(
+          ok ? "✔ Güncelleme tamamlandı." : "⚠ Güncelleme bitti; özet için Uygulamalar paneline bakın.",
+          ok ? "done" : "error",
+        );
       } catch (e) {
-        setLogs((prev) => [...prev, { line: `✖ Hata: ${errText(e)}`, kind: "error" }]);
+        pushLog(`✖ Hata: ${errText(e)}`, "error");
       } finally {
         upgradingRef.current = false;
         setUpgrading(false);
-        setBusyIds(new Set());
+        setCancelling(false);
+        setLastRun({ ...countsRef.current, finishedAt: Date.now() });
+        // Başarılı/sırada işaretleri temizlenir (satırlar listeden düşer);
+        // başarısız ve iptal işaretleri ne olduğunu göstermek için kalır.
+        setPkgRun((prev) =>
+          Object.fromEntries(
+            Object.entries(prev).filter(
+              ([, st]) => st.status === "failed" || st.status === "cancelled",
+            ),
+          ),
+        );
         refreshWinget().catch(() => {});
       }
     },
-    [refreshWinget],
+    [pushLog, refreshWinget],
   );
+
+  const cancel = useCallback(
+    async (force: boolean) => {
+      setCancelling(true);
+      try {
+        await api.cancelUpgrade(force);
+        pushLog(
+          force
+            ? "⏹ Zorla durduruluyor — aktif kurulum yarım kalabilir."
+            : "⏹ Sıra durduruluyor — mevcut paket tamamlanacak, sonrakiler başlamayacak.",
+          "info",
+        );
+      } catch (e) {
+        pushLog(`İptal başarısız: ${errText(e)}`, "error");
+        setCancelling(false);
+      }
+    },
+    [pushLog],
+  );
+
+  const killWinget = useCallback(async () => {
+    if (upgradingRef.current) setCancelling(true);
+    try {
+      const msg = await api.killAllWinget();
+      pushLog(`⛔ ${msg}`, "info");
+    } catch (e) {
+      pushLog(`winget durdurulamadı: ${errText(e)}`, "error");
+      setCancelling(false);
+    }
+  }, [pushLog]);
 
   const clearLogs = useCallback(() => setLogs([]), []);
 
@@ -175,8 +299,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         logs,
         clearLogs,
         upgrading,
-        busyIds,
         upgrade,
+        pkgRun,
+        completed,
+        lastRun,
+        cancelling,
+        cancel,
+        killWinget,
+        openNvidiaAfterUpdate,
+        setOpenNvidiaAfterUpdate,
       }}
     >
       {children}
