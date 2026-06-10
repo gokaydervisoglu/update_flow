@@ -7,7 +7,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::powershell::{hidden_command, json_as_array, run_powershell};
-use crate::winget::{extract_percent, parse_upgrade_table, WingetPackage};
+use crate::winget::{clean_log_line, extract_percent, parse_upgrade_table, WingetPackage};
 
 /// Süren güncelleme kuyruğunun paylaşılan durumu: iptal bayrakları ve
 /// aktif winget alt sürecinin tanıtıcısı (zorla durdurma için).
@@ -292,12 +292,11 @@ fn flush_line(
     }
     let raw = String::from_utf8_lossy(buf).to_string();
     buf.clear();
-    let clean: String = raw
-        .chars()
-        .filter(|c| !('\u{2800}'..='\u{28FF}').contains(c) && !c.is_control())
-        .collect();
-    let clean = clean.trim().to_string();
-    if clean.is_empty() || clean == *last_emitted {
+    // Gürültü (ANSI dizileri, spinner kareleri, yüzdesiz çubuklar) elenir
+    let Some(clean) = clean_log_line(&raw) else {
+        return;
+    };
+    if clean == *last_emitted {
         return;
     }
     *last_emitted = clean.clone();
