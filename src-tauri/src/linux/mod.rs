@@ -28,7 +28,7 @@ use self::snap::{parse_snap_list, SnapPackage};
 
 /// Bir komut çalıştırılabilir mi? Yoksa zarif bir hata döndür.
 fn check_binary(name: &str) -> Result<(), String> {
-    if which::which(name).is_err() {
+    if which::which(name).is_none() {
         return Err(format!(
             "{name} bulunamadı. İlgili paketin kurulu olduğundan emin olun."
         ));
@@ -47,10 +47,6 @@ mod which {
             }
         }
         None
-    }
-
-    pub fn is_err(res: &Option<std::path::PathBuf>) -> bool {
-        res.is_none()
     }
 }
 
