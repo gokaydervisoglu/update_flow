@@ -1,14 +1,34 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { platform as tauriPlatform } from "@tauri-apps/plugin-os";
 import type {
   WingetPackage,
   WindowsUpdateItem,
   GpuInfo,
   SystemInfo,
+  AptPackage,
+  SnapPackage,
+  NpmPackage,
+  SecurityCount,
+  Platform,
   LogLine,
 } from "../types";
 
+/** Runtime platform tespiti. Rust `std::env::consts::OS` üzerinden döner. */
+export async function detectPlatform(): Promise<Platform> {
+  try {
+    const p = await tauriPlatform();
+    // Tauri plugin-os "windows" | "macos" | "linux" | ... döndürür.
+    if (p === "windows" || p === "linux" || p === "macos") return p;
+    return "unknown";
+  } catch {
+    // Tarayıcı (vite dev) ortamında invoke çalışmaz → bilinmeyen.
+    return "unknown";
+  }
+}
+
 export const api = {
+  // ─── Windows ─────────────────────────────────────────────────────────────
   wingetVersion: () => invoke<string>("winget_version"),
   wingetListUpgrades: () => invoke<WingetPackage[]>("winget_list_upgrades"),
   /** Boş liste gönderilirse `winget upgrade --all` çalışır. */
@@ -18,6 +38,19 @@ export const api = {
   openWindowsUpdateSettings: () => invoke<void>("open_windows_update_settings"),
   gpuInfo: () => invoke<GpuInfo[]>("gpu_info"),
   systemInfo: () => invoke<SystemInfo>("system_info"),
+
+  // ─── Linux ───────────────────────────────────────────────────────────────
+  aptListUpgrades: () => invoke<AptPackage[]>("linux_apt_list_upgrades"),
+  aptSecurityCount: () => invoke<SecurityCount>("linux_apt_security_count"),
+  /** Boş liste → `apt upgrade` (tümü). pkexec ile şifre diyaloğu açar. */
+  aptUpgrade: (pkgs: string[]) => invoke<boolean>("linux_apt_upgrade", { pkgs }),
+  snapList: () => invoke<SnapPackage[]>("linux_snap_list"),
+  /** Boş liste → `snap refresh` (tümü). pkexec ile şifre diyaloğu açar. */
+  snapRefresh: (pkgs: string[]) => invoke<boolean>("linux_snap_refresh", { pkgs }),
+  npmListOutdated: () => invoke<NpmPackage[]>("linux_npm_list_outdated"),
+  /** Boş liste → `npm update -g` (tümü). Kullanıcı yetkisi (root değil). */
+  npmUpgrade: (pkgs: string[]) => invoke<boolean>("linux_npm_upgrade", { pkgs }),
+  systemInfoLinux: () => invoke<SystemInfo>("linux_system_info"),
 };
 
 export function onUpdateLog(handler: (line: LogLine) => void): Promise<UnlistenFn> {

@@ -7,16 +7,29 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api, onUpdateLog } from "./lib/api";
+import { api, detectPlatform, onUpdateLog } from "./lib/api";
 import type {
+  AptPackage,
   GpuInfo,
   LogLine,
+  NpmPackage,
+  Platform,
+  SecurityCount,
+  SnapPackage,
   SystemInfo,
   WindowsUpdateItem,
   WingetPackage,
 } from "./types";
 
+/** Yetki kanadı: kullanıcı yetkisindeki güncellemeler (hemen) vs. root
+ *  gerektirenler (pkexec). "Tümünü güncelle" bunları sıralı işler. */
+type LinuxPrivilege = "user" | "root";
+
 interface Store {
+  // Platform
+  platform: Platform;
+
+  // ─── Windows ─────────────────────────────────────────────────────────────
   winget: WingetPackage[] | null;
   wingetLoading: boolean;
   wingetError: string | null;
@@ -31,12 +44,39 @@ interface Store {
   sys: SystemInfo | null;
   wingetVer: string | null;
 
+  // ─── Linux ───────────────────────────────────────────────────────────────
+  apt: AptPackage[] | null;
+  aptLoading: boolean;
+  aptError: string | null;
+  aptSec: SecurityCount | null;
+  refreshApt: () => Promise<void>;
+
+  snap: SnapPackage[] | null;
+  snapLoading: boolean;
+  snapError: string | null;
+  refreshSnap: () => Promise<void>;
+
+  npm: NpmPackage[] | null;
+  npmLoading: boolean;
+  npmError: string | null;
+  refreshNpm: () => Promise<void>;
+
+  // ─── Ortak ───────────────────────────────────────────────────────────────
   logs: LogLine[];
   clearLogs: () => void;
 
   upgrading: boolean;
   busyIds: Set<string>;
+  /** Windows: winget güncelleme. */
   upgrade: (ids: string[]) => Promise<void>;
+  /** Linux tek kaynak güncelleme (apt/snap/npm). privilege root ise pkexec. */
+  upgradeLinux: (
+    source: "apt" | "snap" | "npm",
+    pkgs: string[],
+    privilege: LinuxPrivilege,
+  ) => Promise<void>;
+  /** Linux "Tümünü Güncelle": önce kullanıcı paketleri, sonra root paketleri. */
+  upgradeAllLinux: () => Promise<void>;
 }
 
 const StoreContext = createContext<Store | null>(null);
@@ -48,6 +88,9 @@ function errText(e: unknown): string {
 const PROGRESS_RE = /[█▒░]|\d{1,3}\s?%|\d+(\.\d+)?\s?(KB|MB|GB)\s*\/\s*\d+/;
 
 export function StoreProvider({ children }: { children: ReactNode }) {
+  const [platform, setPlatform] = useState<Platform>("unknown");
+
+  // Windows state
   const [winget, setWinget] = useState<WingetPackage[] | null>(null);
   const [wingetLoading, setWingetLoading] = useState(false);
   const [wingetError, setWingetError] = useState<string | null>(null);
@@ -60,11 +103,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [sys, setSys] = useState<SystemInfo | null>(null);
   const [wingetVer, setWingetVer] = useState<string | null>(null);
 
+  // Linux state
+  const [apt, setApt] = useState<AptPackage[] | null>(null);
+  const [aptLoading, setAptLoading] = useState(false);
+  const [aptError, setAptError] = useState<string | null>(null);
+  const [aptSec, setAptSec] = useState<SecurityCount | null>(null);
+
+  const [snap, setSnap] = useState<SnapPackage[] | null>(null);
+  const [snapLoading, setSnapLoading] = useState(false);
+  const [snapError, setSnapError] = useState<string | null>(null);
+
+  const [npm, setNpm] = useState<NpmPackage[] | null>(null);
+  const [npmLoading, setNpmLoading] = useState(false);
+  const [npmError, setNpmError] = useState<string | null>(null);
+
+  // Ortak state
   const [logs, setLogs] = useState<LogLine[]>([]);
   const [upgrading, setUpgrading] = useState(false);
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
   const upgradingRef = useRef(false);
 
+  // update-log olay dinleyicisi — her iki platformda da ortak.
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     onUpdateLog((line) => {
@@ -82,12 +141,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => unlisten?.();
   }, []);
 
+  // Platform tespiti — uygulama açılışında bir kez.
   useEffect(() => {
-    api.systemInfo().then(setSys).catch(() => {});
-    api.gpuInfo().then(setGpus).catch(() => {});
-    api.wingetVersion().then(setWingetVer).catch(() => {});
+    detectPlatform().then(setPlatform).catch(() => setPlatform("unknown"));
   }, []);
 
+  // Statik bilgiler — platform'a göre.
+  useEffect(() => {
+    if (platform === "windows") {
+      api.systemInfo().then(setSys).catch(() => {});
+      api.gpuInfo().then(setGpus).catch(() => {});
+      api.wingetVersion().then(setWingetVer).catch(() => {});
+    } else if (platform === "linux") {
+      api.systemInfoLinux().then(setSys).catch(() => {});
+    }
+  }, [platform]);
+
+  // ─── Windows action'ları ──────────────────────────────────────────────────
   const refreshWinget = useCallback(async () => {
     setWingetLoading(true);
     setWingetError(null);
@@ -112,6 +182,49 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // ─── Linux action'ları ────────────────────────────────────────────────────
+  const refreshApt = useCallback(async () => {
+    setAptLoading(true);
+    setAptError(null);
+    try {
+      const [pkgs, sec] = await Promise.all([
+        api.aptListUpgrades(),
+        api.aptSecurityCount().catch(() => null),
+      ]);
+      setApt(pkgs);
+      setAptSec(sec);
+    } catch (e) {
+      setAptError(errText(e));
+    } finally {
+      setAptLoading(false);
+    }
+  }, []);
+
+  const refreshSnap = useCallback(async () => {
+    setSnapLoading(true);
+    setSnapError(null);
+    try {
+      setSnap(await api.snapList());
+    } catch (e) {
+      setSnapError(errText(e));
+    } finally {
+      setSnapLoading(false);
+    }
+  }, []);
+
+  const refreshNpm = useCallback(async () => {
+    setNpmLoading(true);
+    setNpmError(null);
+    try {
+      setNpm(await api.npmListOutdated());
+    } catch (e) {
+      setNpmError(errText(e));
+    } finally {
+      setNpmLoading(false);
+    }
+  }, []);
+
+  // ─── Ortak upgrade action'ları ────────────────────────────────────────────
   const upgrade = useCallback(
     async (ids: string[]) => {
       if (upgradingRef.current) return;
@@ -151,16 +264,86 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [refreshWinget],
   );
 
+  const upgradeLinux = useCallback(
+    async (
+      source: "apt" | "snap" | "npm",
+      pkgs: string[],
+      privilege: LinuxPrivilege,
+    ) => {
+      if (upgradingRef.current) return;
+      upgradingRef.current = true;
+      setUpgrading(true);
+      setBusyIds(new Set(pkgs.length ? pkgs : ["__all__"]));
+      const label = source === "apt" ? "apt" : source === "snap" ? "snap" : "npm";
+      setLogs((prev) => [
+        ...prev,
+        {
+          line:
+            pkgs.length === 0
+              ? `▶ ${label}: tüm paketler güncelleniyor${privilege === "root" ? " (şifre gerekli)…" : "…"}`
+              : `▶ ${label}: ${pkgs.join(", ")}${privilege === "root" ? " (şifre gerekli)" : ""}`,
+          kind: "info",
+        },
+      ]);
+      try {
+        const ok =
+          source === "apt"
+            ? await api.aptUpgrade(pkgs)
+            : source === "snap"
+              ? await api.snapRefresh(pkgs)
+              : await api.npmUpgrade(pkgs);
+        setLogs((prev) => [
+          ...prev,
+          ok
+            ? { line: `✔ ${label} güncelleme tamamlandı.`, kind: "done" }
+            : { line: `⚠ ${label} güncelleme tamamlandı ama uyarılar olabilir.`, kind: "error" },
+        ]);
+      } catch (e) {
+        setLogs((prev) => [...prev, { line: `✖ ${label} hatası: ${errText(e)}`, kind: "error" }]);
+      } finally {
+        upgradingRef.current = false;
+        setUpgrading(false);
+        setBusyIds(new Set());
+        // İlgili kaynağı yeniden tara.
+        if (source === "apt") refreshApt().catch(() => {});
+        else if (source === "snap") refreshSnap().catch(() => {});
+        else refreshNpm().catch(() => {});
+      }
+    },
+    [refreshApt, refreshSnap, refreshNpm],
+  );
+
+  const upgradeAllLinux = useCallback(async () => {
+    if (upgradingRef.current) return;
+    // Önce kullanıcı yetkisindeki (npm), sonra root gerektiren (apt, snap)
+    // kaynakları sırala. Root işlemleri tek bir pkexec diyalogunda birleştirme
+    // bu prototipde yapılmaz; her kaynak ayrı diyalog ister. apt tek diyalogda
+    // tüm paketleri güncellediği için sorun değil.
+    const doNpm = npm && npm.length > 0;
+    const doApt = apt && apt.length > 0;
+    const doSnap = snap && snap.length > 0;
+
+    if (doNpm) await upgradeLinux("npm", [], "user");
+    if (doApt) await upgradeLinux("apt", [], "root");
+    if (doSnap) await upgradeLinux("snap", [], "root");
+  }, [npm, apt, snap, upgradeLinux]);
+
   const clearLogs = useCallback(() => setLogs([]), []);
 
-  // İlk açılışta winget taramasını başlat
+  // İlk açılışta platform'a göre ilgili taramayı başlat.
   useEffect(() => {
-    refreshWinget().catch(() => {});
-  }, [refreshWinget]);
+    if (platform === "windows") refreshWinget().catch(() => {});
+    else if (platform === "linux") {
+      refreshApt().catch(() => {});
+      refreshSnap().catch(() => {});
+      refreshNpm().catch(() => {});
+    }
+  }, [platform, refreshWinget, refreshApt, refreshSnap, refreshNpm]);
 
   return (
     <StoreContext.Provider
       value={{
+        platform,
         winget,
         wingetLoading,
         wingetError,
@@ -172,11 +355,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         gpus,
         sys,
         wingetVer,
+        apt,
+        aptLoading,
+        aptError,
+        aptSec,
+        refreshApt,
+        snap,
+        snapLoading,
+        snapError,
+        refreshSnap,
+        npm,
+        npmLoading,
+        npmError,
+        refreshNpm,
         logs,
         clearLogs,
         upgrading,
         busyIds,
         upgrade,
+        upgradeLinux,
+        upgradeAllLinux,
       }}
     >
       {children}

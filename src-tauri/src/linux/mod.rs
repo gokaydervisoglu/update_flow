@@ -1,0 +1,191 @@
+//! Linux (Ubuntu/Debian) güncelleme kaynakları: apt, snap, npm.
+//!
+//! Bu modül yalnızca `target_os = "linux"` derlemelerinde derlenir. Windows
+//! binary'sine girmez. Tüm komutlar `#[tauri::command]` ile işaretlenir ve
+//! `lib.rs`'teki `generate_handler!` üzerinden kaydedilir.
+//!
+//! Yetki modeli:
+//! - **Kullanıcı yetkisi** (root gerekmez): tarama/tespit komutları, npm güncelleme.
+//! - **pkexec + polkit** (root): apt ve snap güncelleme. Root işlemleri
+//!   `/usr/share/updateflow/updateflow-helper` script'ini tek bir `pkexec`
+//!   çağrısıyla çalıştırır → tek şifre diyaloğu.
+
+pub mod apt;
+pub mod npm;
+pub mod polkit;
+pub mod snap;
+pub mod stream;
+pub mod system;
+
+use serde::Serialize;
+use tauri::AppHandle;
+
+use self::system::LinuxSystemInfo;
+
+use self::apt::{parse_apt_list, AptPackage};
+use self::npm::{parse_npm_outdated, NpmPackage};
+use self::snap::{parse_snap_list, SnapPackage};
+
+/// Bir komut çalıştırılabilir mi? Yoksa zarif bir hata döndür.
+fn check_binary(name: &str) -> Result<(), String> {
+    if which::which(name).is_err() {
+        return Err(format!(
+            "{name} bulunamadı. İlgili paketin kurulu olduğundan emin olun."
+        ));
+    }
+    Ok(())
+}
+
+mod which {
+    /// `which` crate bağımlılığı eklememek için minimal PATH araması.
+    pub fn which(name: &str) -> Option<std::path::PathBuf> {
+        let path = std::env::var_os("PATH")?;
+        for dir in std::env::split_paths(&path) {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+        None
+    }
+
+    pub fn is_err(res: &Option<std::path::PathBuf>) -> bool {
+        res.is_none()
+    }
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct SecurityCount {
+    pub total: i32,
+    pub security: i32,
+}
+
+// ─── apt ───────────────────────────────────────────────────────────────────
+
+/// Güncellenebilir apt paketlerini listeler. Root gerekmez.
+#[tauri::command]
+pub async fn apt_list_upgrades() -> Result<Vec<AptPackage>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        check_binary("apt")?;
+        // apt list --upgradable kullanıcının okuyabileceği bir çıktı üretir;
+        // root gerekmez (apt update güncellemesi zaten periyodik çalışır).
+        let out = std::process::Command::new("apt")
+            .args(["list", "--upgradable"])
+            .env("LANG", "C")
+            .env("LC_ALL", "C")
+            .output()
+            .map_err(|e| format!("apt çalıştırılamadı: {e}"))?;
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        Ok(parse_apt_list(&text))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// apt-check aracıyla toplam ve güvenlik güncellemesi sayısını döndürür.
+#[tauri::command]
+pub async fn apt_security_count() -> Result<SecurityCount, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        // update-notifier paketindeki apt-check aracı.
+        let bin = "/usr/lib/update-notifier/apt-check";
+        let out = std::process::Command::new(bin)
+            .output()
+            .map_err(|e| format!("apt-check çalıştırılamadı: {e}"))?;
+        // apt-check çıktısı stderr'e "total;security" biçiminde yazılır.
+        let raw = String::from_utf8_lossy(&out.stderr).to_string();
+        let raw = raw.trim();
+        let parts: Vec<&str> = raw.splitn(2, ';').collect();
+        let total: i32 = parts.first().and_then(|s| s.parse().ok()).unwrap_or(0);
+        let security: i32 = parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+        Ok(SecurityCount { total, security })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// apt paketlerini root olarak günceller. pkexec ile helper script çağrılır.
+/// `pkgs` boşsa `apt-get upgrade` (tümü) çalışır.
+#[tauri::command]
+pub async fn apt_upgrade(app: AppHandle, pkgs: Vec<String>) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        polkit::run_helper(&app, "apt-upgrade", &pkgs)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// ─── snap ──────────────────────────────────────────────────────────────────
+
+/// Güncellenebilir snap'leri listeler. Root gerekmez.
+#[tauri::command]
+pub async fn snap_list() -> Result<Vec<SnapPackage>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        if check_binary("snap").is_err() {
+            // snapd kurulu değilse sessizce boş liste + çağıran tarafta uyarı.
+            return Ok(Vec::new());
+        }
+        let out = std::process::Command::new("snap")
+            .args(["refresh", "--list", "--unicode=never"])
+            .output()
+            .map_err(|e| format!("snap çalıştırılamadı: {e}"))?;
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        Ok(parse_snap_list(&text))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// snap paketlerini root olarak günceller. pkexec ile helper çağrılır.
+#[tauri::command]
+pub async fn snap_refresh(app: AppHandle, pkgs: Vec<String>) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        polkit::run_helper(&app, "snap-refresh", &pkgs)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// ─── npm ───────────────────────────────────────────────────────────────────
+
+/// Güncellenebilir global npm paketlerini listeler. Root gerekmez.
+#[tauri::command]
+pub async fn npm_list_outdated() -> Result<Vec<NpmPackage>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        check_binary("npm")?;
+        let out = std::process::Command::new("npm")
+            .args(["outdated", "-g", "--depth=0", "--json"])
+            .output()
+            .map_err(|e| format!("npm çalıştırılamadı: {e}"))?;
+        // npm outdated, güncellenebilir paket yoksa exit code 1 döndürür;
+        // stdout yine de geçerli JSON içerir.
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        Ok(parse_npm_outdated(&text))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Global npm paketlerini KULLANICI yetkisiyle günceller (root DEĞİL).
+/// npm root ile çalıştırılmamalı — izin yapısını bozar.
+#[tauri::command]
+pub async fn npm_upgrade(app: AppHandle, pkgs: Vec<String>) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut args: Vec<String> = vec!["update".into(), "-g".into()];
+        args.extend(pkgs);
+        let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+        stream::run_and_stream(&app, "npm", &arg_refs)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// ─── system ────────────────────────────────────────────────────────────────
+
+/// Linux sistem bilgisini döndürür (Windows'taki `system_info` muadili).
+#[tauri::command]
+pub async fn system_info_linux() -> Result<LinuxSystemInfo, String> {
+    tauri::async_runtime::spawn_blocking(system::gather)
+        .await
+        .map_err(|e| e.to_string())?
+}

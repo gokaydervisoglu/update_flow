@@ -1,3 +1,5 @@
+// ─── Windows ───────────────────────────────────────────────────────────────
+
 export interface WingetPackage {
   name: string;
   id: string;
@@ -20,6 +22,40 @@ export interface GpuInfo {
   driverDate: string;
 }
 
+// ─── Linux ─────────────────────────────────────────────────────────────────
+
+export interface AptPackage {
+  name: string;
+  current: string;
+  available: string;
+  /** Origin (ör. "jammy-updates,jammy-security,now"). */
+  origin: string;
+  /** Origin "-security" içeriyorsa true. Güvenlik güncellemesi rozeti için. */
+  security: boolean;
+}
+
+export interface SnapPackage {
+  name: string;
+  publisher: string;
+  /** snap refresh --list mevcut sürümü vermediği için ilk sürümde boş. */
+  current: string;
+  available: string;
+}
+
+export interface NpmPackage {
+  name: string;
+  current: string;
+  wanted: string;
+  latest: string;
+}
+
+export interface SecurityCount {
+  total: number;
+  security: number;
+}
+
+// ─── Ortak ─────────────────────────────────────────────────────────────────
+
 export interface SystemInfo {
   osName: string;
   osVersion: string;
@@ -33,4 +69,16 @@ export interface LogLine {
   kind: "info" | "progress" | "error" | "done";
 }
 
-export type ViewId = "dashboard" | "winget" | "windows-update" | "drivers" | "log";
+export type Platform = "windows" | "linux" | "macos" | "unknown";
+
+export type ViewId =
+  | "dashboard"
+  | "log"
+  // Windows
+  | "winget"
+  | "windows-update"
+  | "drivers"
+  // Linux
+  | "apt"
+  | "snap"
+  | "npm";
