@@ -74,11 +74,22 @@ mod tests {
 }"#;
         let pkgs = parse_npm_outdated(json);
         assert_eq!(pkgs.len(), 2);
-        assert_eq!(pkgs[0].name, "typescript");
-        assert_eq!(pkgs[0].current, "5.0.4");
-        assert_eq!(pkgs[0].latest, "5.4.5");
-        assert_eq!(pkgs[1].name, "npm");
-        assert_eq!(pkgs[1].latest, "10.5.2");
+
+        // serde_json::Map anahtarları sıralı (BTreeMap) döner; npm çıktısının
+        // anahtar sırası rastgele olduğu için sıraya güvenmeyip isimle bul.
+        let ts = pkgs
+            .iter()
+            .find(|p| p.name == "typescript")
+            .expect("typescript paketi eksik");
+        assert_eq!(ts.current, "5.0.4");
+        assert_eq!(ts.latest, "5.4.5");
+
+        let npm = pkgs
+            .iter()
+            .find(|p| p.name == "npm")
+            .expect("npm paketi eksik");
+        assert_eq!(npm.current, "9.6.7");
+        assert_eq!(npm.latest, "10.5.2");
     }
 
     #[test]
