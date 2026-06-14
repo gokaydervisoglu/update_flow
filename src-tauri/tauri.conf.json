@@ -35,10 +35,6 @@
       "icons/128x128@2x.png",
       "icons/icon.ico"
     ],
-    "resources": [
-      "resources/updateflow-helper",
-      "resources/com.gokaydervisoglu.updateflow.policy"
-    ],
     "windows": {
       "nsis": {
         "languages": ["Turkish", "English"],
@@ -47,7 +43,11 @@
     },
     "linux": {
       "deb": {
-        "depends": ["policykit-1", "apt", "snapd"]
+        "depends": ["policykit-1", "apt", "snapd"],
+        "files": {
+          "/usr/share/polkit-1/actions/com.gokaydervisoglu.updateflow.policy": "resources/com.gokaydervisoglu.updateflow.policy",
+          "/usr/share/updateflow/updateflow-helper": "resources/updateflow-helper"
+        }
       },
       "appimage": {
         "bundleMediaFramework": false
