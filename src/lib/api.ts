@@ -40,17 +40,20 @@ export const api = {
   systemInfo: () => invoke<SystemInfo>("system_info"),
 
   // ─── Linux ───────────────────────────────────────────────────────────────
-  aptListUpgrades: () => invoke<AptPackage[]>("linux_apt_list_upgrades"),
-  aptSecurityCount: () => invoke<SecurityCount>("linux_apt_security_count"),
+  // ÖNEMLİ: invoke komut adları Rust tarafındaki #[tauri::command] fonksiyon
+  // adlarıyla BİREBİR olmalı — Tauri komutları fn adıyla kaydeder. Backend:
+  // apt_*/snap_*/npm_*/system_info_linux (src-tauri/src/linux/mod.rs).
+  aptListUpgrades: () => invoke<AptPackage[]>("apt_list_upgrades"),
+  aptSecurityCount: () => invoke<SecurityCount>("apt_security_count"),
   /** Boş liste → `apt upgrade` (tümü). pkexec ile şifre diyaloğu açar. */
-  aptUpgrade: (pkgs: string[]) => invoke<boolean>("linux_apt_upgrade", { pkgs }),
-  snapList: () => invoke<SnapPackage[]>("linux_snap_list"),
+  aptUpgrade: (pkgs: string[]) => invoke<boolean>("apt_upgrade", { pkgs }),
+  snapList: () => invoke<SnapPackage[]>("snap_list"),
   /** Boş liste → `snap refresh` (tümü). pkexec ile şifre diyaloğu açar. */
-  snapRefresh: (pkgs: string[]) => invoke<boolean>("linux_snap_refresh", { pkgs }),
-  npmListOutdated: () => invoke<NpmPackage[]>("linux_npm_list_outdated"),
+  snapRefresh: (pkgs: string[]) => invoke<boolean>("snap_refresh", { pkgs }),
+  npmListOutdated: () => invoke<NpmPackage[]>("npm_list_outdated"),
   /** Boş liste → `npm update -g` (tümü). Kullanıcı yetkisi (root değil). */
-  npmUpgrade: (pkgs: string[]) => invoke<boolean>("linux_npm_upgrade", { pkgs }),
-  systemInfoLinux: () => invoke<SystemInfo>("linux_system_info"),
+  npmUpgrade: (pkgs: string[]) => invoke<boolean>("npm_upgrade", { pkgs }),
+  systemInfoLinux: () => invoke<SystemInfo>("system_info_linux"),
 };
 
 export function onUpdateLog(handler: (line: LogLine) => void): Promise<UnlistenFn> {
