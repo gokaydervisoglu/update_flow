@@ -2,13 +2,13 @@ name: Build
 
 on:
   push:
-    branches: ["main", "claude/**"]
+    branches: ["main", "claude/**", "feat/**"]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release etiketi (örn. v0.1.0). Doldurulursa kurulum dosyası GitHub Releases'e yayınlanır."
+        description: "Release etiketi (örn. v0.3.0). Doldurulursa kurulum dosyaları GitHub Releases'e yayınlanır."
         required: false
         default: ""
 
@@ -74,10 +74,9 @@ jobs:
             echo "publish=false" >> "$GITHUB_OUTPUT"
           fi
 
-      # Kurulum dosyasını GitHub Releases'e yayınla
-      # (Releases sekmesinden doğrudan, tek tıkla indirilebilir .exe).
-      # Etiket yoksa action onu otomatik oluşturur.
-      - name: GitHub Release yayınla
+      # Kurulum dosyasını GitHub Releases'e yayınla (Windows .exe).
+      # Releases sekmesinden doğrudan, tek tıkla indirilebilir.
+      - name: GitHub Release yayınla (Windows)
         if: steps.rel.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
@@ -87,3 +86,72 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             src-tauri/target/release/bundle/nsis/*.exe
+
+  linux:
+    name: Linux (deb + AppImage)
+    runs-on: ubuntu-22.04
+    # Release oluşturabilmek için yazma izni gerekir
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      # Tauri Linux build için gerekli sistem kütüphaneleri.
+      - name: Sistem bağımlılıkları kur
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - run: npm ci
+      - name: Rust testleri (parser birim testleri)
+        run: cargo test
+        working-directory: src-tauri
+      - name: Tauri build (deb + AppImage)
+        run: npm run tauri build
+
+      # Her çalışmada: .deb ve AppImage'ı Actions artefaktı olarak sakla
+      - name: Linux artefaktlarını yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: UpdateFlow-linux
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/appimage/*.AppImage
+          if-no-files-found: warn
+          retention-days: 30
+
+      # Release etiketini belirle: v* etiketi push'u veya elle girilen release_tag
+      - name: Release etiketini belirle
+        id: rel
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          elif [[ -n "${{ inputs.release_tag }}" ]]; then
+            echo "tag=${{ inputs.release_tag }}" >> "$GITHUB_OUTPUT"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # .deb + AppImage'ı aynı GitHub Release'a yayınla (Windows job'u ile aynı etiket).
+      # softprops/action-gh-release mevcut release'i günceller; iki job eşzamanlı
+      # yayın yapsa bile dosyalar aynı release'te toplanır.
+      - name: GitHub Release yayınla (Linux)
+        if: steps.rel.outputs.publish == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: UpdateFlow ${{ steps.rel.outputs.tag }}
+          tag_name: ${{ steps.rel.outputs.tag }}
+          # Windows job'u zaten otomatik notları üretiyor; burada yalnızca dosya ekliyoruz.
+          generate_release_notes: false
+          fail_on_unmatched_files: false
+          files: |
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/appimage/*.AppImage

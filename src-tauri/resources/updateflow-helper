@@ -1,0 +1,72 @@
+#!/bin/bash
+#
+# updateflow-helper — UpdateFlow'un pkexec ile root olarak çağırdığı yardımcı
+# betik. apt ve snap güncellemelerini güvenli biçimde gerçekleştirir.
+#
+# Güvenlik:
+#   - Paket adları Rust tarafında regex ile doğrulanır (^[a-zA-Z0-9._+-]+$).
+#   - Betik `set -euo pipefail` ile katı modda çalışır; hata durumunda durur.
+#   - Betik yalnızca `apt-upgrade` ve `snap-refresh` alt komutlarını kabul eder;
+#     başka hiçbir komut çalıştırmaz.
+#
+# Kurulum: .deb paketiyle /usr/share/updateflow/updateflow-helper olarak kurulur
+# ve çalıştırma izni verilir (0755).
+#
+# Kullanım:
+#   pkexec /usr/share/updateflow/updateflow-helper apt-upgrade [paket...]
+#   pkexec /usr/share/updateflow/updateflow-helper snap-refresh [paket...]
+#
+# Paket listesi boşsa "tümü" güncellenir (apt upgrade / snap refresh).
+
+set -euo pipefail
+
+ACTION="${1:-}"
+shift || true
+
+case "$ACTION" in
+  apt-upgrade)
+    # Önce paket listesini güncelle, sonra yükselt.
+    echo "▶ Paket listesi güncelleniyor (apt update)…"
+    apt-get update
+
+    if [ "$#" -gt 0 ]; then
+      echo "▶ Paketler yükseltiliyor: $*"
+      # --only-upgrade: yeni paket kurulmasını engeller, yalnızca mevcut
+      # paketleri yükseltir. Daha güvenli ve öngörülebilir.
+      apt-get install -y --only-upgrade --no-install-recommends "$@"
+    else
+      echo "▶ Tüm paketler yükseltiliyor (apt upgrade)…"
+      apt-get upgrade -y --no-install-recommends
+    fi
+
+    # Artık gerekmez paketleri temizle (opsiyonel, sessiz).
+    apt-get autoremove -y --quiet 2>/dev/null || true
+    echo "✔ apt güncelleme tamamlandı."
+    ;;
+
+  snap-refresh)
+    if ! command -v snap >/dev/null 2>&1; then
+      echo "✖ snap kurulu değil." >&2
+      exit 1
+    fi
+    if [ "$#" -gt 0 ]; then
+      echo "▶ Snap'ler yenileniyor: $*"
+      snap refresh "$@"
+    else
+      echo "▶ Tüm snap'ler yenileniyor…"
+      snap refresh
+    fi
+    echo "✔ snap yenileme tamamlandı."
+    ;;
+
+  "")
+    echo "✖ Alt komut belirtilmedi. Kullanım: updateflow-helper <apt-upgrade|snap-refresh> [paket…]" >&2
+    exit 2
+    ;;
+
+  *)
+    echo "✖ Bilinmeyen alt komut: $ACTION" >&2
+    echo "  Geçerli alt komutlar: apt-upgrade, snap-refresh" >&2
+    exit 2
+    ;;
+esac

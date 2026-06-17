@@ -1,0 +1,37 @@
+#!/bin/bash
+#
+# UpdateFlow .deb kurulum sonrası betiği (postinst).
+#
+# .deb ile kurulan root helper'ını ve polkit eylem dosyasını doğru
+# izin/sahiplikle hazırlar; böylece uygulama kurulumdan hemen sonra — ek bir
+# adım olmadan — pkexec yetkilendirmesiyle (apt/snap güncelleme) çalışmaya
+# hazırdır. Tauri'nin dosyaları pakete kopyalarken izinleri koruyup
+# korumadığına bağlı olmadan garantili olması için burada açıkça ayarlanır.
+#
+# Ayrıca yeni polkit eyleminin yüklenmesi için polkitd'yi yeniden yükler
+# (çoğu sistem dosyayı otomatik izler; burada "best-effort" güvencedir).
+set -e
+
+HELPER=/usr/share/updateflow/updateflow-helper
+POLICY=/usr/share/polkit-1/actions/com.gokaydervisoglu.updateflow.policy
+
+# Root helper çalıştırılabilir ve root'a ait olmalı (pkexec bunu gerektirir).
+if [ -e "$HELPER" ]; then
+  chown root:root "$HELPER" 2>/dev/null || true
+  chmod 0755 "$HELPER"
+fi
+
+# Polkit eylem dosyası kök tarafından okunabilir olmalı.
+if [ -e "$POLICY" ]; then
+  chown root:root "$POLICY" 2>/dev/null || true
+  chmod 0644 "$POLICY"
+fi
+
+# Yeni polkit eyleminin devralınması için polkitd'yi yeniden yüklemeyi dene.
+# Headless/sunucu ortamlarında polkit olmayabilir; sessizce atla.
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl reload polkit 2>/dev/null || systemctl restart polkit 2>/dev/null || true
+fi
+
+# Debian maintainer betikleri her durumda temiz çıkış vermeli.
+exit 0

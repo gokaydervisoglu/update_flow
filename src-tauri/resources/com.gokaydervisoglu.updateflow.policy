@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  UpdateFlow polkit eylem tanımı.
+
+  pkexec, /usr/share/updateflow/updateflow-helper'ı çalıştırırken bu eylemi
+  kullanır. auth_admin_keep: yönetici kimlik doğrulaması ister ve 5 dakika
+  boyunca tekrar sormaz. Bu sayede "tümünü güncelle" tek şifre diyaloğuyla
+  çalışır.
+
+  Kurulum yeri: /usr/share/polkit-1/actions/
+  (Tauri .deb resources ile buraya kopyalanır.)
+-->
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+
+<policyconfig>
+
+  <vendor>UpdateFlow</vendor>
+  <vendor_url>https://github.com/gokaydervisoglu/Update-flow</vendor_url>
+
+  <action id="com.gokaydervisoglu.updateflow.helper">
+
+    <!-- pkexec bir yardımcı program çalıştırdığında bu eylem adı kullanılır.
+         pkexec, çalıştırılan programın tam yoluna göre .policy dosyasındaki
+         action id'yi arar; bu yüzden annotate ile yolu eşleştiriyoruz. -->
+    <description>Sistem paketlerini güncelle (UpdateFlow)</description>
+    <message>UpdateFlow'un sistem paketlerini (apt, snap) güncellemesi için kimlik doğrulaması gerekli.</message>
+
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>auth_admin_keep</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/share/updateflow/updateflow-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.allow_gui">true</annotate>
+
+  </action>
+
+</policyconfig>
