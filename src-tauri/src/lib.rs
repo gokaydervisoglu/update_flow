@@ -7,9 +7,15 @@ mod winget;
 #[cfg(target_os = "linux")]
 mod linux;
 
+use tauri::Manager;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let mut builder = tauri::Builder::default().plugin(tauri_plugin_os::init());
+    let mut builder = tauri::Builder::default()
+        // Platform tespiti (frontend @tauri-apps/plugin-os).
+        .plugin(tauri_plugin_os::init())
+        // v0.2.0: winget güncelleme durumu — iptal/süreç yönetimi için paylaşılan state.
+        .manage(commands::UpgradeState::default());
 
     builder = builder.invoke_handler(tauri::generate_handler![
         // Windows komutları — platforma bakılmaksızın kaydedilir; gövdeleri
@@ -17,6 +23,9 @@ pub fn run() {
         commands::winget_version,
         commands::winget_list_upgrades,
         commands::winget_upgrade,
+        commands::cancel_upgrade,
+        commands::kill_all_winget,
+        commands::launch_nvidia_app,
         commands::windows_updates_scan,
         commands::windows_update_start_install,
         commands::open_windows_update_settings,
@@ -40,6 +49,14 @@ pub fn run() {
     }
 
     builder
-        .run(tauri::generate_context!())
-        .expect("UpdateFlow başlatılamadı");
+        .build(tauri::generate_context!())
+        .expect("UpdateFlow başlatılamadı")
+        .run(|app_handle, event| {
+            // Uygulamadan çıkılırken süren winget süreci arkada sahipsiz kalmasın.
+            if let tauri::RunEvent::Exit = event {
+                if let Some(state) = app_handle.try_state::<commands::UpgradeState>() {
+                    commands::kill_active_child(&state);
+                }
+            }
+        });
 }

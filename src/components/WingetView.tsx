@@ -1,11 +1,29 @@
 import { useMemo, useState } from "react";
-import { Package, RefreshCw, Search, Zap, CheckCircle2, AlertTriangle } from "lucide-react";
+import {
+  Package,
+  RefreshCw,
+  Search,
+  Zap,
+  CheckCircle2,
+  AlertTriangle,
+  History,
+} from "lucide-react";
 import { useStore } from "../store";
 import { Badge, Button, Card, EmptyState } from "./ui";
+import { CancelButton, PkgStatusBadge } from "./RunControls";
 
 export function WingetView() {
-  const { winget, wingetLoading, wingetError, refreshWinget, upgrade, upgrading, busyIds } =
-    useStore();
+  const {
+    winget,
+    wingetLoading,
+    wingetError,
+    refreshWinget,
+    upgrade,
+    upgrading,
+    pkgRun,
+    completed,
+    lastRun,
+  } = useStore();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
@@ -42,6 +60,7 @@ export function WingetView() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <CancelButton />
           <Button
             variant="ghost"
             onClick={() => refreshWinget()}
@@ -66,6 +85,22 @@ export function WingetView() {
         </div>
       </div>
 
+      {lastRun && !upgrading && (
+        <Card className="flex flex-wrap items-center gap-3 p-4 text-sm">
+          <span className="font-medium text-slate-200">Son çalıştırma:</span>
+          {lastRun.success > 0 && (
+            <Badge tone="green">{lastRun.success} güncellendi</Badge>
+          )}
+          {lastRun.failed > 0 && <Badge tone="rose">{lastRun.failed} başarısız</Badge>}
+          {lastRun.cancelled > 0 && (
+            <Badge tone="amber">{lastRun.cancelled} iptal edildi</Badge>
+          )}
+          {lastRun.success === 0 && lastRun.failed === 0 && lastRun.cancelled === 0 && (
+            <span className="text-slate-400">işlem yapılmadı</span>
+          )}
+        </Card>
+      )}
+
       <div className="relative">
         <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
         <input
@@ -89,7 +124,7 @@ export function WingetView() {
       )}
 
       <Card>
-        {wingetLoading ? (
+        {wingetLoading && !upgrading ? (
           <EmptyState
             icon={<RefreshCw size={22} className="animate-spin" />}
             title="Taranıyor…"
@@ -114,14 +149,22 @@ export function WingetView() {
                 <th className="px-2 py-3 font-medium">Mevcut</th>
                 <th className="px-2 py-3 font-medium">Yeni</th>
                 <th className="px-2 py-3 font-medium">Kaynak</th>
-                <th className="w-32 px-4 py-3" />
+                <th className="w-44 px-4 py-3 text-right font-medium">Durum</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60">
               {filtered.map((p) => {
-                const busy = upgrading && (busyIds.has(p.id) || busyIds.has("__all__"));
+                const run = pkgRun[p.id];
+                const running = run?.status === "running";
                 return (
-                  <tr key={p.id} className="transition-colors hover:bg-slate-800/30">
+                  <tr
+                    key={p.id}
+                    className={
+                      running
+                        ? "bg-violet-500/[0.06]"
+                        : "transition-colors hover:bg-slate-800/30"
+                    }
+                  >
                     <td className="px-4 py-3">
                       <input
                         type="checkbox"
@@ -134,6 +177,17 @@ export function WingetView() {
                     <td className="px-2 py-3">
                       <p className="font-medium text-slate-200">{p.name}</p>
                       <p className="text-xs text-slate-500">{p.id}</p>
+                      {running && (
+                        <div className="mt-2 h-1 w-full max-w-52 overflow-hidden rounded-full bg-slate-800">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-violet-500 transition-[width] duration-300"
+                            style={{ width: `${run?.percent ?? 4}%` }}
+                          />
+                        </div>
+                      )}
+                      {run?.status === "failed" && run.message && (
+                        <p className="mt-1 text-xs text-rose-400/80">{run.message}</p>
+                      )}
                     </td>
                     <td className="px-2 py-3 text-slate-400">{p.version}</td>
                     <td className="px-2 py-3 font-medium text-emerald-400">{p.available}</td>
@@ -141,15 +195,29 @@ export function WingetView() {
                       <Badge tone="violet">{p.source || "winget"}</Badge>
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <Button
-                        variant="subtle"
-                        className="!px-3 !py-1.5 text-xs"
-                        busy={busy}
-                        disabled={upgrading}
-                        onClick={() => upgrade([p.id])}
-                      >
-                        Güncelle
-                      </Button>
+                      {run ? (
+                        <span className="inline-flex items-center gap-2">
+                          <PkgStatusBadge state={run} />
+                          {run.status === "failed" && !upgrading && (
+                            <Button
+                              variant="subtle"
+                              className="!px-2.5 !py-1 text-xs"
+                              onClick={() => upgrade([p.id])}
+                            >
+                              Tekrar dene
+                            </Button>
+                          )}
+                        </span>
+                      ) : (
+                        <Button
+                          variant="subtle"
+                          className="!px-3 !py-1.5 text-xs"
+                          disabled={upgrading}
+                          onClick={() => upgrade([p.id])}
+                        >
+                          Güncelle
+                        </Button>
+                      )}
                     </td>
                   </tr>
                 );
@@ -158,6 +226,40 @@ export function WingetView() {
           </table>
         )}
       </Card>
+
+      {completed.length > 0 && (
+        <Card className="p-5">
+          <div className="mb-3 flex items-center gap-2">
+            <History size={15} className="text-emerald-400" />
+            <h2 className="text-sm font-semibold text-slate-200">
+              Bu oturumda güncellendi ({completed.length})
+            </h2>
+          </div>
+          <ul className="divide-y divide-slate-800/60">
+            {[...completed].reverse().map((c) => (
+              <li key={`${c.id}-${c.at}`} className="flex items-center justify-between gap-4 py-2.5">
+                <div className="min-w-0">
+                  <p className="truncate text-sm text-slate-200">{c.name}</p>
+                  <p className="truncate text-xs text-slate-500">{c.id}</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-3 text-xs">
+                  {c.from && c.to && (
+                    <span className="text-slate-500">
+                      {c.from} → <span className="text-emerald-400">{c.to}</span>
+                    </span>
+                  )}
+                  <span className="text-slate-600">
+                    {new Date(c.at).toLocaleTimeString("tr-TR", {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
     </div>
   );
 }

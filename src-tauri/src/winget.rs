@@ -22,7 +22,10 @@ pub fn parse_upgrade_table(output: &str) -> Vec<WingetPackage> {
         .map(|l| {
             // \r ile üst üste yazılmış ilerleme çıktısında son parçayı al
             let last = l.rsplit('\r').next().unwrap_or(l);
-            last.chars().filter(|c| !c.is_control()).collect()
+            strip_ansi(last)
+                .chars()
+                .filter(|c| !c.is_control())
+                .collect()
         })
         .collect();
 
@@ -115,6 +118,95 @@ fn parse_row(row: &[char], cols: &[usize]) -> Option<WingetPackage> {
     })
 }
 
+/// ANSI/VT kaçış dizilerini (renk kodları, satır temizleme vb.) kaldırır.
+/// winget, çıktı yönlendirilmiş olsa da VT dizileri yazabilir; kontrol
+/// karakteri filtresi tek başına ESC'yi silip "[32m" gibi artıklar bırakır.
+pub fn strip_ansi(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\u{1b}' {
+            out.push(c);
+            continue;
+        }
+        match chars.peek() {
+            // CSI dizisi: ESC [ parametreler... tek harf sonlandırıcı
+            Some('[') => {
+                chars.next();
+                for n in chars.by_ref() {
+                    if n.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+            // OSC dizisi: ESC ] ... BEL
+            Some(']') => {
+                chars.next();
+                for n in chars.by_ref() {
+                    if n == '\u{07}' {
+                        break;
+                    }
+                }
+            }
+            // Tek karakterlik kaçışlar (ESC 7, ESC 8 vb.)
+            _ => {
+                chars.next();
+            }
+        }
+    }
+    out
+}
+
+/// Ham winget çıktı parçasını günlükte gösterilecek hale getirir; gösterme
+/// değeri olmayan satırlarda (spinner karesi, yüzdesiz ilerleme çubuğu,
+/// süsleme karakterleri) `None` döner.
+pub fn clean_log_line(raw: &str) -> Option<String> {
+    let no_ansi = strip_ansi(raw);
+    let clean: String = no_ansi
+        .chars()
+        .filter(|c| !('\u{2800}'..='\u{28FF}').contains(c) && !c.is_control())
+        .collect();
+    let trimmed = clean.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    // ASCII spinner kareleri ("-", "\", "|", "/") ve benzeri süs satırları
+    if trimmed.chars().count() <= 2
+        && trimmed
+            .chars()
+            .all(|c| matches!(c, '-' | '\\' | '|' | '/' | '.' | '∙' | '•' | '∅'))
+    {
+        return None;
+    }
+    // Yüzde/sayı içermeyen salt ilerleme çubuğu satırları ("█████▒▒░░")
+    if trimmed
+        .chars()
+        .all(|c| matches!(c, '█' | '▓' | '▒' | '░' | ' '))
+    {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+/// winget ilerleme satırından yüzdeyi çıkarır ("  ██████  47%", "12.5 %" vb.).
+pub fn extract_percent(line: &str) -> Option<u8> {
+    let idx = line.rfind('%')?;
+    let num: String = line[..idx]
+        .chars()
+        .rev()
+        .skip_while(|c| c.is_whitespace())
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    let value: f32 = num.parse().ok()?;
+    if !(0.0..=100.0).contains(&value) {
+        return None;
+    }
+    Some(value.round() as u8)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,5 +249,47 @@ Discord             Discord.Discord    1.0.9151  1.0.9155       winget
     fn empty_output_yields_no_packages() {
         assert!(parse_upgrade_table("No installed package found.").is_empty());
         assert!(parse_upgrade_table("").is_empty());
+    }
+
+    #[test]
+    fn strips_ansi_sequences() {
+        assert_eq!(strip_ansi("\u{1b}[32mFound\u{1b}[0m Firefox"), "Found Firefox");
+        assert_eq!(strip_ansi("\u{1b}[KMozilla Firefox"), "Mozilla Firefox");
+        assert_eq!(strip_ansi("temiz satır"), "temiz satır");
+        assert_eq!(strip_ansi("\u{1b}]0;başlık\u{07}kalan"), "kalan");
+    }
+
+    #[test]
+    fn cleans_log_lines() {
+        // Anlamlı satırlar korunur (ANSI artıkları temizlenmiş halde)
+        assert_eq!(
+            clean_log_line("\u{1b}[KBulundu Mozilla Firefox [Mozilla.Firefox]"),
+            Some("Bulundu Mozilla Firefox [Mozilla.Firefox]".to_string())
+        );
+        assert_eq!(
+            clean_log_line("  ██████▒▒▒▒  47%"),
+            Some("██████▒▒▒▒  47%".to_string())
+        );
+        assert_eq!(
+            clean_log_line("  10.0 MB / 33.1 MB"),
+            Some("10.0 MB / 33.1 MB".to_string())
+        );
+        // Gürültü elenir: spinner kareleri, yüzdesiz çubuklar, boş satırlar
+        assert_eq!(clean_log_line(" - "), None);
+        assert_eq!(clean_log_line("\\"), None);
+        assert_eq!(clean_log_line("|"), None);
+        assert_eq!(clean_log_line("█████▒▒▒░░░"), None);
+        assert_eq!(clean_log_line("   "), None);
+        assert_eq!(clean_log_line("\u{1b}[0m"), None);
+    }
+
+    #[test]
+    fn extracts_percent_from_progress_lines() {
+        assert_eq!(extract_percent("  ██████████░░░░  47%"), Some(47));
+        assert_eq!(extract_percent("12.5 %"), Some(13));
+        assert_eq!(extract_percent("100%"), Some(100));
+        assert_eq!(extract_percent("1.2 MB / 24.0 MB"), None);
+        assert_eq!(extract_percent("İndiriliyor https://example.com"), None);
+        assert_eq!(extract_percent("%"), None);
     }
 }

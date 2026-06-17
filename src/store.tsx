@@ -7,13 +7,16 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api, detectPlatform, onUpdateLog } from "./lib/api";
+import { api, detectPlatform, onUpdateLog, onUpdateProgress, onUpdateStatus } from "./lib/api";
 import type {
   AptPackage,
+  CompletedPackage,
   GpuInfo,
   LogLine,
   NpmPackage,
+  PkgRunState,
   Platform,
+  RunSummary,
   SecurityCount,
   SnapPackage,
   SystemInfo,
@@ -22,7 +25,7 @@ import type {
 } from "./types";
 
 /** Yetki kanadı: kullanıcı yetkisindeki güncellemeler (hemen) vs. root
- *  gerektirenler (pkexec). "Tümünü güncelle" bunları sıralı işler. */
+ *  gerektirenler (pkexec). "Tümünü Güncelle" bunları sıralı işler. */
 type LinuxPrivilege = "user" | "root";
 
 interface Store {
@@ -43,6 +46,8 @@ interface Store {
   gpus: GpuInfo[];
   sys: SystemInfo | null;
   wingetVer: string | null;
+  /** null = henüz kontrol edilmedi, false = winget yok, true = mevcut */
+  wingetAvailable: boolean | null;
 
   // ─── Linux ───────────────────────────────────────────────────────────────
   apt: AptPackage[] | null;
@@ -67,7 +72,7 @@ interface Store {
 
   upgrading: boolean;
   busyIds: Set<string>;
-  /** Windows: winget güncelleme. */
+  /** Windows: winget güncelleme (paket bazlı canlı durum). */
   upgrade: (ids: string[]) => Promise<void>;
   /** Linux tek kaynak güncelleme (apt/snap/npm). privilege root ise pkexec. */
   upgradeLinux: (
@@ -77,6 +82,20 @@ interface Store {
   ) => Promise<void>;
   /** Linux "Tümünü Güncelle": önce kullanıcı paketleri, sonra root paketleri. */
   upgradeAllLinux: () => Promise<void>;
+
+  /** Paket kimliği → bu çalıştırmadaki durumu (sırada/güncelleniyor/bitti…) */
+  pkgRun: Record<string, PkgRunState>;
+  /** Bu oturumda başarıyla güncellenen paketler (liste yenilense de kalır) */
+  completed: CompletedPackage[];
+  lastRun: RunSummary | null;
+
+  cancelling: boolean;
+  cancel: (force: boolean) => Promise<void>;
+  /** Sahipsiz kalanlar dahil tüm winget süreçlerini durdurur. */
+  killWinget: () => Promise<void>;
+
+  openNvidiaAfterUpdate: boolean;
+  setOpenNvidiaAfterUpdate: (v: boolean) => void;
 }
 
 const StoreContext = createContext<Store | null>(null);
@@ -86,6 +105,7 @@ function errText(e: unknown): string {
 }
 
 const PROGRESS_RE = /[█▒░]|\d{1,3}\s?%|\d+(\.\d+)?\s?(KB|MB|GB)\s*\/\s*\d+/;
+const NVIDIA_SETTING_KEY = "updateflow.openNvidiaApp";
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [platform, setPlatform] = useState<Platform>("unknown");
@@ -102,6 +122,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [gpus, setGpus] = useState<GpuInfo[]>([]);
   const [sys, setSys] = useState<SystemInfo | null>(null);
   const [wingetVer, setWingetVer] = useState<string | null>(null);
+  const [wingetAvailable, setWingetAvailable] = useState<boolean | null>(null);
 
   // Linux state
   const [apt, setApt] = useState<AptPackage[] | null>(null);
@@ -121,11 +142,39 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [logs, setLogs] = useState<LogLine[]>([]);
   const [upgrading, setUpgrading] = useState(false);
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
-  const upgradingRef = useRef(false);
+  const [pkgRun, setPkgRun] = useState<Record<string, PkgRunState>>({});
+  const [completed, setCompleted] = useState<CompletedPackage[]>([]);
+  const [lastRun, setLastRun] = useState<RunSummary | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [openNvidiaAfterUpdate, setOpenNvidiaState] = useState(
+    () => localStorage.getItem(NVIDIA_SETTING_KEY) !== "0",
+  );
 
-  // update-log olay dinleyicisi — her iki platformda da ortak.
+  const upgradingRef = useRef(false);
+  const wingetRef = useRef<WingetPackage[] | null>(null);
+  const nvidiaOpenRef = useRef(openNvidiaAfterUpdate);
+  const countsRef = useRef({ success: 0, failed: 0, cancelled: 0 });
+
   useEffect(() => {
-    let unlisten: (() => void) | undefined;
+    wingetRef.current = winget;
+  }, [winget]);
+
+  const setOpenNvidiaAfterUpdate = useCallback((v: boolean) => {
+    localStorage.setItem(NVIDIA_SETTING_KEY, v ? "1" : "0");
+    nvidiaOpenRef.current = v;
+    setOpenNvidiaState(v);
+  }, []);
+
+  const pushLog = useCallback((line: string, kind: LogLine["kind"]) => {
+    setLogs((prev) => [...prev, { line, kind }]);
+  }, []);
+
+  // update-log + update-status + update-progress dinleyicileri. Log her iki
+  // platformda ortak; status/progress yalnızca Windows winget güncellemesinde
+  // (paket bazlı canlı durum) backend tarafından yayınlanır.
+  useEffect(() => {
+    const unlisteners: Array<() => void> = [];
+
     onUpdateLog((line) => {
       setLogs((prev) => {
         // Ardışık ilerleme satırlarını (% / indirme çubuğu) tek satırda güncelle
@@ -136,22 +185,72 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return prev.length > 800 ? [...prev.slice(-600), line] : [...prev, line];
       });
     })
-      .then((fn) => (unlisten = fn))
+      .then((fn) => unlisteners.push(fn))
       .catch(() => {});
-    return () => unlisten?.();
-  }, []);
+
+    onUpdateStatus((ev) => {
+      setPkgRun((prev) => ({
+        ...prev,
+        [ev.id]: { status: ev.status, message: ev.message, percent: prev[ev.id]?.percent },
+      }));
+      if (ev.status === "success") {
+        countsRef.current.success += 1;
+        const pkg = wingetRef.current?.find((p) => p.id === ev.id);
+        setCompleted((prev) => [
+          ...prev,
+          {
+            id: ev.id,
+            name: pkg?.name ?? ev.id,
+            from: pkg?.version ?? "",
+            to: pkg?.available ?? "",
+            at: Date.now(),
+          },
+        ]);
+        if (/nvidia/i.test(ev.id) && nvidiaOpenRef.current) {
+          api
+            .launchNvidiaApp()
+            .then(() => pushLog("🚀 NVIDIA App açıldı.", "info"))
+            .catch((e) => pushLog(`NVIDIA App açılamadı: ${errText(e)}`, "error"));
+        }
+      } else if (ev.status === "failed") {
+        countsRef.current.failed += 1;
+      } else if (ev.status === "cancelled") {
+        countsRef.current.cancelled += 1;
+      }
+    })
+      .then((fn) => unlisteners.push(fn))
+      .catch(() => {});
+
+    onUpdateProgress((ev) => {
+      setPkgRun((prev) => {
+        const cur = prev[ev.id] ?? { status: "running" as const };
+        return { ...prev, [ev.id]: { ...cur, percent: ev.percent } };
+      });
+    })
+      .then((fn) => unlisteners.push(fn))
+      .catch(() => {});
+
+    return () => unlisteners.forEach((fn) => fn());
+  }, [pushLog]);
 
   // Platform tespiti — uygulama açılışında bir kez.
   useEffect(() => {
     detectPlatform().then(setPlatform).catch(() => setPlatform("unknown"));
   }, []);
 
-  // Statik bilgiler — platform'a göre.
+  // Statik bilgiler — platform'a göre. Windows'ta winget varlığı da saptanır.
   useEffect(() => {
     if (platform === "windows") {
       api.systemInfo().then(setSys).catch(() => {});
       api.gpuInfo().then(setGpus).catch(() => {});
-      api.wingetVersion().then(setWingetVer).catch(() => {});
+      api.wingetVersion()
+        .then((v) => {
+          setWingetVer(v);
+          setWingetAvailable(true);
+        })
+        .catch(() => {
+          setWingetAvailable(false);
+        });
     } else if (platform === "linux") {
       api.systemInfoLinux().then(setSys).catch(() => {});
     }
@@ -181,6 +280,87 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setWuLoading(false);
     }
   }, []);
+
+  // Windows winget güncelleme — paket bazlı canlı durum (v0.2.0).
+  const upgrade = useCallback(
+    async (ids: string[]) => {
+      if (upgradingRef.current) return;
+      upgradingRef.current = true;
+      setUpgrading(true);
+      setCancelling(false);
+      setLastRun(null);
+      countsRef.current = { success: 0, failed: 0, cancelled: 0 };
+
+      // Kuyruk önden biliniyorsa hepsini "sırada" işaretle; bilinmiyorsa
+      // (boş istek + liste yüklenmemiş) backend queued olaylarını yayınlar.
+      const queue = ids.length ? ids : (wingetRef.current?.map((p) => p.id) ?? []);
+      setPkgRun(Object.fromEntries(queue.map((id) => [id, { status: "queued" as const }])));
+
+      pushLog(
+        ids.length === 0
+          ? `▶ Tüm paketler sırayla güncelleniyor (${queue.length || "?"} paket)…`
+          : `▶ Güncelleniyor: ${ids.join(", ")}`,
+        "info",
+      );
+      try {
+        const ok = await api.wingetUpgrade(ids);
+        pushLog(
+          ok
+            ? "✔ Güncelleme tamamlandı."
+            : "⚠ Güncelleme bitti; özet için Uygulamalar paneline bakın.",
+          ok ? "done" : "error",
+        );
+      } catch (e) {
+        pushLog(`✖ Hata: ${errText(e)}`, "error");
+      } finally {
+        upgradingRef.current = false;
+        setUpgrading(false);
+        setCancelling(false);
+        setLastRun({ ...countsRef.current, finishedAt: Date.now() });
+        // Başarılı/sırada işaretleri temizlenir (satırlar listeden düşer);
+        // başarısız ve iptal işaretleri ne olduğunu göstermek için kalır.
+        setPkgRun((prev) =>
+          Object.fromEntries(
+            Object.entries(prev).filter(
+              ([, st]) => st.status === "failed" || st.status === "cancelled",
+            ),
+          ),
+        );
+        refreshWinget().catch(() => {});
+      }
+    },
+    [pushLog, refreshWinget],
+  );
+
+  const cancel = useCallback(
+    async (force: boolean) => {
+      setCancelling(true);
+      try {
+        await api.cancelUpgrade(force);
+        pushLog(
+          force
+            ? "⏹ Zorla durduruluyor — aktif kurulum yarım kalabilir."
+            : "⏹ Sıra durduruluyor — mevcut paket tamamlanacak, sonrakiler başlamayacak.",
+          "info",
+        );
+      } catch (e) {
+        pushLog(`İptal başarısız: ${errText(e)}`, "error");
+        setCancelling(false);
+      }
+    },
+    [pushLog],
+  );
+
+  const killWinget = useCallback(async () => {
+    if (upgradingRef.current) setCancelling(true);
+    try {
+      const msg = await api.killAllWinget();
+      pushLog(`⛔ ${msg}`, "info");
+    } catch (e) {
+      pushLog(`winget durdurulamadı: ${errText(e)}`, "error");
+      setCancelling(false);
+    }
+  }, [pushLog]);
 
   // ─── Linux action'ları ────────────────────────────────────────────────────
   const refreshApt = useCallback(async () => {
@@ -224,46 +404,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // ─── Ortak upgrade action'ları ────────────────────────────────────────────
-  const upgrade = useCallback(
-    async (ids: string[]) => {
-      if (upgradingRef.current) return;
-      upgradingRef.current = true;
-      setUpgrading(true);
-      setBusyIds(new Set(ids.length ? ids : ["__all__"]));
-      setLogs((prev) => [
-        ...prev,
-        {
-          line:
-            ids.length === 0
-              ? "▶ Tüm paketler güncelleniyor (winget upgrade --all)…"
-              : `▶ Güncelleniyor: ${ids.join(", ")}`,
-          kind: "info",
-        },
-      ]);
-      try {
-        const ok = await api.wingetUpgrade(ids);
-        setLogs((prev) => [
-          ...prev,
-          ok
-            ? { line: "✔ Güncelleme tamamlandı.", kind: "done" }
-            : {
-                line: "⚠ Güncelleme bitti ancak bazı paketler başarısız olmuş olabilir.",
-                kind: "error",
-              },
-        ]);
-      } catch (e) {
-        setLogs((prev) => [...prev, { line: `✖ Hata: ${errText(e)}`, kind: "error" }]);
-      } finally {
-        upgradingRef.current = false;
-        setUpgrading(false);
-        setBusyIds(new Set());
-        refreshWinget().catch(() => {});
-      }
-    },
-    [refreshWinget],
-  );
-
   const upgradeLinux = useCallback(
     async (
       source: "apt" | "snap" | "npm",
@@ -275,16 +415,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setUpgrading(true);
       setBusyIds(new Set(pkgs.length ? pkgs : ["__all__"]));
       const label = source === "apt" ? "apt" : source === "snap" ? "snap" : "npm";
-      setLogs((prev) => [
-        ...prev,
-        {
-          line:
-            pkgs.length === 0
-              ? `▶ ${label}: tüm paketler güncelleniyor${privilege === "root" ? " (şifre gerekli)…" : "…"}`
-              : `▶ ${label}: ${pkgs.join(", ")}${privilege === "root" ? " (şifre gerekli)" : ""}`,
-          kind: "info",
-        },
-      ]);
+      pushLog(
+        pkgs.length === 0
+          ? `▶ ${label}: tüm paketler güncelleniyor${privilege === "root" ? " (şifre gerekli)…" : "…"}`
+          : `▶ ${label}: ${pkgs.join(", ")}${privilege === "root" ? " (şifre gerekli)" : ""}`,
+        "info",
+      );
       try {
         const ok =
           source === "apt"
@@ -292,14 +428,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             : source === "snap"
               ? await api.snapRefresh(pkgs)
               : await api.npmUpgrade(pkgs);
-        setLogs((prev) => [
-          ...prev,
+        pushLog(
           ok
-            ? { line: `✔ ${label} güncelleme tamamlandı.`, kind: "done" }
-            : { line: `⚠ ${label} güncelleme tamamlandı ama uyarılar olabilir.`, kind: "error" },
-        ]);
+            ? `✔ ${label} güncelleme tamamlandı.`
+            : `⚠ ${label} güncelleme tamamlandı ama uyarılar olabilir.`,
+          ok ? "done" : "error",
+        );
       } catch (e) {
-        setLogs((prev) => [...prev, { line: `✖ ${label} hatası: ${errText(e)}`, kind: "error" }]);
+        pushLog(`✖ ${label} hatası: ${errText(e)}`, "error");
       } finally {
         upgradingRef.current = false;
         setUpgrading(false);
@@ -310,7 +446,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         else refreshNpm().catch(() => {});
       }
     },
-    [refreshApt, refreshSnap, refreshNpm],
+    [pushLog, refreshApt, refreshSnap, refreshNpm],
   );
 
   const upgradeAllLinux = useCallback(async () => {
@@ -355,6 +491,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         gpus,
         sys,
         wingetVer,
+        wingetAvailable,
         apt,
         aptLoading,
         aptError,
@@ -375,6 +512,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         upgrade,
         upgradeLinux,
         upgradeAllLinux,
+        pkgRun,
+        completed,
+        lastRun,
+        cancelling,
+        cancel,
+        killWinget,
+        openNvidiaAfterUpdate,
+        setOpenNvidiaAfterUpdate,
       }}
     >
       {children}
