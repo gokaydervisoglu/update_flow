@@ -64,25 +64,32 @@
 
 > **Not:** Uygulama, çalıştığı sistemin yeteneklerini algılar. snapd/npm yoksa ilgili paneller boş kalır, uygulama hata vermez.
 
-## Ekran Yapısı
+## Kurulum
 
+En son sürümü [GitHub Releases](https://github.com/gokaydervisoglu/Update-flow/releases) sayfasından indirin.
+
+### Windows
+
+NSIS kurulum paketini (`UpdateFlow_*_x64-setup.exe`) çalıştırın. WebView2 runtime eksikse kurulum otomatik olarak indirir.
+
+### Linux (Ubuntu/Debian)
+
+`.deb` paketini indirin ve `apt` ile kurun:
+
+```bash
+sudo apt install ./UpdateFlow_0.3.0_amd64.deb
 ```
-┌────────────┬─────────────────────────────────────────┐
-│  UpdateFlow│  Merhaba 👋             [Tümünü Güncelle] │
-│            │  ┌─────────┐ ┌─────────┐ ┌─────────┐     │
-│ Genel Bakış│  │ 12      │ │ 3       │ │ 560.94  │     │
-│ Uygulamalar│  │ uygulama│ │ Windows │ │ GPU     │     │
-│ Win Update │  └─────────┘ └─────────┘ └─────────┘     │
-│ Sürücüler  │  Bekleyen güncellemeler…                 │
-│ Günlük     │                                          │
-└────────────┴─────────────────────────────────────────┘
-```
 
-## Gereksinimler
+> **Neden `apt install` ve tek başına `dpkg -i` değil?** `apt`, `.deb`'in beyan
+> ettiği bağımlılıkları otomatik kurar: `policykit-1` (pkexec) zorunlu bağımlılık;
+> `snapd` ve `npm` *önerilen* bağımlılıklar (mevcutsa kurulur, değilse ilgili
+> paneller sessizce boş kalır). `dpkg -i` bağımlılıkları çözümlemediği için tek
+> başına kullanılırsa "policykit-1 bulunamadı" benzeri hatalar verebilir.
 
-- Windows 10 1809+ veya Windows 11
-- [App Installer / winget](https://aka.ms/getwinget) (Windows 11'de yerleşik)
-- [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) (Windows 11'de yerleşik; NSIS kurulumu gerekirse otomatik indirir)
+Kurulum sırasında `.deb`, root helper script'ini (`updateflow-helper`) ve polkit
+eylem dosyasını doğru izinlerle kurar; uygulama ek bir adım olmadan sistem
+paketlerini (apt/snap) güncellemeye hazırdır. Uygulamayı menüden
+"UpdateFlow" olarak bulabilirsiniz.
 
 ## Geliştirme
 

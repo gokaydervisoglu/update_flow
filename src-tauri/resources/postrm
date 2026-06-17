@@ -1,0 +1,13 @@
+#!/bin/bash
+#
+# UpdateFlow .deb kaldırma sonrası betiği (postrm).
+#
+# Paketin kurduğu dosyaları dpkg kendisi siler; burada yalnızca geride
+# kalabilecek boş /usr/share/updateflow dizinini temizliyoruz.
+set -e
+
+if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+  rmdir --ignore-fail-on-non-empty /usr/share/updateflow 2>/dev/null || true
+fi
+
+exit 0
