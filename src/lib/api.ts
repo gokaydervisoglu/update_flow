@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { platform as tauriPlatform } from "@tauri-apps/plugin-os";
 import type {
@@ -7,6 +7,7 @@ import type {
   GpuInfo,
   SystemInfo,
   AptPackage,
+  LinuxApplicationUpdate,
   SnapPackage,
   NpmPackage,
   SecurityCount,
@@ -54,6 +55,8 @@ export const api = {
   aptSecurityCount: () => invoke<SecurityCount>("apt_security_count"),
   /** Boş liste → `apt upgrade` (tümü). pkexec ile şifre diyaloğu açar. */
   aptUpgrade: (pkgs: string[]) => invoke<boolean>("apt_upgrade", { pkgs }),
+  applicationListUpdates: () =>
+    invoke<LinuxApplicationUpdate[]>("application_list_updates"),
   snapList: () => invoke<SnapPackage[]>("snap_list"),
   /** Boş liste → `snap refresh` (tümü). pkexec ile şifre diyaloğu açar. */
   snapRefresh: (pkgs: string[]) => invoke<boolean>("snap_refresh", { pkgs }),
@@ -62,6 +65,15 @@ export const api = {
   npmUpgrade: (pkgs: string[]) => invoke<boolean>("npm_upgrade", { pkgs }),
   systemInfoLinux: () => invoke<SystemInfo>("system_info_linux"),
 };
+
+export function localIconSrc(path: string): string | null {
+  if (!path) return null;
+  try {
+    return convertFileSrc(path);
+  } catch {
+    return null;
+  }
+}
 
 export function onUpdateLog(handler: (line: LogLine) => void): Promise<UnlistenFn> {
   return listen<LogLine>("update-log", (e) => handler(e.payload));

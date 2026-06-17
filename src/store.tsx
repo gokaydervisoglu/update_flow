@@ -12,6 +12,7 @@ import type {
   AptPackage,
   CompletedPackage,
   GpuInfo,
+  LinuxApplicationUpdate,
   LogLine,
   NpmPackage,
   PkgRunState,
@@ -55,6 +56,11 @@ interface Store {
   aptError: string | null;
   aptSec: SecurityCount | null;
   refreshApt: () => Promise<void>;
+
+  linuxApps: LinuxApplicationUpdate[] | null;
+  linuxAppsLoading: boolean;
+  linuxAppsError: string | null;
+  refreshLinuxApps: () => Promise<void>;
 
   snap: SnapPackage[] | null;
   snapLoading: boolean;
@@ -129,6 +135,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [aptLoading, setAptLoading] = useState(false);
   const [aptError, setAptError] = useState<string | null>(null);
   const [aptSec, setAptSec] = useState<SecurityCount | null>(null);
+
+  const [linuxApps, setLinuxApps] = useState<LinuxApplicationUpdate[] | null>(null);
+  const [linuxAppsLoading, setLinuxAppsLoading] = useState(false);
+  const [linuxAppsError, setLinuxAppsError] = useState<string | null>(null);
 
   const [snap, setSnap] = useState<SnapPackage[] | null>(null);
   const [snapLoading, setSnapLoading] = useState(false);
@@ -380,6 +390,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const refreshLinuxApps = useCallback(async () => {
+    setLinuxAppsLoading(true);
+    setLinuxAppsError(null);
+    try {
+      setLinuxApps(await api.applicationListUpdates());
+    } catch (e) {
+      setLinuxAppsError(errText(e));
+    } finally {
+      setLinuxAppsLoading(false);
+    }
+  }, []);
+
   const refreshSnap = useCallback(async () => {
     setSnapLoading(true);
     setSnapError(null);
@@ -441,12 +463,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setUpgrading(false);
         setBusyIds(new Set());
         // İlgili kaynağı yeniden tara.
-        if (source === "apt") refreshApt().catch(() => {});
+        if (source === "apt") {
+          refreshApt().catch(() => {});
+          refreshLinuxApps().catch(() => {});
+        }
         else if (source === "snap") refreshSnap().catch(() => {});
         else refreshNpm().catch(() => {});
       }
     },
-    [pushLog, refreshApt, refreshSnap, refreshNpm],
+    [pushLog, refreshApt, refreshLinuxApps, refreshSnap, refreshNpm],
   );
 
   const upgradeAllLinux = useCallback(async () => {
@@ -471,10 +496,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (platform === "windows") refreshWinget().catch(() => {});
     else if (platform === "linux") {
       refreshApt().catch(() => {});
+      refreshLinuxApps().catch(() => {});
       refreshSnap().catch(() => {});
       refreshNpm().catch(() => {});
     }
-  }, [platform, refreshWinget, refreshApt, refreshSnap, refreshNpm]);
+  }, [platform, refreshWinget, refreshApt, refreshLinuxApps, refreshSnap, refreshNpm]);
 
   return (
     <StoreContext.Provider
@@ -497,6 +523,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         aptError,
         aptSec,
         refreshApt,
+        linuxApps,
+        linuxAppsLoading,
+        linuxAppsError,
+        refreshLinuxApps,
         snap,
         snapLoading,
         snapError,

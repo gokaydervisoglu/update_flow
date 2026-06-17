@@ -8,6 +8,7 @@ import { WindowsUpdateView } from "./components/WindowsUpdateView";
 import { DriversView } from "./components/DriversView";
 // Linux view'ları
 import { AptView } from "./components/AptView";
+import { LinuxApplicationsView } from "./components/LinuxApplicationsView";
 import { SnapView } from "./components/SnapView";
 import { NpmView } from "./components/NpmView";
 import { LogView } from "./components/LogView";
@@ -59,6 +60,7 @@ function AppShell() {
             {view === "windows-update" && <WindowsUpdateView />}
             {view === "drivers" && <DriversView />}
             {/* Linux */}
+            {view === "linux-apps" && <LinuxApplicationsView />}
             {view === "apt" && <AptView />}
             {view === "snap" && <SnapView />}
             {view === "npm" && <NpmView />}

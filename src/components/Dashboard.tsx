@@ -10,6 +10,7 @@ import {
   Boxes,
   Globe,
   ShieldAlert,
+  AppWindow,
 } from "lucide-react";
 import { useStore } from "../store";
 import { nvidiaFriendlyVersion } from "../lib/api";
@@ -219,6 +220,8 @@ function LinuxDashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
     apt,
     aptLoading,
     aptSec,
+    linuxApps,
+    linuxAppsLoading,
     snap,
     snapLoading,
     npm,
@@ -229,11 +232,12 @@ function LinuxDashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
   } = useStore();
 
   const aptCount = apt?.length ?? 0;
+  const appCount = linuxApps?.length ?? 0;
   const secCount = aptSec?.security ?? apt?.filter((p) => p.security).length ?? 0;
   const snapCount = snap?.length ?? 0;
   const npmCount = npm?.length ?? 0;
   const totalPending = aptCount + snapCount + npmCount;
-  const anyLoading = aptLoading || snapLoading || npmLoading;
+  const anyLoading = aptLoading || linuxAppsLoading || snapLoading || npmLoading;
 
   return (
     <div className="space-y-6">
@@ -289,6 +293,14 @@ function LinuxDashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <StatCard
+          icon={<AppWindow size={18} />}
+          title="Uygulama güncellemesi"
+          value={linuxAppsLoading ? "…" : String(appCount)}
+          hint="Chrome, VS Code gibi masaüstü uygulamaları"
+          tone={appCount ? "warn" : "ok"}
+          onClick={() => onNavigate("linux-apps")}
+        />
+        <StatCard
           icon={<HardDrive size={18} />}
           title="Sistem paketi (apt)"
           value={aptLoading ? "…" : String(aptCount)}
@@ -313,6 +325,38 @@ function LinuxDashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
           onClick={() => onNavigate("npm")}
         />
       </div>
+
+      {linuxApps && linuxApps.length > 0 && (
+        <Card className="p-5">
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-slate-200">
+              Bekleyen uygulama güncellemeleri
+            </h2>
+            <Button
+              variant="ghost"
+              className="!px-3 !py-1.5 text-xs"
+              onClick={() => onNavigate("linux-apps")}
+            >
+              Tümünü gör <ArrowRight size={13} />
+            </Button>
+          </div>
+          <ul className="divide-y divide-slate-800/70">
+            {linuxApps.slice(0, 5).map((app) => (
+              <li key={app.packageName} className="flex items-center justify-between gap-4 py-2.5">
+                <div className="min-w-0">
+                  <p className="truncate text-sm text-slate-200">{app.name}</p>
+                  <p className="truncate text-xs text-slate-500">{app.packageName}</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2 text-xs">
+                  <span className="text-slate-500">{app.current || "—"}</span>
+                  <RefreshCw size={11} className="text-slate-600" />
+                  <span className="font-medium text-emerald-400">{app.available}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       {apt && apt.length > 0 && (
         <Card className="p-5">

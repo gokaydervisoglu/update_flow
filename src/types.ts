@@ -34,6 +34,21 @@ export interface AptPackage {
   security: boolean;
 }
 
+export interface LinuxApplicationUpdate {
+  name: string;
+  packageName: string;
+  current: string;
+  available: string;
+  origin: string;
+  security: boolean;
+  source: "apt" | string;
+  desktopId: string;
+  iconName: string;
+  iconPath: string;
+  summary: string;
+  categories: string[];
+}
+
 export interface SnapPackage {
   name: string;
   publisher: string;
@@ -116,7 +131,7 @@ export type ViewId =
   | "windows-update"
   | "drivers"
   // Linux
+  | "linux-apps"
   | "apt"
   | "snap"
   | "npm";
-
