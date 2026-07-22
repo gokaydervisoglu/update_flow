@@ -174,7 +174,13 @@ fn list_upgrades_blocking() -> Result<Vec<WingetPackage>, String> {
             format!("winget çalıştırılamadı: {e}. App Installer'ın kurulu olduğundan emin olun.")
         })?;
     let text = String::from_utf8_lossy(&out.stdout).to_string();
-    Ok(parse_upgrade_table(&text))
+    let mut pkgs = parse_upgrade_table(&text);
+    // Her pakete publisher bazlı Lucide icon adı çözümle.
+    for pkg in &mut pkgs {
+        let publisher = pkg.id.split('.').next().unwrap_or("");
+        pkg.icon_path = crate::icons::resolve_icon(&pkg.id, publisher);
+    }
+    Ok(pkgs)
 }
 
 #[tauri::command]

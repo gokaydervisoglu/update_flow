@@ -1,4 +1,5 @@
 mod commands;
+mod icons;
 mod powershell;
 mod winget;
 

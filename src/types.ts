@@ -6,6 +6,8 @@ export interface WingetPackage {
   version: string;
   available: string;
   source: string;
+  /** "lucide:<name>" publisher bazlı fallback icon. */
+  iconPath: string;
 }
 
 export interface WindowsUpdateItem {
