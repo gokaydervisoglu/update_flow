@@ -234,7 +234,10 @@ pub async fn npm_upgrade(app: AppHandle, pkgs: Vec<String>) -> Result<bool, Stri
         for name in &names {
             emit(&app, format!("— {name} —"), "info");
             // install -g <name>@latest: semver aralığını yok say, en son sürüme kur.
-            let args: Vec<&str> = vec!["install", "-g", &format!("{name}@latest")];
+            // `pkg` binding'siz `&format!(...)` geçici değeri args vektöründen
+            // önce drop edilir → E0716. Önce binding'e al, sonra referans ver.
+            let pkg = format!("{name}@latest");
+            let args: Vec<&str> = vec!["install", "-g", &pkg];
             let ok = stream::run_and_stream(&app, "npm", &args)?;
             if !ok {
                 emit(&app, format!("{name} güncellenemedi."), "error");
