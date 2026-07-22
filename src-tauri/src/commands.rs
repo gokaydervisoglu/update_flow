@@ -5,6 +5,7 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_notification::NotificationExt;
 
 use crate::powershell::{hidden_command, json_as_array, run_powershell};
 use crate::winget::{clean_log_line, extract_percent, parse_pin_list, parse_upgrade_table, WingetPackage};
@@ -243,6 +244,23 @@ pub async fn winget_upgrade(app: AppHandle, ids: Vec<String>) -> Result<bool, St
                     emit_status(&app, id, "failed", Some(e.as_str()));
                 }
             }
+        }
+        // Güncelleme bitti — pencere gizliyse sistem bildirimi göster.
+        let visible = app
+            .get_webview_window("main")
+            .and_then(|w| w.is_visible().ok())
+            .unwrap_or(true);
+        if !visible {
+            let _ = app
+                .notification()
+                .builder()
+                .title("Güncelleme tamamlandı")
+                .body(if all_ok {
+                    "Tüm paketler başarıyla güncellendi.".to_string()
+                } else {
+                    "Güncelleme tamamlandı; bazı paketler başarısız olabilir.".to_string()
+                })
+                .show();
         }
         Ok(all_ok)
     })

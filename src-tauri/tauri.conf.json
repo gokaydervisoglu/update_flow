@@ -12,6 +12,7 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "UpdateFlow — Güncelleme Merkezi",
         "width": 1280,
         "height": 820,
