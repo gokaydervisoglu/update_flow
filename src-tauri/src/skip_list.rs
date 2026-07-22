@@ -91,6 +91,7 @@ pub fn remove(id: &str) -> Result<(), String> {
 }
 
 /// ID listede var mı?
+#[allow(dead_code)]
 pub fn contains(id: &str) -> bool {
     read().packages.iter().any(|e| e.id == id)
 }
