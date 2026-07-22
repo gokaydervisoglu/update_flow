@@ -88,7 +88,7 @@ export type Platform = "windows" | "linux" | "macos" | "unknown";
 
 // ─── Güncelleme çalışma durumu (v0.2.0: paket bazlı canlı durum + iptal) ────
 
-export type PkgRunStatus = "queued" | "running" | "success" | "failed" | "cancelled";
+export type PkgRunStatus = "queued" | "running" | "success" | "failed" | "cancelled" | "skipped";
 
 export interface UpdateStatusEvent {
   id: string;
@@ -120,6 +120,7 @@ export interface RunSummary {
   success: number;
   failed: number;
   cancelled: number;
+  skipped: number;
   finishedAt: number;
 }
 
