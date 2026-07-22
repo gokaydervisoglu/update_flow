@@ -40,6 +40,7 @@ pub fn run() {
             linux::apt_list_upgrades,
             linux::apt_security_count,
             linux::apt_upgrade,
+            linux::application_list_updates,
             linux::snap_list,
             linux::snap_refresh,
             linux::npm_list_outdated,

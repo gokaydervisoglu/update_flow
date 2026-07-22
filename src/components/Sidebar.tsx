@@ -8,6 +8,7 @@ import {
   Boxes,
   HardDrive,
   Globe,
+  AppWindow,
 } from "lucide-react";
 import type { ViewId } from "../types";
 import { useStore } from "../store";
@@ -25,6 +26,7 @@ function navItems(platform: string): NavItem[] {
   if (platform === "linux") {
     return [
       common[0],
+      { id: "linux-apps", label: "Uygulamalar", icon: AppWindow },
       { id: "apt", label: "Sistem Paketleri", icon: HardDrive },
       { id: "snap", label: "Snap", icon: Boxes },
       { id: "npm", label: "npm Global", icon: Globe },
@@ -49,13 +51,14 @@ export function Sidebar({
   view: ViewId;
   onSelect: (v: ViewId) => void;
 }) {
-  const { platform, winget, wu, apt, snap, npm, upgrading, sys } = useStore();
+  const { platform, winget, wu, linuxApps, apt, snap, npm, upgrading, sys } = useStore();
 
   const items = navItems(platform);
 
   // Platform'a göre sayaçlar.
   const countFor = (id: ViewId): number | null => {
     if (platform === "linux") {
+      if (id === "linux-apps") return linuxApps?.length ?? 0;
       if (id === "apt") return apt?.length ?? 0;
       if (id === "snap") return snap?.length ?? 0;
       if (id === "npm") return npm?.length ?? 0;

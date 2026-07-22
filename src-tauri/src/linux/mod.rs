@@ -11,6 +11,7 @@
 //!   çağrısıyla çalıştırır → tek şifre diyaloğu.
 
 pub mod apt;
+pub mod applications;
 pub mod npm;
 pub mod polkit;
 pub mod snap;
@@ -23,6 +24,7 @@ use tauri::AppHandle;
 use self::system::LinuxSystemInfo;
 
 use self::apt::{parse_apt_list, AptPackage};
+use self::applications::{enrich_apt_updates, LinuxApplicationUpdate};
 use self::npm::{parse_npm_outdated, NpmPackage};
 use self::snap::{parse_snap_list, SnapPackage};
 
@@ -106,6 +108,29 @@ pub async fn apt_security_count() -> Result<SecurityCount, String> {
 pub async fn apt_upgrade(app: AppHandle, pkgs: Vec<String>) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
         polkit::run_helper(&app, "apt-upgrade", &pkgs)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Güncellenebilir GUI uygulamalarını listeler.
+///
+/// İlk sürümde kaynak apt/deb'dir; paket satırları `.desktop` metadata ile
+/// zenginleştirilir. Chrome/VS Code gibi repository tabanlı uygulamalar burada
+/// logo ve görünen adla listelenir.
+#[tauri::command]
+pub async fn application_list_updates() -> Result<Vec<LinuxApplicationUpdate>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        check_binary("apt")?;
+        let out = std::process::Command::new("apt")
+            .args(["list", "--upgradable"])
+            .env("LANG", "C")
+            .env("LC_ALL", "C")
+            .output()
+            .map_err(|e| format!("apt çalıştırılamadı: {e}"))?;
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        let updates = parse_apt_list(&text);
+        Ok(enrich_apt_updates(&updates))
     })
     .await
     .map_err(|e| e.to_string())?
