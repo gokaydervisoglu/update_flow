@@ -9,10 +9,45 @@ import {
   History,
   Pin,
   PinOff,
+  Globe,
+  GitBranch,
+  Play,
+  MessageCircle,
+  Music,
+  Monitor,
+  Shield,
+  Image as ImageIcon,
+  Video,
+  Gamepad2,
+  Coffee,
+  Terminal,
+  type LucideIcon,
 } from "lucide-react";
 import { useStore } from "../store";
 import { Badge, Button, Card, EmptyState } from "./ui";
 import { CancelButton, PkgStatusBadge, SkipButton } from "./RunControls";
+
+/** iconPath string'inden Lucide ikonu döndürür. Backend publisher bazlı seçer. */
+const ICON_MAP: Record<string, LucideIcon> = {
+  "lucide:package": Package,
+  "lucide:globe": Globe,
+  "lucide:git-branch": GitBranch,
+  "lucide:play": Play,
+  "lucide:message-circle": MessageCircle,
+  "lucide:music": Music,
+  "lucide:monitor": Monitor,
+  "lucide:shield": Shield,
+  "lucide:image": ImageIcon,
+  "lucide:video": Video,
+  "lucide:gamepad-2": Gamepad2,
+  "lucide:coffee": Coffee,
+  "lucide:terminal": Terminal,
+};
+
+function AppIcon({ iconPath }: { iconPath: string }) {
+  const Icon = ICON_MAP[iconPath] ?? Package;
+  return <Icon size={18} className="shrink-0 text-slate-400" />;
+}
 
 export function WingetView() {
   const {
@@ -188,6 +223,7 @@ export function WingetView() {
                     </td>
                     <td className={isPinned ? "px-2 py-3 opacity-60" : "px-2 py-3"}>
                       <div className="flex items-center gap-2">
+                        <AppIcon iconPath={p.iconPath} />
                         <p className="font-medium text-slate-200">{p.name}</p>
                         {isPinned && (
                           <Badge tone="amber">

@@ -1,12 +1,15 @@
 use serde::Serialize;
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct WingetPackage {
     pub name: String,
     pub id: String,
     pub version: String,
     pub available: String,
     pub source: String,
+    /// "lucide:<name>" publisher bazlı fallback icon (frontend ikon eşler).
+    pub icon_path: String,
 }
 
 /// `winget upgrade` tablo çıktısını ayrıştırır.
@@ -115,6 +118,7 @@ fn parse_row(row: &[char], cols: &[usize]) -> Option<WingetPackage> {
         version,
         available,
         source,
+        icon_path: String::new(),
     })
 }
 
