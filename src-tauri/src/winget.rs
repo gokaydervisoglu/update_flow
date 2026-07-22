@@ -207,6 +207,65 @@ pub fn extract_percent(line: &str) -> Option<u8> {
     Some(value.round() as u8)
 }
 
+/// `winget pin list` çıktısını ayrıştırır ve pin'lenmiş paket ID'lerini döndürür.
+///
+/// Çıktı biçimi:
+/// ```text
+/// Id                        Version
+/// ------------------------------------
+/// Microsoft.Edge            120.0.2210.91
+/// Git.Git                   2.43.0
+/// ```
+///
+/// Yerelleştirilmiş olduğundan ("Id" / "Kimlik") başlık adına değil yapıya
+/// güveniriz: `-----` ayraç satırının üstündeki başlıktan sütun başlangıçları
+/// bulunur. Pin listesinde ilk sütun ID'dir (upgrade tablosundaki gibi Ad değil).
+/// Askıdaki paket yoksa winget bilgi mesajı basar; bu durumda boş vektör döner.
+pub fn parse_pin_list(output: &str) -> Vec<String> {
+    let lines: Vec<Vec<char>> = output
+        .lines()
+        .map(|l| {
+            let last = l.rsplit('\r').next().unwrap_or(l);
+            last.chars().filter(|c| !c.is_control()).collect()
+        })
+        .collect();
+
+    let mut ids: Vec<String> = Vec::new();
+    let mut i = 0;
+
+    while i < lines.len() {
+        // Başlık + ----- ayraç yapısını ara.
+        if is_separator(&lines[i]) && i > 0 {
+            let header = &lines[i - 1];
+            let cols = column_starts(header);
+            if !cols.is_empty() {
+                let id_col = cols[0];
+                let id_end = cols.get(1).copied();
+                let mut j = i + 1;
+                while j < lines.len() {
+                    let row = &lines[j];
+                    if row.iter().all(|c| c.is_whitespace()) || row.len() <= id_col {
+                        break;
+                    }
+                    let id = slice(row, id_col, id_end);
+                    // Geçerli winget ID'si: boş değil, boşluk içermiyor
+                    // (Publisher.App biçimi) ve nokta içeriyor. Özet/bilgi
+                    // satırlarını ("2 pinned packages.") ele.
+                    if !id.is_empty() && !id.contains(' ') && id.contains('.') {
+                        ids.push(id);
+                    }
+                    j += 1;
+                }
+                i = j;
+                continue;
+            }
+        }
+        i += 1;
+    }
+
+    ids
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -291,5 +350,52 @@ Discord             Discord.Discord    1.0.9151  1.0.9155       winget
         assert_eq!(extract_percent("1.2 MB / 24.0 MB"), None);
         assert_eq!(extract_percent("İndiriliyor https://example.com"), None);
         assert_eq!(extract_percent("%"), None);
+    }
+
+    // ── parse_pin_list testleri ────────────────────────────────────────────
+
+    const PIN_SAMPLE_EN: &str = "\
+Id                        Version
+----------------------------------------------------
+Microsoft.Edge            120.0.2210.91
+Git.Git                   2.43.0
+Mozilla.Firefox           127.0.2";
+
+    const PIN_SAMPLE_TR: &str = "\
+Kimlik                    Sürüm
+----------------------------------------------------
+Microsoft.Edge            120.0.2210.91
+Discord.Discord           1.0.9155";
+
+    const PIN_NONE: &str = "No pinned package was found.";
+
+    #[test]
+    fn parses_pin_list_english() {
+        let ids = parse_pin_list(PIN_SAMPLE_EN);
+        assert_eq!(ids, vec!["Microsoft.Edge", "Git.Git", "Mozilla.Firefox"]);
+    }
+
+    #[test]
+    fn parses_pin_list_turkish() {
+        let ids = parse_pin_list(PIN_SAMPLE_TR);
+        assert_eq!(ids, vec!["Microsoft.Edge", "Discord.Discord"]);
+    }
+
+    #[test]
+    fn pin_list_empty_when_no_pins() {
+        assert!(parse_pin_list(PIN_NONE).is_empty());
+        assert!(parse_pin_list("").is_empty());
+    }
+
+    #[test]
+    fn pin_list_ignores_summary_lines() {
+        // Özet satırları ("2 pinned packages.") eleme içinde kalmalı.
+        let sample = "\
+Id                        Version
+----------------------------------------------------
+Microsoft.Edge            120.0.2210.91
+2 pinned packages.";
+        let ids = parse_pin_list(sample);
+        assert_eq!(ids, vec!["Microsoft.Edge"]);
     }
 }
