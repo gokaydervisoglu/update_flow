@@ -24,6 +24,7 @@ pub fn run() {
         commands::winget_list_upgrades,
         commands::winget_upgrade,
         commands::cancel_upgrade,
+        commands::skip_package,
         commands::kill_all_winget,
         commands::winget_pin_add,
         commands::winget_pin_remove,

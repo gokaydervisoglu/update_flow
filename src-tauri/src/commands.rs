@@ -9,13 +9,15 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::powershell::{hidden_command, json_as_array, run_powershell};
 use crate::winget::{clean_log_line, extract_percent, parse_pin_list, parse_upgrade_table, WingetPackage};
 
-/// Süren güncelleme kuyruğunun paylaşılan durumu: iptal bayrakları ve
+/// Süren güncelleme kuyruğunun paylaşılan durumu: iptal/atlama bayrakları ve
 /// aktif winget alt sürecinin tanıtıcısı (zorla durdurma için).
 #[derive(Default)]
 pub struct UpgradeState {
     pub child: Mutex<Option<std::process::Child>>,
     pub cancel_requested: AtomicBool,
     pub force_kill: AtomicBool,
+    /// Mevcut paketi atla, sıradakilere geç (cancel'dan farklı: kuyruk durmaz).
+    pub skip_requested: AtomicBool,
 }
 
 #[derive(Serialize, Clone)]
@@ -191,6 +193,7 @@ pub async fn winget_upgrade(app: AppHandle, ids: Vec<String>) -> Result<bool, St
         let state = state.inner();
         state.cancel_requested.store(false, Ordering::SeqCst);
         state.force_kill.store(false, Ordering::SeqCst);
+        state.skip_requested.store(false, Ordering::SeqCst);
 
         let queue: Vec<String> = if ids.is_empty() {
             let found: Vec<String> = list_upgrades_blocking()?
@@ -222,6 +225,12 @@ pub async fn winget_upgrade(app: AppHandle, ids: Vec<String>) -> Result<bool, St
             match stream_winget(&app, state, &["upgrade", "--exact", "--id", id], id) {
                 Ok(true) => emit_status(&app, id, "success", None),
                 Ok(false) => {
+                    // Skip öncelikli: kullanıcı bu paketi atladı, sıradakilere geç.
+                    // all_ok değişmez (skip = başarısızlık değil).
+                    if state.skip_requested.swap(false, Ordering::SeqCst) {
+                        emit_status(&app, id, "skipped", Some("Kullanıcı atladı"));
+                        continue;
+                    }
                     all_ok = false;
                     if state.force_kill.swap(false, Ordering::SeqCst) {
                         emit_status(&app, id, "cancelled", Some("Kullanıcı durdurdu"));
@@ -252,6 +261,16 @@ pub async fn cancel_upgrade(app: AppHandle, force: bool) -> Result<(), String> {
         state.force_kill.store(true, Ordering::SeqCst);
         kill_active_child(&state);
     }
+    Ok(())
+}
+
+/// Mevcut paketi atlar: aktif winget sürecini öldürür ve sıradaki pakete geçer.
+/// `cancel_upgrade`'den farklı olarak kuyruk durmaz — sadece bu paket atlanır.
+#[tauri::command]
+pub async fn skip_package(app: AppHandle) -> Result<(), String> {
+    let state = app.state::<UpgradeState>();
+    state.skip_requested.store(true, Ordering::SeqCst);
+    kill_active_child(&state);
     Ok(())
 }
 
@@ -362,6 +381,11 @@ fn stream_winget(
     let mut last_emitted = String::new();
     let mut last_percent: Option<u8> = None;
     for byte in reader.bytes() {
+        // Skip: kullanıcı bu paketi atlamak istedi. Aktif süreç zaten
+        // skip_package tarafından öldürüldü; kalan çıktıyı okumayı bırak.
+        if state.skip_requested.load(Ordering::SeqCst) {
+            break;
+        }
         // Süreç zorla öldürüldüğünde okuma hatası normaldir; döngüden çıkılır
         let b = match byte {
             Ok(b) => b,
