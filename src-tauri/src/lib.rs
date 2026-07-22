@@ -1,6 +1,7 @@
 mod commands;
 mod icons;
 mod powershell;
+mod skip_list;
 mod winget;
 
 // Linux'a özel kod yalnızca Linux derlemelerinde derlenir; Windows binary'sine
@@ -42,6 +43,9 @@ pub fn run() {
         commands::open_windows_update_settings,
         commands::gpu_info,
         commands::system_info,
+        skip_list::skip_list_add,
+        skip_list::skip_list_remove,
+        skip_list::skip_list_get,
     ]);
 
     // Linux komutları yalnızca Linux derlemesinde kaydedilir.
