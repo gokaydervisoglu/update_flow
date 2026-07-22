@@ -52,6 +52,15 @@ mod which {
     }
 }
 
+/// `update-log` olayıyla arayüze bir satır gönderir (mod.rs içi kullanım için).
+fn emit(app: &AppHandle, line: String, kind: &str) {
+    use tauri::Emitter;
+    let _ = app.emit(
+        "update-log",
+        serde_json::json!({ "line": line, "kind": kind }),
+    );
+}
+
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct SecurityCount {
@@ -169,6 +178,20 @@ pub async fn snap_refresh(app: AppHandle, pkgs: Vec<String>) -> Result<bool, Str
 
 // ─── npm ───────────────────────────────────────────────────────────────────
 
+/// `npm outdated -g --json` çıktısından güncellenebilir paket adlarını döndürür.
+fn list_outdated_npm_names() -> Result<Vec<String>, String> {
+    check_binary("npm")?;
+    let out = std::process::Command::new("npm")
+        .args(["outdated", "-g", "--depth=0", "--json"])
+        .output()
+        .map_err(|e| format!("npm çalıştırılamadı: {e}"))?;
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    Ok(parse_npm_outdated(&text)
+        .into_iter()
+        .map(|p| p.name)
+        .collect())
+}
+
 /// Güncellenebilir global npm paketlerini listeler. Root gerekmez.
 #[tauri::command]
 pub async fn npm_list_outdated() -> Result<Vec<NpmPackage>, String> {
@@ -187,15 +210,38 @@ pub async fn npm_list_outdated() -> Result<Vec<NpmPackage>, String> {
     .map_err(|e| e.to_string())?
 }
 
-/// Global npm paketlerini KULLANICI yetkisiyle günceller (root DEĞİL).
-/// npm root ile çalıştırılmamalı — izin yapısını bozar.
+/// Global npm paketlerini en son sürüme (latest) günceller (KULLANICI yetkisi).
+///
+/// Önemli: `npm update -g` paketleri "latest" değil semver aralığındaki "wanted"
+/// sürümüne günceller — major atlamaları yapmaz, bu yüzden "güncellenmiyor"
+/// görünür. Bunun yerine `npm install -g pkg@latest` kullanırız: semver aralığını
+/// yok sayar, her paketi en son sürüme kurar.
+///
+/// `pkgs` boşsa önce `npm outdated --json` ile güncellenebilir paket listesi
+/// çekilir, her birine `install -g pkg@latest` uygulanır.
 #[tauri::command]
 pub async fn npm_upgrade(app: AppHandle, pkgs: Vec<String>) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut args: Vec<String> = vec!["update".into(), "-g".into()];
-        args.extend(pkgs);
-        let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-        stream::run_and_stream(&app, "npm", &arg_refs)
+        let names = if pkgs.is_empty() {
+            list_outdated_npm_names()?
+        } else {
+            pkgs
+        };
+        if names.is_empty() {
+            return Ok(true);
+        }
+        let mut all_ok = true;
+        for name in &names {
+            emit(&app, format!("— {name} —"), "info");
+            // install -g <name>@latest: semver aralığını yok say, en son sürüme kur.
+            let args: Vec<&str> = vec!["install", "-g", &format!("{name}@latest")];
+            let ok = stream::run_and_stream(&app, "npm", &args)?;
+            if !ok {
+                emit(&app, format!("{name} güncellenemedi."), "error");
+                all_ok = false;
+            }
+        }
+        Ok(all_ok)
     })
     .await
     .map_err(|e| e.to_string())?
