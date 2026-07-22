@@ -1,5 +1,13 @@
 import { useState } from "react";
-import { Loader2, OctagonX, CheckCircle2, XCircle, Clock, Ban } from "lucide-react";
+import {
+  Loader2,
+  OctagonX,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  Ban,
+  SkipForward,
+} from "lucide-react";
 import { useStore } from "../store";
 import { Badge, Button } from "./ui";
 import type { PkgRunState } from "../types";
@@ -69,6 +77,17 @@ export function CancelButton() {
   );
 }
 
+/** Çoklu paket kuyruğunda mevcut paketi atlar, sıradakiline geçer. */
+export function SkipButton() {
+  const { upgrading, skipPackage } = useStore();
+  if (!upgrading) return null;
+  return (
+    <Button variant="ghost" onClick={() => void skipPackage()}>
+      <SkipForward size={15} /> Atla
+    </Button>
+  );
+}
+
 /**
  * Sistemdeki tüm winget süreçlerini durduran bağımsız buton. Güncelleme
  * sürmüyorken de görünür — önceki oturumdan arkada kalmış winget'leri
@@ -88,8 +107,13 @@ export function KillWingetButton() {
   };
 
   return (
-    <Button variant="ghost" busy={busy || cancelling} onClick={run}>
-      <OctagonX size={15} className="text-rose-400" /> winget'i Durdur
+    <Button
+      variant="ghost"
+      busy={busy || cancelling}
+      onClick={run}
+      title="Sistemdeki tüm winget süreçlerini (sahipsiz kalanlar dahil) süreç ağaçlarıyla birlikte sonlandırır."
+    >
+      <OctagonX size={15} className="text-rose-400" /> Zorla Durdur
     </Button>
   );
 }
@@ -126,6 +150,12 @@ export function PkgStatusBadge({ state }: { state: PkgRunState }) {
       return (
         <Badge tone="amber">
           <Ban size={11} className="mr-1" /> İptal edildi
+        </Badge>
+      );
+    case "skipped":
+      return (
+        <Badge tone="amber">
+          <SkipForward size={11} className="mr-1" /> Atlandı
         </Badge>
       );
   }

@@ -38,8 +38,16 @@ export const api = {
   wingetUpgrade: (ids: string[]) => invoke<boolean>("winget_upgrade", { ids }),
   /** force=false: mevcut paket biter, sıra durur. force=true: süreç hemen öldürülür. */
   cancelUpgrade: (force: boolean) => invoke<void>("cancel_upgrade", { force }),
+  /** Mevcut paketi atlar, sıradakilere geçer (kuyruk durmaz). */
+  skipPackage: () => invoke<void>("skip_package"),
   /** Sahipsiz kalanlar dahil TÜM winget süreçlerini ağaçlarıyla sonlandırır. */
   killAllWinget: () => invoke<string>("kill_all_winget"),
+  /** Paketi askıya alır (winget upgrade --all atlar). */
+  wingetPinAdd: (id: string) => invoke<void>("winget_pin_add", { id }),
+  /** Askıdaki paketi sürdürür (pin'i kaldırır). */
+  wingetPinRemove: (id: string) => invoke<void>("winget_pin_remove", { id }),
+  /** Askıdaki (pin'li) paket ID'lerini döndürür. */
+  wingetPinList: () => invoke<string[]>("winget_pin_list"),
   launchNvidiaApp: () => invoke<string>("launch_nvidia_app"),
   windowsUpdatesScan: () => invoke<WindowsUpdateItem[]>("windows_updates_scan"),
   windowsUpdateStartInstall: () => invoke<boolean>("windows_update_start_install"),

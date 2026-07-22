@@ -7,10 +7,12 @@ import {
   CheckCircle2,
   AlertTriangle,
   History,
+  Pin,
+  PinOff,
 } from "lucide-react";
 import { useStore } from "../store";
 import { Badge, Button, Card, EmptyState } from "./ui";
-import { CancelButton, PkgStatusBadge } from "./RunControls";
+import { CancelButton, PkgStatusBadge, SkipButton } from "./RunControls";
 
 export function WingetView() {
   const {
@@ -23,6 +25,8 @@ export function WingetView() {
     pkgRun,
     completed,
     lastRun,
+    pinned,
+    togglePin,
   } = useStore();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -61,6 +65,7 @@ export function WingetView() {
         </div>
         <div className="flex items-center gap-2">
           <CancelButton />
+          <SkipButton />
           <Button
             variant="ghost"
             onClick={() => refreshWinget()}
@@ -95,9 +100,15 @@ export function WingetView() {
           {lastRun.cancelled > 0 && (
             <Badge tone="amber">{lastRun.cancelled} iptal edildi</Badge>
           )}
-          {lastRun.success === 0 && lastRun.failed === 0 && lastRun.cancelled === 0 && (
-            <span className="text-slate-400">işlem yapılmadı</span>
+          {lastRun.skipped > 0 && (
+            <Badge tone="amber">{lastRun.skipped} atlandı</Badge>
           )}
+          {lastRun.success === 0 &&
+            lastRun.failed === 0 &&
+            lastRun.cancelled === 0 &&
+            lastRun.skipped === 0 && (
+              <span className="text-slate-400">işlem yapılmadı</span>
+            )}
         </Card>
       )}
 
@@ -156,6 +167,7 @@ export function WingetView() {
               {filtered.map((p) => {
                 const run = pkgRun[p.id];
                 const running = run?.status === "running";
+                const isPinned = pinned.has(p.id);
                 return (
                   <tr
                     key={p.id}
@@ -174,8 +186,23 @@ export function WingetView() {
                         className="h-4 w-4 rounded border-slate-600 bg-slate-800 accent-indigo-500"
                       />
                     </td>
-                    <td className="px-2 py-3">
-                      <p className="font-medium text-slate-200">{p.name}</p>
+                    <td className={isPinned ? "px-2 py-3 opacity-60" : "px-2 py-3"}>
+                      <div className="flex items-center gap-2">
+                        <p className="font-medium text-slate-200">{p.name}</p>
+                        {isPinned && (
+                          <Badge tone="amber">
+                            <Pin size={10} className="mr-1" /> Askıda
+                          </Badge>
+                        )}
+                        <button
+                          title={isPinned ? "Sürdür (pin kaldır)" : "Askıya al"}
+                          disabled={upgrading}
+                          onClick={() => togglePin(p.id)}
+                          className="text-slate-500 transition-colors hover:text-amber-400 disabled:opacity-40"
+                        >
+                          {isPinned ? <PinOff size={13} /> : <Pin size={13} />}
+                        </button>
+                      </div>
                       <p className="text-xs text-slate-500">{p.id}</p>
                       {running && (
                         <div className="mt-2 h-1 w-full max-w-52 overflow-hidden rounded-full bg-slate-800">
