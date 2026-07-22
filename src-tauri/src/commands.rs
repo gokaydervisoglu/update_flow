@@ -175,6 +175,9 @@ fn list_upgrades_blocking() -> Result<Vec<WingetPackage>, String> {
         })?;
     let text = String::from_utf8_lossy(&out.stdout).to_string();
     let mut pkgs = parse_upgrade_table(&text);
+    // Kalıcı atlama listesindeki paketleri ele (kullanıcı bunları gizledi).
+    let skipped = crate::skip_list::ids();
+    pkgs.retain(|p| !skipped.contains(&p.id));
     // Her pakete publisher bazlı Lucide icon adı çözümle.
     for pkg in &mut pkgs {
         let publisher = pkg.id.split('.').next().unwrap_or("");
