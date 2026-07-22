@@ -138,3 +138,13 @@ export type ViewId =
   | "apt"
   | "snap"
   | "npm";
+
+/** Kalıcı atlama listesinde bir paket. */
+export interface SkipEntry {
+  id: string;
+  name: string;
+  /** "manual" (kullanıcı attı) veya "auto-failed" (güncelleme başarısız). */
+  reason: "manual" | "auto-failed";
+  /** Eklendiği zaman (epoch saniye, "epoch:..." biçiminde). */
+  addedAt: string;
+}

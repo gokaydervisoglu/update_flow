@@ -15,6 +15,7 @@ import type {
   LogLine,
   UpdateStatusEvent,
   UpdateProgressEvent,
+  SkipEntry,
 } from "../types";
 
 /** Runtime platform tespiti. Rust `std::env::consts::OS` üzerinden döner. */
@@ -48,6 +49,13 @@ export const api = {
   wingetPinRemove: (id: string) => invoke<void>("winget_pin_remove", { id }),
   /** Askıdaki (pin'li) paket ID'lerini döndürür. */
   wingetPinList: () => invoke<string[]>("winget_pin_list"),
+  /** Paketi kalıcı atlama listesine ekler. */
+  skipListAdd: (id: string, name: string, reason: "manual" | "auto-failed") =>
+    invoke<void>("skip_list_add", { id, name, reason }),
+  /** Paketi kalıcı atlama listesinden çıkarır. */
+  skipListRemove: (id: string) => invoke<void>("skip_list_remove", { id }),
+  /** Kalıcı atlama listesini döndürür. */
+  skipListGet: () => invoke<SkipEntry[]>("skip_list_get"),
   launchNvidiaApp: () => invoke<string>("launch_nvidia_app"),
   windowsUpdatesScan: () => invoke<WindowsUpdateItem[]>("windows_updates_scan"),
   windowsUpdateStartInstall: () => invoke<boolean>("windows_update_start_install"),
