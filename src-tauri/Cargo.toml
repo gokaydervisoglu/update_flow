@@ -1,6 +1,6 @@
 [package]
 name = "updateflow"
-version = "0.3.0"
+version = "0.4.0"
 description = "Modern güncelleme merkezi — Windows (winget, Windows Update, GPU) ve Linux (apt, snap, npm)"
 authors = ["gokaydervisoglu"]
 edition = "2021"
