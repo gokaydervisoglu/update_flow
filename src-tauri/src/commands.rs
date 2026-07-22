@@ -7,7 +7,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::powershell::{hidden_command, json_as_array, run_powershell};
-use crate::winget::{clean_log_line, extract_percent, parse_upgrade_table, WingetPackage};
+use crate::winget::{clean_log_line, extract_percent, parse_pin_list, parse_upgrade_table, WingetPackage};
 
 /// Süren güncelleme kuyruğunun paylaşılan durumu: iptal bayrakları ve
 /// aktif winget alt sürecinin tanıtıcısı (zorla durdurma için).
@@ -73,6 +73,77 @@ const WINGET_COMMON_ARGS: &[&str] = &[
     "--accept-source-agreements",
     "--disable-interactivity",
 ];
+
+// ── Askıya alma (pin/hold) ─────────────────────────────────────────────────
+//
+// winget'in native `pin` komutunu sarmalar. Pin'lenen paketler `winget
+// upgrade --all` tarafından otomatik olarak atlanır; bu yüzden `winget_upgrade`
+// ve `stream_winget` kodu dokunulmaz. Pin kalıcılığını winget kendi saklar,
+// ekstra bir veri katmanı gerekmez.
+
+/// Bir paketi askıya alır. `winget upgrade --all` bu paketi atlar.
+#[tauri::command]
+pub async fn winget_pin_add(id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let out = hidden_command("winget")
+            .args(["pin", "add", "--id", &id])
+            .args(WINGET_COMMON_ARGS)
+            .output()
+            .map_err(|e| format!("winget pin add çalıştırılamadı: {e}"))?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(if err.is_empty() {
+                format!("{id} askıya alınamadı.")
+            } else {
+                err
+            });
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Askıdaki paketi sürdürür (pin'i kaldırır).
+#[tauri::command]
+pub async fn winget_pin_remove(id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let out = hidden_command("winget")
+            .args(["pin", "remove", "--id", &id])
+            .args(WINGET_COMMON_ARGS)
+            .output()
+            .map_err(|e| format!("winget pin remove çalıştırılamadı: {e}"))?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(if err.is_empty() {
+                format!("{id} sürdürülemiyor (pin kaldırılamadı).")
+            } else {
+                err
+            });
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Askıdaki (pin'li) paket ID'lerini döndürür. `winget pin` komutu eski
+/// winget sürümlerinde yoksa boş vektör döner — uygulama crash olmaz.
+#[tauri::command]
+pub async fn winget_pin_list() -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let out = hidden_command("winget")
+            .args(["pin", "list"])
+            .args(WINGET_COMMON_ARGS)
+            .output()
+            .map_err(|e| format!("winget pin list çalıştırılamadı: {e}"))?;
+        // Komut başarısızsa (ör. eski winget'te pin yok) boş kabul et.
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        Ok(parse_pin_list(&text))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
 
 #[tauri::command]
 pub async fn winget_version() -> Result<String, String> {
