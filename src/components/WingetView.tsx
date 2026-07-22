@@ -7,10 +7,50 @@ import {
   CheckCircle2,
   AlertTriangle,
   History,
+  Pin,
+  PinOff,
+  Globe,
+  GitBranch,
+  Play,
+  MessageCircle,
+  Music,
+  Monitor,
+  Shield,
+  Image as ImageIcon,
+  Video,
+  Gamepad2,
+  Coffee,
+  Terminal,
+  Ban,
+  XCircle,
+  type LucideIcon,
 } from "lucide-react";
 import { useStore } from "../store";
 import { Badge, Button, Card, EmptyState } from "./ui";
-import { CancelButton, PkgStatusBadge } from "./RunControls";
+import { CancelButton, PkgStatusBadge, SkipButton } from "./RunControls";
+import { SkipModal } from "./SkipModal";
+
+/** iconPath string'inden Lucide ikonu döndürür. Backend publisher bazlı seçer. */
+const ICON_MAP: Record<string, LucideIcon> = {
+  "lucide:package": Package,
+  "lucide:globe": Globe,
+  "lucide:git-branch": GitBranch,
+  "lucide:play": Play,
+  "lucide:message-circle": MessageCircle,
+  "lucide:music": Music,
+  "lucide:monitor": Monitor,
+  "lucide:shield": Shield,
+  "lucide:image": ImageIcon,
+  "lucide:video": Video,
+  "lucide:gamepad-2": Gamepad2,
+  "lucide:coffee": Coffee,
+  "lucide:terminal": Terminal,
+};
+
+function AppIcon({ iconPath }: { iconPath: string }) {
+  const Icon = ICON_MAP[iconPath] ?? Package;
+  return <Icon size={18} className="shrink-0 text-slate-400" />;
+}
 
 export function WingetView() {
   const {
@@ -23,9 +63,14 @@ export function WingetView() {
     pkgRun,
     completed,
     lastRun,
+    pinned,
+    togglePin,
+    skipped,
+    skipPackagePermanent,
   } = useStore();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [skipModalOpen, setSkipModalOpen] = useState(false);
 
   const filtered = useMemo(() => {
     if (!winget) return [];
@@ -60,7 +105,14 @@ export function WingetView() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {skipped.length > 0 && (
+            <Button variant="ghost" onClick={() => setSkipModalOpen(true)}>
+              <Ban size={15} className="text-amber-400" /> Atlananlar
+              <Badge tone="amber">{skipped.length}</Badge>
+            </Button>
+          )}
           <CancelButton />
+          <SkipButton />
           <Button
             variant="ghost"
             onClick={() => refreshWinget()}
@@ -95,9 +147,15 @@ export function WingetView() {
           {lastRun.cancelled > 0 && (
             <Badge tone="amber">{lastRun.cancelled} iptal edildi</Badge>
           )}
-          {lastRun.success === 0 && lastRun.failed === 0 && lastRun.cancelled === 0 && (
-            <span className="text-slate-400">işlem yapılmadı</span>
+          {lastRun.skipped > 0 && (
+            <Badge tone="amber">{lastRun.skipped} atlandı</Badge>
           )}
+          {lastRun.success === 0 &&
+            lastRun.failed === 0 &&
+            lastRun.cancelled === 0 &&
+            lastRun.skipped === 0 && (
+              <span className="text-slate-400">işlem yapılmadı</span>
+            )}
         </Card>
       )}
 
@@ -156,6 +214,7 @@ export function WingetView() {
               {filtered.map((p) => {
                 const run = pkgRun[p.id];
                 const running = run?.status === "running";
+                const isPinned = pinned.has(p.id);
                 return (
                   <tr
                     key={p.id}
@@ -174,8 +233,32 @@ export function WingetView() {
                         className="h-4 w-4 rounded border-slate-600 bg-slate-800 accent-indigo-500"
                       />
                     </td>
-                    <td className="px-2 py-3">
-                      <p className="font-medium text-slate-200">{p.name}</p>
+                    <td className={isPinned ? "px-2 py-3 opacity-60" : "px-2 py-3"}>
+                      <div className="flex items-center gap-2">
+                        <AppIcon iconPath={p.iconPath} />
+                        <p className="font-medium text-slate-200">{p.name}</p>
+                        {isPinned && (
+                          <Badge tone="amber">
+                            <Pin size={10} className="mr-1" /> Askıda
+                          </Badge>
+                        )}
+                        <button
+                          title={isPinned ? "Sürdür (pin kaldır)" : "Askıya al"}
+                          disabled={upgrading}
+                          onClick={() => togglePin(p.id)}
+                          className="text-slate-500 transition-colors hover:text-amber-400 disabled:opacity-40"
+                        >
+                          {isPinned ? <PinOff size={13} /> : <Pin size={13} />}
+                        </button>
+                        <button
+                          title="Kalıcı olarak atla (gizle)"
+                          disabled={upgrading}
+                          onClick={() => void skipPackagePermanent(p.id, p.name)}
+                          className="text-slate-500 transition-colors hover:text-rose-400 disabled:opacity-40"
+                        >
+                          <XCircle size={13} />
+                        </button>
+                      </div>
                       <p className="text-xs text-slate-500">{p.id}</p>
                       {running && (
                         <div className="mt-2 h-1 w-full max-w-52 overflow-hidden rounded-full bg-slate-800">
@@ -260,6 +343,8 @@ export function WingetView() {
           </ul>
         </Card>
       )}
+
+      {skipModalOpen && <SkipModal onClose={() => setSkipModalOpen(false)} />}
     </div>
   );
 }

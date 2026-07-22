@@ -19,6 +19,7 @@ import type {
   Platform,
   RunSummary,
   SecurityCount,
+  SkipEntry,
   SnapPackage,
   SystemInfo,
   WindowsUpdateItem,
@@ -38,6 +39,20 @@ interface Store {
   wingetLoading: boolean;
   wingetError: string | null;
   refreshWinget: () => Promise<void>;
+  /** Askıdaki (pin'li) paket ID'leri. winget pin list'ten gelir. */
+  pinned: Set<string>;
+  /** Paketi askıya alır/sürdürür; optimistic update, hata durumunda geri alır. */
+  togglePin: (id: string) => Promise<void>;
+  /** Kalıcı atlama listesi. */
+  skipped: SkipEntry[];
+  /** Atlama listesini yeniden çeker. */
+  refreshSkipped: () => Promise<void>;
+  /** Paketi kalıcı atlama listesine ekler (UI'dan anında gizler). */
+  skipPackagePermanent: (id: string, name: string) => Promise<void>;
+  /** Paketi atlama listesinden çıkarır (ana panele geri getirir). */
+  unskipPackage: (id: string) => Promise<void>;
+  /** Tüm atlanan paketleri geri getirir. */
+  unskipAll: () => Promise<void>;
 
   wu: WindowsUpdateItem[] | null;
   wuLoading: boolean;
@@ -97,6 +112,8 @@ interface Store {
 
   cancelling: boolean;
   cancel: (force: boolean) => Promise<void>;
+  /** Mevcut paketi atlar, sıradakilere geçer. */
+  skipPackage: () => Promise<void>;
   /** Sahipsiz kalanlar dahil tüm winget süreçlerini durdurur. */
   killWinget: () => Promise<void>;
 
@@ -120,6 +137,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [winget, setWinget] = useState<WingetPackage[] | null>(null);
   const [wingetLoading, setWingetLoading] = useState(false);
   const [wingetError, setWingetError] = useState<string | null>(null);
+  const [pinned, setPinned] = useState<Set<string>>(new Set());
+  const [skipped, setSkipped] = useState<SkipEntry[]>([]);
 
   const [wu, setWu] = useState<WindowsUpdateItem[] | null>(null);
   const [wuLoading, setWuLoading] = useState(false);
@@ -163,7 +182,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const upgradingRef = useRef(false);
   const wingetRef = useRef<WingetPackage[] | null>(null);
   const nvidiaOpenRef = useRef(openNvidiaAfterUpdate);
-  const countsRef = useRef({ success: 0, failed: 0, cancelled: 0 });
+  const countsRef = useRef({ success: 0, failed: 0, cancelled: 0, skipped: 0 });
 
   useEffect(() => {
     wingetRef.current = winget;
@@ -226,6 +245,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         countsRef.current.failed += 1;
       } else if (ev.status === "cancelled") {
         countsRef.current.cancelled += 1;
+      } else if (ev.status === "skipped") {
+        countsRef.current.skipped += 1;
       }
     })
       .then((fn) => unlisteners.push(fn))
@@ -271,13 +292,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setWingetLoading(true);
     setWingetError(null);
     try {
-      setWinget(await api.wingetListUpgrades());
+      // Paket listesi ile pin listesini paralel çek. wingetPinList eski
+      // winget'te fail edebilir — boş liste düşer, uygulama crash olmaz.
+      const [pkgs, pinIds] = await Promise.all([
+        api.wingetListUpgrades(),
+        api.wingetPinList().catch(() => [] as string[]),
+      ]);
+      setWinget(pkgs);
+      setPinned(new Set(pinIds));
     } catch (e) {
       setWingetError(errText(e));
     } finally {
       setWingetLoading(false);
     }
   }, []);
+
+  const refreshSkipped = useCallback(async () => {
+    try {
+      setSkipped(await api.skipListGet());
+    } catch (e) {
+      pushLog(`Atlama listesi alınamadı: ${errText(e)}`, "error");
+    }
+  }, [pushLog]);
 
   const refreshWindowsUpdates = useCallback(async () => {
     setWuLoading(true);
@@ -299,7 +335,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setUpgrading(true);
       setCancelling(false);
       setLastRun(null);
-      countsRef.current = { success: 0, failed: 0, cancelled: 0 };
+      countsRef.current = { success: 0, failed: 0, cancelled: 0, skipped: 0 };
 
       // Kuyruk önden biliniyorsa hepsini "sırada" işaretle; bilinmiyorsa
       // (boş istek + liste yüklenmemiş) backend queued olaylarını yayınlar.
@@ -328,18 +364,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setCancelling(false);
         setLastRun({ ...countsRef.current, finishedAt: Date.now() });
         // Başarılı/sırada işaretleri temizlenir (satırlar listeden düşer);
-        // başarısız ve iptal işaretleri ne olduğunu göstermek için kalır.
+        // başarısız, iptal ve atlanan işaretleri ne olduğunu göstermek için kalır.
         setPkgRun((prev) =>
           Object.fromEntries(
             Object.entries(prev).filter(
-              ([, st]) => st.status === "failed" || st.status === "cancelled",
+              ([, st]) =>
+                st.status === "failed" || st.status === "cancelled" || st.status === "skipped",
             ),
           ),
         );
         refreshWinget().catch(() => {});
+        refreshSkipped().catch(() => {});
       }
     },
-    [pushLog, refreshWinget],
+    [pushLog, refreshWinget, refreshSkipped],
   );
 
   const cancel = useCallback(
@@ -361,6 +399,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [pushLog],
   );
 
+  const skipPackage = useCallback(async () => {
+    try {
+      await api.skipPackage();
+      pushLog("⏭ Paket atlandı, sıradakilere geçiliyor…", "info");
+    } catch (e) {
+      pushLog(`Atlama başarısız: ${errText(e)}`, "error");
+    }
+  }, [pushLog]);
+
   const killWinget = useCallback(async () => {
     if (upgradingRef.current) setCancelling(true);
     try {
@@ -371,6 +418,88 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setCancelling(false);
     }
   }, [pushLog]);
+
+  const togglePin = useCallback(
+    async (id: string) => {
+      const wasPinned = pinned.has(id);
+      // Optimistic: hemen UI güncelle, hata olursa geri al.
+      setPinned((prev) => {
+        const next = new Set(prev);
+        if (wasPinned) next.delete(id);
+        else next.add(id);
+        return next;
+      });
+      try {
+        if (wasPinned) {
+          await api.wingetPinRemove(id);
+          pushLog(`↩ ${id} sürdürüldü (pin kaldırıldı).`, "info");
+        } else {
+          await api.wingetPinAdd(id);
+          pushLog(`📌 ${id} askıya alındı.`, "info");
+        }
+      } catch (e) {
+        // Geri al
+        setPinned((prev) => {
+          const next = new Set(prev);
+          if (wasPinned) next.add(id);
+          else next.delete(id);
+          return next;
+        });
+        pushLog(`Pin işlemi başarısız: ${errText(e)}`, "error");
+      }
+    },
+    [pinned, pushLog],
+  );
+
+  const skipPackagePermanent = useCallback(
+    async (id: string, name: string) => {
+      // Optimistic: anında listeden gizle.
+      setWinget((prev) => (prev ? prev.filter((p) => p.id !== id) : prev));
+      setSkipped((prev) => [
+        { id, name, reason: "manual", addedAt: `epoch:${Date.now() / 1000}` },
+        ...prev,
+      ]);
+      try {
+        await api.skipListAdd(id, name, "manual");
+        pushLog(`⏭ ${name} kalıcı atlama listesine eklendi.`, "info");
+      } catch (e) {
+        pushLog(`Atlama başarısız: ${errText(e)}`, "error");
+        refreshWinget().catch(() => {});
+        refreshSkipped().catch(() => {});
+      }
+    },
+    [pushLog, refreshWinget, refreshSkipped],
+  );
+
+  const unskipPackage = useCallback(
+    async (id: string) => {
+      setSkipped((prev) => prev.filter((s) => s.id !== id));
+      try {
+        await api.skipListRemove(id);
+        pushLog("↩ Paket geri getirildi, ana panel yenileniyor…", "info");
+        await refreshWinget();
+      } catch (e) {
+        pushLog(`Geri getirme başarısız: ${errText(e)}`, "error");
+        refreshSkipped().catch(() => {});
+      }
+    },
+    [pushLog, refreshWinget, refreshSkipped],
+  );
+
+  const unskipAll = useCallback(async () => {
+    const ids = skipped.map((s) => s.id);
+    setSkipped([]);
+    try {
+      for (const id of ids) {
+        await api.skipListRemove(id);
+      }
+      pushLog("↩ Tüm atlanan paketler geri getirildi.", "info");
+      await refreshWinget();
+    } catch (e) {
+      pushLog(`Geri getirme başarısız: ${errText(e)}`, "error");
+      refreshSkipped().catch(() => {});
+    }
+  }, [skipped, pushLog, refreshWinget, refreshSkipped]);
 
   // ─── Linux action'ları ────────────────────────────────────────────────────
   const refreshApt = useCallback(async () => {
@@ -466,8 +595,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (source === "apt") {
           refreshApt().catch(() => {});
           refreshLinuxApps().catch(() => {});
-        }
-        else if (source === "snap") refreshSnap().catch(() => {});
+        } else if (source === "snap") refreshSnap().catch(() => {});
         else refreshNpm().catch(() => {});
       }
     },
@@ -478,7 +606,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (upgradingRef.current) return;
     // Önce kullanıcı yetkisindeki (npm), sonra root gerektiren (apt, snap)
     // kaynakları sırala. Root işlemleri tek bir pkexec diyalogunda birleştirme
-    // bu prototipde yapılmaz; her kaynak ayrı diyalog ister. apt tek diyalogda
+    // bu prototipte yapılmaz; her kaynak ayrı diyalog ister. apt tek diyalogda
     // tüm paketleri güncellediği için sorun değil.
     const doNpm = npm && npm.length > 0;
     const doApt = apt && apt.length > 0;
@@ -493,14 +621,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   // İlk açılışta platform'a göre ilgili taramayı başlat.
   useEffect(() => {
-    if (platform === "windows") refreshWinget().catch(() => {});
-    else if (platform === "linux") {
+    if (platform === "windows") {
+      refreshWinget().catch(() => {});
+      refreshSkipped().catch(() => {});
+    } else if (platform === "linux") {
       refreshApt().catch(() => {});
       refreshLinuxApps().catch(() => {});
       refreshSnap().catch(() => {});
       refreshNpm().catch(() => {});
     }
-  }, [platform, refreshWinget, refreshApt, refreshLinuxApps, refreshSnap, refreshNpm]);
+  }, [platform, refreshWinget, refreshSkipped, refreshApt, refreshLinuxApps, refreshSnap, refreshNpm]);
 
   return (
     <StoreContext.Provider
@@ -510,6 +640,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         wingetLoading,
         wingetError,
         refreshWinget,
+        pinned,
+        togglePin,
+        skipped,
+        refreshSkipped,
+        skipPackagePermanent,
+        unskipPackage,
+        unskipAll,
         wu,
         wuLoading,
         wuError,
@@ -547,6 +684,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         lastRun,
         cancelling,
         cancel,
+        skipPackage,
         killWinget,
         openNvidiaAfterUpdate,
         setOpenNvidiaAfterUpdate,

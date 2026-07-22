@@ -6,6 +6,8 @@ export interface WingetPackage {
   version: string;
   available: string;
   source: string;
+  /** "lucide:<name>" publisher bazlı fallback icon. */
+  iconPath: string;
 }
 
 export interface WindowsUpdateItem {
@@ -88,7 +90,7 @@ export type Platform = "windows" | "linux" | "macos" | "unknown";
 
 // ─── Güncelleme çalışma durumu (v0.2.0: paket bazlı canlı durum + iptal) ────
 
-export type PkgRunStatus = "queued" | "running" | "success" | "failed" | "cancelled";
+export type PkgRunStatus = "queued" | "running" | "success" | "failed" | "cancelled" | "skipped";
 
 export interface UpdateStatusEvent {
   id: string;
@@ -120,6 +122,7 @@ export interface RunSummary {
   success: number;
   failed: number;
   cancelled: number;
+  skipped: number;
   finishedAt: number;
 }
 
@@ -135,3 +138,13 @@ export type ViewId =
   | "apt"
   | "snap"
   | "npm";
+
+/** Kalıcı atlama listesinde bir paket. */
+export interface SkipEntry {
+  id: string;
+  name: string;
+  /** "manual" (kullanıcı attı) veya "auto-failed" (güncelleme başarısız). */
+  reason: "manual" | "auto-failed";
+  /** Eklendiği zaman (epoch saniye, "epoch:..." biçiminde). */
+  addedAt: string;
+}

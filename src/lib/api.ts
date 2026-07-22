@@ -15,6 +15,7 @@ import type {
   LogLine,
   UpdateStatusEvent,
   UpdateProgressEvent,
+  SkipEntry,
 } from "../types";
 
 /** Runtime platform tespiti. Rust `std::env::consts::OS` üzerinden döner. */
@@ -38,8 +39,23 @@ export const api = {
   wingetUpgrade: (ids: string[]) => invoke<boolean>("winget_upgrade", { ids }),
   /** force=false: mevcut paket biter, sıra durur. force=true: süreç hemen öldürülür. */
   cancelUpgrade: (force: boolean) => invoke<void>("cancel_upgrade", { force }),
+  /** Mevcut paketi atlar, sıradakilere geçer (kuyruk durmaz). */
+  skipPackage: () => invoke<void>("skip_package"),
   /** Sahipsiz kalanlar dahil TÜM winget süreçlerini ağaçlarıyla sonlandırır. */
   killAllWinget: () => invoke<string>("kill_all_winget"),
+  /** Paketi askıya alır (winget upgrade --all atlar). */
+  wingetPinAdd: (id: string) => invoke<void>("winget_pin_add", { id }),
+  /** Askıdaki paketi sürdürür (pin'i kaldırır). */
+  wingetPinRemove: (id: string) => invoke<void>("winget_pin_remove", { id }),
+  /** Askıdaki (pin'li) paket ID'lerini döndürür. */
+  wingetPinList: () => invoke<string[]>("winget_pin_list"),
+  /** Paketi kalıcı atlama listesine ekler. */
+  skipListAdd: (id: string, name: string, reason: "manual" | "auto-failed") =>
+    invoke<void>("skip_list_add", { id, name, reason }),
+  /** Paketi kalıcı atlama listesinden çıkarır. */
+  skipListRemove: (id: string) => invoke<void>("skip_list_remove", { id }),
+  /** Kalıcı atlama listesini döndürür. */
+  skipListGet: () => invoke<SkipEntry[]>("skip_list_get"),
   launchNvidiaApp: () => invoke<string>("launch_nvidia_app"),
   windowsUpdatesScan: () => invoke<WindowsUpdateItem[]>("windows_updates_scan"),
   windowsUpdateStartInstall: () => invoke<boolean>("windows_update_start_install"),
