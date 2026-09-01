@@ -35,7 +35,7 @@ export function NpmView() {
         <div>
           <h1 className="text-lg font-semibold text-white">npm Global Paketleri</h1>
           <p className="text-sm text-slate-400">
-            npm outdated ile güncellenebilir global paketler (kullanıcı yetkisi)
+            npm outdated ile güncellenebilir global paketler
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -153,10 +153,9 @@ export function NpmView() {
         <Card className="flex items-start gap-3 border-slate-700/50 p-4">
           <Info size={17} className="mt-0.5 shrink-0 text-slate-400" />
           <p className="text-sm text-slate-400">
-            Global npm paketi yok ya da hepsi güncel. Eğer{" "}
-            <code className="rounded bg-slate-800 px-1.5 py-0.5 text-xs text-slate-300">npm -g</code>{" "}
-            root'a ait bir prefix kullanıyorsa güncelleme izin hatası alabilirsiniz; bu durumda nvm
-            veya volta gibi bir sürüm yöneticisi kullanmanız önerilir.
+            Global npm paketi yok ya da hepsi güncel. Global önek root'a aitse
+            (ör. apt ile kurulu npm) güncelleme şifre diyaloğu ile yetkili
+            yapılır; kullanıcıya ait önekte (nvm/volta) şifre sorulmaz.
           </p>
         </Card>
       )}

@@ -29,7 +29,8 @@ export function LogView() {
             </>
           ) : (
             <span className="text-xs text-slate-500">
-              Linux güncellemeleri (apt/snap) root işlemidir; çalışırken iptal desteklenmez.
+              Linux güncellemeleri (apt/snap; npm öneki root'a aitse o da) yetki
+              ister; çalışırken iptal desteklenmez.
             </span>
           )}
           <Button variant="ghost" onClick={clearLogs} disabled={logs.length === 0}>

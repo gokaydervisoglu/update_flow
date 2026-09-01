@@ -192,6 +192,30 @@ fn list_outdated_npm_names() -> Result<Vec<String>, String> {
         .collect())
 }
 
+/// `npm prefix -g` çıktısını döndürür (ör. `/usr` veya `~/.npm-global`).
+fn npm_global_prefix() -> Result<std::path::PathBuf, String> {
+    check_binary("npm")?;
+    let out = std::process::Command::new("npm")
+        .args(["prefix", "-g"])
+        .output()
+        .map_err(|e| format!("npm çalıştırılamadı: {e}"))?;
+    Ok(std::path::PathBuf::from(
+        String::from_utf8_lossy(&out.stdout).trim(),
+    ))
+}
+
+/// Dizine geçici bir dosya yazmayı dener; izin reddi = yazılamaz.
+fn dir_writable(dir: &std::path::Path) -> bool {
+    let probe = dir.join(format!(".updateflow-probe-{}", std::process::id()));
+    match std::fs::File::create(&probe) {
+        Ok(_) => {
+            let _ = std::fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
 /// Güncellenebilir global npm paketlerini listeler. Root gerekmez.
 #[tauri::command]
 pub async fn npm_list_outdated() -> Result<Vec<NpmPackage>, String> {
@@ -210,15 +234,24 @@ pub async fn npm_list_outdated() -> Result<Vec<NpmPackage>, String> {
     .map_err(|e| e.to_string())?
 }
 
-/// Global npm paketlerini en son sürüme (latest) günceller (KULLANICI yetkisi).
+/// Global npm paketlerini en son sürüme (latest) günceller.
 ///
-/// Önemli: `npm update -g` paketleri "latest" değil semver aralığındaki "wanted"
-/// sürümüne günceller — major atlamaları yapmaz, bu yüzden "güncellenmiyor"
-/// görünür. Bunun yerine `npm install -g pkg@latest` kullanırız: semver aralığını
-/// yok sayar, her paketi en son sürüme kurar.
+/// İki çalışma modu vardır:
+///
+/// 1. Global önek kullanıcıya aitse (nvm, ~/.npm-global…): KULLANICI yetkisiyle
+///    paket paket `npm install -g pkg@latest` çalışır — root asla kullanılmaz,
+///    izin yapısı bozulmaz.
+/// 2. Global önek root'a aitse (apt ile kurulu npm, önek `/usr`): kullanıcı
+///    modunda kurulum EACCES ("permission denied") ile başarısız olur. Bu
+///    durumda apt/snap gibi pkexec + helper kullanılır: tüm paketler TEK şifre
+///    diyaloğunda root olarak güncellenir.
+///
+/// Not: `npm update -g` paketleri "latest" değil semver aralığındaki "wanted"
+/// sürümüne güncellediği için her iki modda da `install -g pkg@latest`
+/// kullanılır — semver aralığını yok sayar, en son sürümü kurar.
 ///
 /// `pkgs` boşsa önce `npm outdated --json` ile güncellenebilir paket listesi
-/// çekilir, her birine `install -g pkg@latest` uygulanır.
+/// çekilir.
 #[tauri::command]
 pub async fn npm_upgrade(app: AppHandle, pkgs: Vec<String>) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -230,6 +263,25 @@ pub async fn npm_upgrade(app: AppHandle, pkgs: Vec<String>) -> Result<bool, Stri
         if names.is_empty() {
             return Ok(true);
         }
+
+        // Root sahiplikli önek (ör. /usr): kullanıcı modu EACCES ile ölür;
+        // tek pkexec çağrısı → tek şifre diyaloğu.
+        let prefix = npm_global_prefix()?;
+        if !dir_writable(&prefix) {
+            emit(
+                &app,
+                format!(
+                    "npm global öneki ({}) root sahiplikli — \
+                     yetkili güncelleme başlatılıyor (şifre sorulabilir).",
+                    prefix.display()
+                ),
+                "info",
+            );
+            let specs: Vec<String> = names.iter().map(|n| format!("{n}@latest")).collect();
+            return polkit::run_npm_helper(&app, &specs);
+        }
+
+        // Kullanıcı öneki: paket bazlı akış.
         let mut all_ok = true;
         for name in &names {
             emit(&app, format!("— {name} —"), "info");
