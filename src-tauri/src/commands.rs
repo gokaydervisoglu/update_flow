@@ -175,6 +175,9 @@ fn list_upgrades_blocking() -> Result<Vec<WingetPackage>, String> {
         })?;
     let text = String::from_utf8_lossy(&out.stdout).to_string();
     let mut pkgs = parse_upgrade_table(&text);
+    // Kalıcı atlama listesindeki paketleri ele (kullanıcı bunları gizledi).
+    let skipped = crate::skip_list::ids();
+    pkgs.retain(|p| !skipped.contains(&p.id));
     // Her pakete publisher bazlı Lucide icon adı çözümle.
     for pkg in &mut pkgs {
         let publisher = pkg.id.split('.').next().unwrap_or("");
@@ -202,11 +205,14 @@ pub async fn winget_upgrade(app: AppHandle, ids: Vec<String>) -> Result<bool, St
         state.force_kill.store(false, Ordering::SeqCst);
         state.skip_requested.store(false, Ordering::SeqCst);
 
+        // ID → name haritası (otomatik pin için paket adı gerekli).
+        let all_pkgs = list_upgrades_blocking()?;
+        let name_map: std::collections::HashMap<String, String> = all_pkgs
+            .iter()
+            .map(|p| (p.id.clone(), p.name.clone()))
+            .collect();
         let queue: Vec<String> = if ids.is_empty() {
-            let found: Vec<String> = list_upgrades_blocking()?
-                .into_iter()
-                .map(|p| p.id)
-                .collect();
+            let found: Vec<String> = all_pkgs.into_iter().map(|p| p.id).collect();
             // Arayüz kuyruğu görebilsin diye tüm paketler önce "queued" yayınlanır
             for id in &found {
                 emit_status(&app, id, "queued", None);
@@ -233,8 +239,11 @@ pub async fn winget_upgrade(app: AppHandle, ids: Vec<String>) -> Result<bool, St
                 Ok(true) => emit_status(&app, id, "success", None),
                 Ok(false) => {
                     // Skip öncelikli: kullanıcı bu paketi atladı, sıradakilere geç.
-                    // all_ok değişmez (skip = başarısızlık değil).
+                    // all_ok değişmez (skip = başarısızlık değil). Kalıcı listeye ekle.
                     if state.skip_requested.swap(false, Ordering::SeqCst) {
+                        let name = name_map.get(id).cloned().unwrap_or_else(|| id.to_string());
+                        let _ = crate::skip_list::add(id, &name, "manual");
+                        emit(&app, format!("⏭ {} kalıcı atlama listesine eklendi.", id), "info");
                         emit_status(&app, id, "skipped", Some("Kullanıcı atladı"));
                         continue;
                     }
@@ -242,11 +251,18 @@ pub async fn winget_upgrade(app: AppHandle, ids: Vec<String>) -> Result<bool, St
                     if state.force_kill.swap(false, Ordering::SeqCst) {
                         emit_status(&app, id, "cancelled", Some("Kullanıcı durdurdu"));
                     } else {
+                        // BAŞARISIZ → otomatik kalıcı atlama listesine ekle.
+                        let name = name_map.get(id).cloned().unwrap_or_else(|| id.to_string());
+                        let _ = crate::skip_list::add(id, &name, "auto-failed");
+                        emit(&app, format!("📌 {} başarısız oldu, atlama listesine eklendi.", id), "info");
                         emit_status(&app, id, "failed", Some("winget hata koduyla sonlandı"));
                     }
                 }
                 Err(e) => {
                     all_ok = false;
+                    let name = name_map.get(id).cloned().unwrap_or_else(|| id.to_string());
+                    let _ = crate::skip_list::add(id, &name, "auto-failed");
+                    emit(&app, format!("📌 {} hatası, atlama listesine eklendi: {}", id, e), "info");
                     emit_status(&app, id, "failed", Some(e.as_str()));
                 }
             }

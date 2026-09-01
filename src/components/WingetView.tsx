@@ -21,11 +21,14 @@ import {
   Gamepad2,
   Coffee,
   Terminal,
+  Ban,
+  XCircle,
   type LucideIcon,
 } from "lucide-react";
 import { useStore } from "../store";
 import { Badge, Button, Card, EmptyState } from "./ui";
 import { CancelButton, PkgStatusBadge, SkipButton } from "./RunControls";
+import { SkipModal } from "./SkipModal";
 
 /** iconPath string'inden Lucide ikonu döndürür. Backend publisher bazlı seçer. */
 const ICON_MAP: Record<string, LucideIcon> = {
@@ -62,9 +65,12 @@ export function WingetView() {
     lastRun,
     pinned,
     togglePin,
+    skipped,
+    skipPackagePermanent,
   } = useStore();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [skipModalOpen, setSkipModalOpen] = useState(false);
 
   const filtered = useMemo(() => {
     if (!winget) return [];
@@ -99,6 +105,12 @@ export function WingetView() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {skipped.length > 0 && (
+            <Button variant="ghost" onClick={() => setSkipModalOpen(true)}>
+              <Ban size={15} className="text-amber-400" /> Atlananlar
+              <Badge tone="amber">{skipped.length}</Badge>
+            </Button>
+          )}
           <CancelButton />
           <SkipButton />
           <Button
@@ -238,6 +250,14 @@ export function WingetView() {
                         >
                           {isPinned ? <PinOff size={13} /> : <Pin size={13} />}
                         </button>
+                        <button
+                          title="Kalıcı olarak atla (gizle)"
+                          disabled={upgrading}
+                          onClick={() => void skipPackagePermanent(p.id, p.name)}
+                          className="text-slate-500 transition-colors hover:text-rose-400 disabled:opacity-40"
+                        >
+                          <XCircle size={13} />
+                        </button>
                       </div>
                       <p className="text-xs text-slate-500">{p.id}</p>
                       {running && (
@@ -323,6 +343,8 @@ export function WingetView() {
           </ul>
         </Card>
       )}
+
+      {skipModalOpen && <SkipModal onClose={() => setSkipModalOpen(false)} />}
     </div>
   );
 }
