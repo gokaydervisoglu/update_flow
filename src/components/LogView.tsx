@@ -5,7 +5,7 @@ import { Button, Card, EmptyState, cx } from "./ui";
 import { CancelButton, KillWingetButton } from "./RunControls";
 
 export function LogView() {
-  const { logs, clearLogs, upgrading } = useStore();
+  const { logs, clearLogs, upgrading, platform } = useStore();
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -20,8 +20,19 @@ export function LogView() {
           <p className="text-sm text-slate-400">winget çıktıları gerçek zamanlı akar</p>
         </div>
         <div className="flex items-center gap-2">
-          <CancelButton />
-          <KillWingetButton />
+          {/* CancelButton/KillWingetButton Windows winget cancel'ı çağırır.
+              Linux'ta (apt/snap) bu komutlar çalışmaz — gizlenir. */}
+          {platform === "windows" ? (
+            <>
+              <CancelButton />
+              <KillWingetButton />
+            </>
+          ) : (
+            <span className="text-xs text-slate-500">
+              Linux güncellemeleri (apt/snap; npm öneki root'a aitse o da) yetki
+              ister; çalışırken iptal desteklenmez.
+            </span>
+          )}
           <Button variant="ghost" onClick={clearLogs} disabled={logs.length === 0}>
             <Trash2 size={15} /> Temizle
           </Button>

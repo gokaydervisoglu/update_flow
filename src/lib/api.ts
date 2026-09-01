@@ -77,7 +77,8 @@ export const api = {
   /** Boş liste → `snap refresh` (tümü). pkexec ile şifre diyaloğu açar. */
   snapRefresh: (pkgs: string[]) => invoke<boolean>("snap_refresh", { pkgs }),
   npmListOutdated: () => invoke<NpmPackage[]>("npm_list_outdated"),
-  /** Boş liste → `npm update -g` (tümü). Kullanıcı yetkisi (root değil). */
+  /** Boş liste → tümü. Önek kullanıcıya aitse kullanıcı yetkisiyle; root'a
+   *  aitse (apt npm, /usr) pkexec şifre diyaloğu ile günceller. */
   npmUpgrade: (pkgs: string[]) => invoke<boolean>("npm_upgrade", { pkgs }),
   systemInfoLinux: () => invoke<SystemInfo>("system_info_linux"),
 };
