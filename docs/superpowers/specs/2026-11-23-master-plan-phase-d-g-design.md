@@ -130,7 +130,8 @@ listesi ve `system_info` dahil 18 komut kayıtlı değil. Windows'a özel dört 
 - Her platformda tek `invoke_handler` çağrısı, `#[cfg]` ile iki dal: Windows dalı ortak + Windows
   komutlarını, Linux dalı ortak + Linux komutlarını kaydeder.
 - Ortak komutlar iki dalda da açıkça listelenir: `skip_list_add`, `skip_list_remove`, `skip_list_get`.
-- Windows'a özel modüller ve `commands.rs` içindeki Windows kodu `#[cfg(windows)]` altına alınır;
+- Windows'a özel süreç kodu (`commands.rs`, `powershell.rs`) `#[cfg(windows)]` altına alınır;
+  saf ayrıştırıcılar (`winget.rs`, `icons.rs`) test edilebilmek için iki platformda da derlenir;
   iki platformun kullandığı parçalar (olay yayma yardımcıları, süreç durumu) platformdan bağımsız
   bir modüle taşınır.
 - Yorumlar düzeltilir.
