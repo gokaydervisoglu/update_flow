@@ -93,14 +93,7 @@ impl SkipListStore {
     }
 
     /// Listeyi atomik olarak yazar (geçici dosya, sonra yeniden adlandırma).
-    pub fn write(&self, list: &SkipList) -> Result<(), String> {
-        let _guard = WRITE_LOCK
-            .lock()
-            .map_err(|_| "Atlama listesi kilidi alınamadı.".to_string())?;
-        self.write_locked(list)
-    }
-
-    /// Kilit zaten tutuluyken yazar.
+    /// Çağıran `WRITE_LOCK`'u tutmalıdır; oku-değiştir-yaz bölünmemeli.
     fn write_locked(&self, list: &SkipList) -> Result<(), String> {
         fs::create_dir_all(&self.dir).map_err(|e| format!("Dizin oluşturulamadı: {e}"))?;
         let text = serde_json::to_string_pretty(list)
@@ -167,10 +160,6 @@ fn real_store() -> Result<SkipListStore, String> {
 
 pub fn add(id: &str, name: &str, reason: &str) -> Result<(), String> {
     real_store()?.add(id, name, reason).map(|_| ())
-}
-
-pub fn remove(id: &str) -> Result<(), String> {
-    real_store()?.remove(id).map(|_| ())
 }
 
 /// Filtreleme için gerçek listedeki ID'ler. Dizin bulunamazsa boş küme döner.
