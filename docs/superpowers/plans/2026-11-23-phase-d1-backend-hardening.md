@@ -512,27 +512,11 @@ pub async fn skip_list_get(app: AppHandle) -> Result<Vec<SkipEntry>, String> {
 }
 ```
 
-- [ ] **Step 5: Testlerin geçtiğini gör**
+- [ ] **Step 5: Windows komutlarında uyarıyı günlüğe yaz**
 
-Run: `cargo test skip_list 2>&1 | tail -20`
-Expected: `test result: ok. 8 passed; 0 failed` — `add_contains_remove`, `ids_returns_a_set_without_warning`, `add_updates_existing_entry`, `missing_file_reads_empty_without_warning`, `corrupt_file_is_backed_up_not_wiped`, `invalid_utf8_file_is_backed_up_byte_for_byte`, `unreadable_path_warns_instead_of_reading_as_empty`, `concurrent_adds_are_not_lost`.
+`commands.rs`'te atlama listesini kullanan yollar da uyarıyı iletsin. Beş değişiklik.
 
-- [ ] **Step 6: Gerçek dosyanın dokunulmadığını doğrula**
-
-```bash
-cat ~/.local/share/UpdateFlow/skipped.json
-ls ~/.local/share/UpdateFlow/
-```
-Expected: içerik Step 1'dekiyle aynı; dizinde `bozuk-` ya da `.tmp` dosyası yok.
-
-- [ ] **Step 7: Tüm Rust testleri**
-
-Run: `cargo test 2>&1 | grep -E "test result|warning|^error"`
-Expected: lib hedefinde `test result: ok. 45 passed; 0 failed` (38 - 1 eski + 8 yeni); uyarı yok.
-
-- [ ] **Step 8: Windows komutlarında uyarıyı günlüğe yaz**
-
-`commands.rs`'te atlama listesini kullanan yollar da uyarıyı iletsin. Beş değişiklik:
+**Bu adım 4. adımla birlikte bitmek zorunda:** 4. adımda `ids()` demet döndürür oldu ve `commands.rs` her platformda derlenir; bu değişiklik uygulanmadan crate derlenmez, test de koşulamaz.
 
 `list_upgrades_blocking` imzasını değiştir:
 
@@ -585,6 +569,24 @@ fn add_to_skip_list(app: &AppHandle, id: &str, name: &str, reason: &str) {
 
 Run: `cargo build 2>&1 | tail -8`
 Expected: `Finished`, uyarı yok. (Bu noktada `commands.rs` Linux'ta da derlenir; Görev 7'den sonra yalnız CI doğrular.)
+
+- [ ] **Step 6: Testlerin geçtiğini gör**
+
+Run: `cargo test skip_list 2>&1 | tail -20`
+Expected: `test result: ok. 8 passed; 0 failed` — `add_contains_remove`, `ids_returns_a_set_without_warning`, `add_updates_existing_entry`, `missing_file_reads_empty_without_warning`, `corrupt_file_is_backed_up_not_wiped`, `invalid_utf8_file_is_backed_up_byte_for_byte`, `unreadable_path_warns_instead_of_reading_as_empty`, `concurrent_adds_are_not_lost`.
+
+- [ ] **Step 7: Gerçek dosyanın dokunulmadığını doğrula**
+
+```bash
+cat ~/.local/share/UpdateFlow/skipped.json
+ls ~/.local/share/UpdateFlow/
+```
+Expected: içerik Step 1'dekiyle aynı; dizinde `bozuk-` ya da `.tmp` dosyası yok.
+
+- [ ] **Step 8: Tüm Rust testleri**
+
+Run: `cargo test 2>&1 | grep -E "test result|warning|^error"`
+Expected: lib hedefinde `test result: ok. 45 passed; 0 failed` (38 - 1 eski + 8 yeni); uyarı yok.
 
 - [ ] **Step 9: Commit**
 
