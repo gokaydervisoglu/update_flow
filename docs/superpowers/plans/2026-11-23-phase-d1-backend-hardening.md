@@ -52,7 +52,7 @@
 
 **Interfaces:**
 - Consumes: yok.
-- Produces: `SkipListStore` (`real()`, `new(dir)`, `path()`, `read()`, `read_noted()`, `add()`, `remove()`, `ids_noted()`). `commands.rs`'in kullandığı serbest fonksiyonlar okuma uyarısını döndürür: `add(&str, &str, &str) -> Result<Option<String>, String>` ve `ids() -> (HashSet<String>, Option<String>)`. `commands.rs`'te yeni `add_to_skip_list(app, id, name, reason)` uyarıyı ve yazma hatasını günlüğe yazar; `list_upgrades_blocking` ve `winget_list_upgrades` uygulama tanıtıcısı (`AppHandle`) alır. Kullanılmayan yardımcı yazılmaz: eski serbest `remove`'un tek çağıranı `skip_list_remove` komutuydu, komut artık depoyu doğrudan kullanır. Tauri komutları `skip_list_add`/`skip_list_remove`/`skip_list_get` artık `app: AppHandle` parametresi alır (Tauri otomatik verir; JavaScript çağrıları değişmez).
+- Produces: `SkipListStore` (`real()`, `new(dir)`, `path()`, `read_noted()`, `add()`, `remove()`, `ids_noted()`. `commands.rs`'in kullandığı serbest fonksiyonlar okuma uyarısını döndürür: `add(&str, &str, &str) -> Result<Option<String>, String>` ve `ids() -> (HashSet<String>, Option<String>)`. `commands.rs`'te yeni `add_to_skip_list(app, id, name, reason)` uyarıyı ve yazma hatasını günlüğe yazar; `list_upgrades_blocking` ve `winget_list_upgrades` uygulama tanıtıcısı (`AppHandle`) alır. Kullanılmayan yardımcı yazılmaz: eski serbest `remove`'un tek çağıranı `skip_list_remove` komutuydu, komut artık depoyu doğrudan kullanır. Tauri komutları `skip_list_add`/`skip_list_remove`/`skip_list_get` artık `app: AppHandle` parametresi alır (Tauri otomatik verir; JavaScript çağrıları değişmez).
 
 - [ ] **Step 1: Yedekle ve mevcut durumu gör**
 
@@ -106,9 +106,14 @@ mod tests {
         backups.pop().unwrap()
     }
 
+    /// Test yardımcısı: uyarıyı yok sayarak listeyi okur.
+    fn read(store: &SkipListStore) -> SkipList {
+        store.read_noted().0
+    }
+
     /// Test yardımcısı: ID listede var mı?
     fn has(store: &SkipListStore, id: &str) -> bool {
-        store.read().packages.iter().any(|e| e.id == id)
+        read(store).packages.iter().any(|e| e.id == id)
     }
 
     #[test]
@@ -138,7 +143,7 @@ mod tests {
         let (_dir, store) = temp_store("update");
         store.add("Test.Update.SkipList", "V1", "manual").unwrap();
         store.add("Test.Update.SkipList", "V2", "auto-failed").unwrap();
-        let list = store.read();
+        let list = read(&store);
         assert_eq!(list.packages.len(), 1);
         assert_eq!(list.packages[0].name, "V2");
         assert_eq!(list.packages[0].reason, "auto-failed");
@@ -147,7 +152,7 @@ mod tests {
     #[test]
     fn missing_file_reads_empty_without_warning() {
         let (_dir, store) = temp_store("missing");
-        assert_eq!(store.read(), SkipList::default());
+        assert_eq!(read(&store), SkipList::default());
         assert_eq!(store.read_noted().1, None);
         // Olmayan paketi çıkarmak hataya yol açmaz.
         store.remove("Yok.SkipList").unwrap();
@@ -222,7 +227,7 @@ mod tests {
         for h in handles {
             h.join().unwrap();
         }
-        assert_eq!(store.read().packages.len(), 160);
+        assert_eq!(read(&store).packages.len(), 160);
     }
 }
 ```
@@ -300,14 +305,9 @@ impl SkipListStore {
         self.dir.join("skipped.json")
     }
 
-    /// Listeyi okur. Dosya yoksa ya da okunamıyorsa boş döner.
-    pub fn read(&self) -> SkipList {
-        self.read_noted().0
-    }
-
-    /// [`Self::read`] gibi, ama liste okunamadığında ya da bozuk çıktığında kullanıcıya
-    /// gösterilecek bir uyarı döner. Bozuk dosya `skipped.json.bozuk-<zaman>` olarak
-    /// yedeklenir ve yedek her zaman okunan baytları taşır. Dosya yoksa uyarı yok.
+    /// Listeyi okur. Liste okunamadığında ya da bozuk çıktığında boş listeyle birlikte
+    /// kullanıcıya gösterilecek bir uyarı döner. Bozuk dosya `skipped.json.bozuk-<zaman>`
+    /// olarak yedeklenir ve yedek her zaman okunan baytları taşır. Dosya yoksa uyarı yok.
     pub fn read_noted(&self) -> (SkipList, Option<String>) {
         let path = self.path();
         let bytes = match fs::read(&path) {
