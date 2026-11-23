@@ -52,7 +52,7 @@
 
 **Interfaces:**
 - Consumes: yok.
-- Produces: `SkipListStore` (`real()`, `new(dir)`, `path()`, `read_noted()`, `add()`, `remove()`, `ids_noted()`. `commands.rs`'in kullandığı serbest fonksiyonlar okuma uyarısını döndürür: `add(&str, &str, &str) -> Result<Option<String>, String>` ve `ids() -> (HashSet<String>, Option<String>)`. `commands.rs`'te yeni `add_to_skip_list(app, id, name, reason)` uyarıyı ve yazma hatasını günlüğe yazar; `list_upgrades_blocking` ve `winget_list_upgrades` uygulama tanıtıcısı (`AppHandle`) alır. Kullanılmayan yardımcı yazılmaz: eski serbest `remove`'un tek çağıranı `skip_list_remove` komutuydu, komut artık depoyu doğrudan kullanır. Tauri komutları `skip_list_add`/`skip_list_remove`/`skip_list_get` artık `app: AppHandle` parametresi alır (Tauri otomatik verir; JavaScript çağrıları değişmez).
+- Produces: `SkipListStore` (`real()`, `new(dir)`, `path()`, `read_noted()`, `add()`, `remove()`, `ids_noted()`). `commands.rs`'in kullandığı serbest fonksiyonlar okuma uyarısını döndürür: `add(&str, &str, &str) -> Result<Option<String>, String>` ve `ids() -> (HashSet<String>, Option<String>)`. `commands.rs`'te yeni `add_to_skip_list(app, id, name, reason)` uyarıyı ve yazma hatasını günlüğe yazar; `list_upgrades_blocking` ve `winget_list_upgrades` uygulama tanıtıcısı (`AppHandle`) alır. Kullanılmayan yardımcı yazılmaz: eski serbest `remove`'un tek çağıranı `skip_list_remove` komutuydu, komut artık depoyu doğrudan kullanır. Tauri komutları `skip_list_add`/`skip_list_remove`/`skip_list_get` artık `app: AppHandle` parametresi alır (Tauri otomatik verir; JavaScript çağrıları değişmez).
 
 - [ ] **Step 1: Yedekle ve mevcut durumu gör**
 
@@ -585,7 +585,7 @@ Expected: içerik Step 1'dekiyle aynı; dizinde `bozuk-` ya da `.tmp` dosyası y
 
 - [ ] **Step 8: Tüm Rust testleri**
 
-Run: `cargo test 2>&1 | grep -E "test result|warning|^error"`
+Run: `cargo test 2>&1 | grep -E "test result|^warning|^error"`
 Expected: lib hedefinde `test result: ok. 45 passed; 0 failed` (38 - 1 eski + 8 yeni); uyarı yok.
 
 - [ ] **Step 9: Commit**
@@ -1096,7 +1096,7 @@ pub async fn apt_list_upgrades() -> Result<Vec<AptPackage>, String> {
 
 - [ ] **Step 6: Derle ve test et**
 
-Run: `cargo test 2>&1 | grep -E "test result|warning|^error"`
+Run: `cargo test 2>&1 | grep -E "test result|^warning|^error"`
 Expected: `test result: ok. 52 passed; 0 failed` (Görev 2 sonundaki 51 + `computer_name_reads_first_nonempty_line`).
 
 - [ ] **Step 7: Commit**
@@ -1657,7 +1657,7 @@ pub async fn snap_refresh(app: AppHandle, pkgs: Vec<String>) -> Result<UpgradeOu
 }
 ```
 
-Run: `cargo test 2>&1 | grep -E "test result|warning|^error"`
+Run: `cargo test 2>&1 | grep -E "test result|^warning|^error"`
 Expected: `test result: ok. 61 passed; 0 failed` (56 + 5).
 
 - [ ] **Step 7: Frontend tiplerini ve API'yi uyarla**
@@ -2023,7 +2023,7 @@ pub fn is_valid_winget_id(id: &str) -> bool {
 
 - [ ] **Step 6: Testleri çalıştır**
 
-Run: `bash -n src-tauri/resources/updateflow-helper && cargo test 2>&1 | grep -E "test result|warning|^error"`
+Run: `bash -n src-tauri/resources/updateflow-helper && cargo test 2>&1 | grep -E "test result|^warning|^error"`
 Expected: `bash -n` çıktı vermez; `test result: ok. 65 passed; 0 failed` (61 + `leading_dash_is_rejected`, `helper_passes_packages_after_separator`, `winget_id_accepts_normal_ids`, `winget_id_rejects_option_like_or_malformed_ids`).
 
 - [ ] **Step 7: Windows komutlarında kimlik doğrulamasını kullan**
@@ -2534,7 +2534,7 @@ Tauri API'lerinden emin olmadığın bir şey olursa yerel kaynağı oku: `~/.ca
 
 - [ ] **Step 9: Derle ve tüm testleri koş**
 
-Run: `cargo build 2>&1 | tail -8 && cargo test 2>&1 | grep -E "test result|warning|^error"`
+Run: `cargo build 2>&1 | tail -8 && cargo test 2>&1 | grep -E "test result|^warning|^error"`
 Expected: `Finished` ve uyarı yok; `test result: ok. 69 passed; 0 failed` (65 + 4).
 
 Ardından kilidi denetle:
