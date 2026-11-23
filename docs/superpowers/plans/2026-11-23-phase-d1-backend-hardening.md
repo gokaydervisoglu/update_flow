@@ -6,14 +6,14 @@
 
 **Architecture:** Platformdan bağımsız süreç yardımcıları yeni `process.rs` modülüne alınır (zaman aşımılı tarama, eşzamanlı çıktı toplama, günlük olayı, aktif işlem sayacı). Windows'a özel süreç kodu (`commands.rs`, `powershell.rs`) `#[cfg(windows)]` altına girer; saf ayrıştırıcılar (`winget.rs`, `icons.rs`) iki platformda da derlenip test edilir. `lib.rs` her platformda tam olarak bir `invoke_handler` çağrısı yapar; tray yalnızca Windows'ta kurulur.
 
-**Tech Stack:** Rust 2021, Tauri 2.11.2 (kilitli), serde/serde_json, `tauri-plugin-single-instance` 2.x (yeni), `cargo test`, TypeScript 5.6 (yalnız Görev 5'te küçük uyarlama).
+**Tech Stack:** Rust 2021, Tauri 2.11.2 (kilitli), serde/serde_json, `tauri-plugin-single-instance` 2.4.x (yeni), `cargo test`, TypeScript 5.6 (yalnız Görev 5'te küçük uyarlama).
 
 **Spec:** `docs/superpowers/specs/2026-11-23-master-plan-phase-d-g-design.md` — Faz D, maddeler D0.1, D0.2, D1, D2 (arka uç), D3, D4.4 (arka uç), D5.1 (arka uç), D5.4, D5.7, D8.
 
 ## Global Constraints
 
 - Branch `feat/phase-d-critical-fixes`. Asla `main`'e commit atma; hiçbir yere push yapma.
-- Rust 2021. Yeni bağımlılık yalnız `tauri-plugin-single-instance = "2"`.
+- Rust 2021. Yeni bağımlılık yalnız `tauri-plugin-single-instance` (aralık `>=2.4.5, <2.5.0`). Tauri 2.11.2'de kilitli kalır: eklentinin 2.5.x sürümleri `tauri ^2.12` ister; `Cargo.lock`'ta `tauri` sürümü değişmemeli.
 - Yorumlar ve kullanıcıya görünen metinler Türkçe; düzenlediğin dosyanın üslubunu izle.
 - `cargo test`, Görev 1'den sonra gerçek `~/.local/share/UpdateFlow/skipped.json` dosyasına dokunmaz. Görev 1 tamamlanmadan önce `cargo test` koşacaksan önce dosyayı yedekle, sonra geri koy:
   `cp -p ~/.local/share/UpdateFlow/skipped.json /tmp/skipped.json.bak` → test → `cp -p /tmp/skipped.json.bak ~/.local/share/UpdateFlow/skipped.json`.
@@ -51,7 +51,7 @@
 
 **Interfaces:**
 - Consumes: yok.
-- Produces: `SkipListStore` (`real()`, `new(dir)`, `path()`, `read()`, `read_noted()`, `write()`, `add()`, `remove()`, `ids()`). `commands.rs`'in kullandığı serbest fonksiyonların imzaları değişmez: `add(&str, &str, &str) -> Result<(), String>`, `remove(&str) -> Result<(), String>`, `ids() -> HashSet<String>`. Tauri komutları `skip_list_add`/`skip_list_remove`/`skip_list_get` artık `app: AppHandle` parametresi alır (Tauri otomatik verir; JavaScript çağrıları değişmez).
+- Produces: `SkipListStore` (`real()`, `new(dir)`, `path()`, `read()`, `read_noted()`, `add()`, `remove()`, `ids()`). `commands.rs`'in kullandığı serbest fonksiyonların imzaları değişmez: `add(&str, &str, &str) -> Result<(), String>`, `ids() -> HashSet<String>`. Kullanılmayan yardımcı yazılmaz: eski serbest `remove`'un tek çağıranı `skip_list_remove` komutuydu, komut artık depoyu doğrudan kullanır. Tauri komutları `skip_list_add`/`skip_list_remove`/`skip_list_get` artık `app: AppHandle` parametresi alır (Tauri otomatik verir; JavaScript çağrıları değişmez).
 
 - [ ] **Step 1: Yedekle ve mevcut durumu gör**
 
@@ -277,14 +277,7 @@ impl SkipListStore {
     }
 
     /// Listeyi atomik olarak yazar (geçici dosya, sonra yeniden adlandırma).
-    pub fn write(&self, list: &SkipList) -> Result<(), String> {
-        let _guard = WRITE_LOCK
-            .lock()
-            .map_err(|_| "Atlama listesi kilidi alınamadı.".to_string())?;
-        self.write_locked(list)
-    }
-
-    /// Kilit zaten tutuluyken yazar.
+    /// Çağıran `WRITE_LOCK`'u tutmalıdır; oku-değiştir-yaz bölünmemeli.
     fn write_locked(&self, list: &SkipList) -> Result<(), String> {
         fs::create_dir_all(&self.dir).map_err(|e| format!("Dizin oluşturulamadı: {e}"))?;
         let text = serde_json::to_string_pretty(list)
@@ -351,10 +344,6 @@ fn real_store() -> Result<SkipListStore, String> {
 
 pub fn add(id: &str, name: &str, reason: &str) -> Result<(), String> {
     real_store()?.add(id, name, reason).map(|_| ())
-}
-
-pub fn remove(id: &str) -> Result<(), String> {
-    real_store()?.remove(id).map(|_| ())
 }
 
 /// Filtreleme için gerçek listedeki ID'ler. Dizin bulunamazsa boş küme döner.
@@ -2159,7 +2148,8 @@ use crate::winget::{
 `src-tauri/Cargo.toml` — `tauri-plugin-notification = "2"` satırından sonra ekle:
 
 ```toml
-tauri-plugin-single-instance = "2"
+# 2.5.x sürümleri tauri ^2.12 ister; proje 2.11.2'de kilitli (Tauri yükseltmesi ayrı bir iş).
+tauri-plugin-single-instance = ">=2.4.5, <2.5.0"
 ```
 
 - [ ] **Step 8: `lib.rs`'i yeniden yaz**
@@ -2395,6 +2385,11 @@ Tauri API'lerinden emin olmadığın bir şey olursa yerel kaynağı oku: `~/.ca
 
 Run: `cargo build 2>&1 | tail -8 && cargo test 2>&1 | tail -6`
 Expected: `Finished` ve uyarı yok; `test result: ok. 69 passed; 0 failed` (65 + 4).
+
+Ardından kilidi denetle:
+
+Run: `grep -A1 '^name = "tauri"$' src-tauri/Cargo.lock && git diff --stat src-tauri/Cargo.lock`
+Expected: `version = "2.11.2"` (Tauri yükselmemiş); fark yalnız eklentinin kendi ve geçişli bağımlılıklarını (`tauri-plugin-single-instance`, `tauri-plugin-deep-link`, `zbus` vb.) ekler. `tauri` sürümü değişmişse dur ve BLOCKED olarak bildir.
 
 - [ ] **Step 10: Linux smoke testi (uygulama açılıyor mu?)**
 
