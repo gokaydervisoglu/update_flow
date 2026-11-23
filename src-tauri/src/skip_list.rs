@@ -10,7 +10,8 @@
 
 use std::collections::HashSet;
 use std::fs;
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -60,36 +61,48 @@ impl SkipListStore {
         self.dir.join("skipped.json")
     }
 
-    /// Listeyi okur. Dosya yoksa ya da okunamıyorsa boş döner.
-    pub fn read(&self) -> SkipList {
-        self.read_noted().0
-    }
-
-    /// [`Self::read`] gibi, ama bozuk JSON'da dosyayı
-    /// `skipped.json.bozuk-<zaman>` olarak yedekler ve kullanıcıya gösterilecek
-    /// bir uyarı döner — bozuk liste sessizce silinmez.
+    /// Listeyi okur. Liste okunamadığında ya da bozuk çıktığında boş listeyle birlikte
+    /// kullanıcıya gösterilecek bir uyarı döner. Bozuk dosya `skipped.json.bozuk-<zaman>`
+    /// olarak yedeklenir ve yedek her zaman okunan baytları taşır. Dosya yoksa uyarı yok.
     pub fn read_noted(&self) -> (SkipList, Option<String>) {
         let path = self.path();
-        let text = match fs::read_to_string(&path) {
-            Ok(text) => text,
-            Err(_) => return (SkipList::default(), None),
-        };
-        match serde_json::from_str::<SkipList>(&text) {
-            Ok(list) => (list, None),
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            // Dosya yok: ilk çalıştırma ya da kullanıcı sildi; bu normal.
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                return (SkipList::default(), None);
+            }
+            // Okunamıyor (izin, G/Ç): yedek alınamaz, ama sonraki yazma dosyanın üzerine
+            // yazar; kullanıcı uyarılır.
             Err(e) => {
-                let backup = self.dir.join(format!("skipped.json.bozuk-{}", unix_secs()));
-                let warning = if fs::copy(&path, &backup).is_ok() {
-                    format!(
-                        "Atlama listesi bozuk çıktı ({e}); dosya {} olarak yedeklendi, \
-                         liste boş sayıldı.",
-                        backup.display()
-                    )
-                } else {
-                    format!("Atlama listesi bozuk çıktı ({e}); liste boş sayıldı.")
-                };
-                (SkipList::default(), Some(warning))
+                return (
+                    SkipList::default(),
+                    Some(list_warning("okunamadı", &e.to_string(), None)),
+                );
+            }
+        };
+        match serde_json::from_slice::<SkipList>(&bytes) {
+            Ok(list) => (list, None),
+            // Bozuk JSON ya da geçersiz UTF-8: okunan baytlar olduğu gibi yedeklenir.
+            Err(e) => {
+                let backup = self.backup_path();
+                let copied = fs::write(&backup, &bytes).is_ok();
+                (
+                    SkipList::default(),
+                    Some(list_warning(
+                        "bozuk çıktı",
+                        &e.to_string(),
+                        copied.then_some(backup.as_path()),
+                    )),
+                )
             }
         }
+    }
+
+    /// Bozuk dosyanın yedeğinin yolu.
+    fn backup_path(&self) -> PathBuf {
+        self.dir
+            .join(format!("skipped.json.bozuk-{}", unix_secs()))
     }
 
     /// Listeyi atomik olarak yazar (geçici dosya, sonra yeniden adlandırma).
@@ -146,25 +159,45 @@ impl SkipListStore {
         Ok(warning)
     }
 
-    /// Tüm ID'leri HashSet olarak döndürür (filtreleme için hızlı arama).
-    pub fn ids(&self) -> HashSet<String> {
-        self.read().packages.iter().map(|e| e.id.clone()).collect()
+    /// Tüm ID'leri HashSet olarak döndürür (filtreleme için hızlı arama) ve
+    /// [`Self::read_noted`] gibi okuma uyarısı verir.
+    pub fn ids_noted(&self) -> (HashSet<String>, Option<String>) {
+        let (list, warning) = self.read_noted();
+        (
+            list.packages.iter().map(|e| e.id.clone()).collect(),
+            warning,
+        )
     }
 }
 
 // ── Gerçek kullanıcı dosyası için kısayollar ─────────────────────────────────
 
-fn real_store() -> Result<SkipListStore, String> {
-    SkipListStore::real()
+/// Paketi gerçek listeye ekler. Okuma sırasında bozuk dosya bulunduysa uyarıyı döner;
+/// çağıran bunu günlüğe yazar (liste sıfırlandı, kullanıcı bilmeli).
+pub fn add(id: &str, name: &str, reason: &str) -> Result<Option<String>, String> {
+    SkipListStore::real()?.add(id, name, reason)
 }
 
-pub fn add(id: &str, name: &str, reason: &str) -> Result<(), String> {
-    real_store()?.add(id, name, reason).map(|_| ())
+/// Filtreleme için gerçek listedeki ID'ler ve varsa okuma uyarısı.
+/// Dizin bulunamazsa boş küme döner.
+pub fn ids() -> (HashSet<String>, Option<String>) {
+    match SkipListStore::real() {
+        Ok(store) => store.ids_noted(),
+        Err(_) => (HashSet::new(), None),
+    }
 }
 
-/// Filtreleme için gerçek listedeki ID'ler. Dizin bulunamazsa boş küme döner.
-pub fn ids() -> HashSet<String> {
-    real_store().map(|s| s.ids()).unwrap_or_default()
+/// Liste okunamadığında ya da bozuk çıktığında günlüğe yazılacak uyarı metni.
+/// `problem`: "okunamadı" ya da "bozuk çıktı". `backup`: yedek alındıysa yolu.
+fn list_warning(problem: &str, reason: &str, backup: Option<&Path>) -> String {
+    match backup {
+        Some(path) => format!(
+            "Atlama listesi {problem} ({reason}); dosya {} olarak yedeklendi, \
+             liste boş sayıldı.",
+            path.display()
+        ),
+        None => format!("Atlama listesi {problem} ({reason}); liste boş sayıldı."),
+    }
 }
 
 fn unix_secs() -> u64 {
@@ -199,7 +232,7 @@ pub async fn skip_list_add(
     reason: String,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let store = real_store()?;
+        let store = SkipListStore::real()?;
         let warning = store.add(&id, &name, &reason)?;
         emit_warning(&app, warning);
         Ok(())
@@ -212,7 +245,7 @@ pub async fn skip_list_add(
 #[tauri::command]
 pub async fn skip_list_remove(app: AppHandle, id: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let store = real_store()?;
+        let store = SkipListStore::real()?;
         let warning = store.remove(&id)?;
         emit_warning(&app, warning);
         Ok(())
@@ -225,7 +258,7 @@ pub async fn skip_list_remove(app: AppHandle, id: String) -> Result<(), String> 
 #[tauri::command]
 pub async fn skip_list_get(app: AppHandle) -> Result<Vec<SkipEntry>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let store = real_store()?;
+        let store = SkipListStore::real()?;
         let (list, warning) = store.read_noted();
         emit_warning(&app, warning);
         Ok(list.packages)
@@ -238,37 +271,69 @@ pub async fn skip_list_get(app: AppHandle) -> Result<Vec<SkipEntry>, String> {
 mod tests {
     use super::*;
 
+    /// Test bitince (panikle de olsa) geçici dizini siler.
+    struct TempDir(PathBuf);
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
     /// Her test kendi geçici dizininde çalışır — gerçek kullanıcı dosyasına dokunulmaz.
-    fn temp_store(tag: &str) -> SkipListStore {
+    /// Dönen koruma nesnesi test sonuna kadar tutulur; düşünce dizin silinir.
+    fn temp_store(tag: &str) -> (TempDir, SkipListStore) {
         let dir = std::env::temp_dir().join(format!(
             "updateflow-skip-list-{tag}-{}",
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&dir);
-        SkipListStore::new(dir).expect("geçici depo oluşturulmalı")
+        let store = SkipListStore::new(dir.clone()).expect("geçici depo oluşturulmalı");
+        (TempDir(dir), store)
+    }
+
+    /// Dizindeki tek `skipped.json.bozuk-*` dosyasının yolu.
+    fn only_backup(store: &SkipListStore) -> PathBuf {
+        let mut backups: Vec<PathBuf> = fs::read_dir(&store.dir)
+            .expect("geçici dizin okunmalı")
+            .map(|entry| entry.expect("dizin girdisi okunmalı").path())
+            .filter(|path| {
+                path.file_name()
+                    .map(|n| n.to_string_lossy().starts_with("skipped.json.bozuk-"))
+                    .unwrap_or(false)
+            })
+            .collect();
+        assert_eq!(backups.len(), 1, "tam bir yedek dosyası olmalı");
+        backups.pop().unwrap()
+    }
+
+    /// Test yardımcısı: uyarıyı yok sayarak listeyi okur.
+    fn read(store: &SkipListStore) -> SkipList {
+        store.read_noted().0
+    }
+
+    /// Test yardımcısı: ID listede var mı?
+    fn has(store: &SkipListStore, id: &str) -> bool {
+        read(store).packages.iter().any(|e| e.id == id)
     }
 
     #[test]
     fn add_contains_remove() {
-        let store = temp_store("lifecycle");
-        assert!(!store.ids().contains("Test.Vendor.SkipList"));
+        let (_dir, store) = temp_store("lifecycle");
+        assert!(!has(&store, "Test.Vendor.SkipList"));
         store.add("Test.Vendor.SkipList", "Test App", "manual").unwrap();
-        assert!(store.ids().contains("Test.Vendor.SkipList"));
-        assert!(store
-            .read()
-            .packages
-            .iter()
-            .any(|e| e.id == "Test.Vendor.SkipList"));
+        assert!(has(&store, "Test.Vendor.SkipList"));
         store.remove("Test.Vendor.SkipList").unwrap();
-        assert!(!store.ids().contains("Test.Vendor.SkipList"));
+        assert!(!has(&store, "Test.Vendor.SkipList"));
     }
 
     #[test]
-    fn ids_returns_a_set() {
-        let store = temp_store("ids");
+    fn ids_returns_a_set_without_warning() {
+        let (_dir, store) = temp_store("ids");
         store.add("Test.A.SkipList", "A", "manual").unwrap();
         store.add("Test.B.SkipList", "B", "auto-failed").unwrap();
-        let set = store.ids();
+        let (set, warning) = store.ids_noted();
+        assert!(warning.is_none(), "sağlam dosyada uyarı olmamalı");
         assert!(set.contains("Test.A.SkipList"));
         assert!(set.contains("Test.B.SkipList"));
         assert_eq!(set.len(), 2);
@@ -276,10 +341,10 @@ mod tests {
 
     #[test]
     fn add_updates_existing_entry() {
-        let store = temp_store("update");
+        let (_dir, store) = temp_store("update");
         store.add("Test.Update.SkipList", "V1", "manual").unwrap();
         store.add("Test.Update.SkipList", "V2", "auto-failed").unwrap();
-        let list = store.read();
+        let list = read(&store);
         assert_eq!(list.packages.len(), 1);
         assert_eq!(list.packages[0].name, "V2");
         assert_eq!(list.packages[0].reason, "auto-failed");
@@ -287,8 +352,8 @@ mod tests {
 
     #[test]
     fn missing_file_reads_empty_without_warning() {
-        let store = temp_store("missing");
-        assert_eq!(store.read(), SkipList::default());
+        let (_dir, store) = temp_store("missing");
+        assert_eq!(read(&store), SkipList::default());
         assert_eq!(store.read_noted().1, None);
         // Olmayan paketi çıkarmak hataya yol açmaz.
         store.remove("Yok.SkipList").unwrap();
@@ -296,31 +361,58 @@ mod tests {
 
     #[test]
     fn corrupt_file_is_backed_up_not_wiped() {
-        let store = temp_store("corrupt");
+        let (_dir, store) = temp_store("corrupt");
         fs::write(store.path(), "{ bozuk json").unwrap();
 
         let (list, warning) = store.read_noted();
         assert_eq!(list, SkipList::default());
         let warning = warning.expect("bozuk dosya uyarı vermeli");
-        assert!(warning.contains("bozuk"), "{warning}");
+        assert!(warning.contains("bozuk çıktı"), "{warning}");
 
-        // Bozuk içerik kaybolmaz: yedek aynı metni taşır.
-        let backup = fs::read_dir(&store.dir)
-            .unwrap()
-            .flatten()
-            .map(|e| e.path())
-            .find(|p| {
-                p.file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| n.starts_with("skipped.json.bozuk-"))
-            })
-            .expect("yedek dosyası bulunmalı");
-        assert_eq!(fs::read_to_string(backup).unwrap(), "{ bozuk json");
+        // Yedek tam olarak bozuk içeriği taşır ve adı zaman damgalıdır.
+        let backup = only_backup(&store);
+        assert_eq!(fs::read_to_string(&backup).unwrap(), "{ bozuk json");
+        let name = backup.file_name().unwrap().to_string_lossy().to_string();
+        let stamp = name
+            .strip_prefix("skipped.json.bozuk-")
+            .expect("yedek adı beklenen önekle başlamalı");
+        assert!(!stamp.is_empty() && stamp.chars().all(|c| c.is_ascii_digit()));
+
+        // Özgün dosya silinmedi ya da değişmedi.
+        assert_eq!(fs::read_to_string(store.path()).unwrap(), "{ bozuk json");
+    }
+
+    #[test]
+    fn invalid_utf8_file_is_backed_up_byte_for_byte() {
+        let (_dir, store) = temp_store("invalid-utf8");
+        // Geçersiz UTF-8 içeren liste: metin olarak okunamaz, bozuk sayılır ve yedeklenir.
+        let bytes = b"{\"packages\": [{ \"name\": \"caf\xe9\" }]}";
+        fs::write(store.path(), bytes).unwrap();
+
+        let (list, warning) = store.read_noted();
+        assert_eq!(list, SkipList::default());
+        let warning = warning.expect("geçersiz UTF-8 uyarı vermeli");
+        assert!(warning.contains("bozuk çıktı"), "{warning}");
+        assert_eq!(fs::read(only_backup(&store)).unwrap(), bytes);
+        assert_eq!(fs::read(store.path()).unwrap(), bytes);
+    }
+
+    #[test]
+    fn unreadable_path_warns_instead_of_reading_as_empty() {
+        let (_dir, store) = temp_store("unreadable");
+        // Okunamayan yol: liste dosyası adında bir dizin (her platformda okuma hatası verir).
+        fs::create_dir(store.path()).unwrap();
+
+        let (list, warning) = store.read_noted();
+        assert_eq!(list, SkipList::default());
+        let warning = warning.expect("okunamayan dosya uyarı vermeli");
+        assert!(warning.contains("okunamadı"), "{warning}");
+        assert!(!warning.contains("yedeklendi"), "yedek alınamaz: {warning}");
     }
 
     #[test]
     fn concurrent_adds_are_not_lost() {
-        let store = temp_store("concurrent");
+        let (_dir, store) = temp_store("concurrent");
         let handles: Vec<_> = (0..8)
             .map(|t| {
                 let store = store.clone();
@@ -336,6 +428,6 @@ mod tests {
         for h in handles {
             h.join().unwrap();
         }
-        assert_eq!(store.read().packages.len(), 160);
+        assert_eq!(read(&store).packages.len(), 160);
     }
 }
