@@ -36,7 +36,7 @@
 | `src-tauri/resources/updateflow-helper` | `--` ayırıcısı ve `-` ile başlayan adların reddi | 6 |
 | `src-tauri/src/winget.rs` | Saf ayrıştırıcı + `is_failed_scan` + `is_valid_winget_id` (iki platformda test edilir) | 6, 7 |
 | `src-tauri/src/powershell.rs` | PowerShell köprüsü; zaman aşımı `process::run_scan`'den gelir | 7 |
-| `src-tauri/src/commands.rs` | Windows komutları; stderr iş parçacığı, katı tarama, `OpGuard` | 6, 7 |
+| `src-tauri/src/commands.rs` | Windows komutları; atlama listesi uyarıları günlüğe düşer; stderr iş parçacığı, katı tarama, `OpGuard` | 1, 6, 7 |
 | `src-tauri/src/lib.rs` | Platform başına tek `invoke_handler`, tray (yalnız Windows), tek örnek, kapatma onayı | 2, 7 |
 | `src-tauri/Cargo.toml` | `tauri-plugin-single-instance` | 7 |
 | `src-tauri/tauri.conf.json` | CSP ve `devCsp` | 8 |
@@ -48,10 +48,11 @@
 
 **Files:**
 - Modify: `src-tauri/src/skip_list.rs` (dosyanın tamamı yeniden yazılır)
+- Modify: `src-tauri/src/commands.rs` (yalnız atlama listesi çağrıları: okuma uyarısı ve yazma hatası günlüğe yazılır)
 
 **Interfaces:**
 - Consumes: yok.
-- Produces: `SkipListStore` (`real()`, `new(dir)`, `path()`, `read()`, `read_noted()`, `add()`, `remove()`, `ids()`). `commands.rs`'in kullandığı serbest fonksiyonların imzaları değişmez: `add(&str, &str, &str) -> Result<(), String>`, `ids() -> HashSet<String>`. Kullanılmayan yardımcı yazılmaz: eski serbest `remove`'un tek çağıranı `skip_list_remove` komutuydu, komut artık depoyu doğrudan kullanır. Tauri komutları `skip_list_add`/`skip_list_remove`/`skip_list_get` artık `app: AppHandle` parametresi alır (Tauri otomatik verir; JavaScript çağrıları değişmez).
+- Produces: `SkipListStore` (`real()`, `new(dir)`, `path()`, `read()`, `read_noted()`, `add()`, `remove()`, `ids_noted()`). `commands.rs`'in kullandığı serbest fonksiyonlar okuma uyarısını döndürür: `add(&str, &str, &str) -> Result<Option<String>, String>` ve `ids() -> (HashSet<String>, Option<String>)`. `commands.rs`'te yeni `add_to_skip_list(app, id, name, reason)` uyarıyı ve yazma hatasını günlüğe yazar; `list_upgrades_blocking` ve `winget_list_upgrades` uygulama tanıtıcısı (`AppHandle`) alır. Kullanılmayan yardımcı yazılmaz: eski serbest `remove`'un tek çağıranı `skip_list_remove` komutuydu, komut artık depoyu doğrudan kullanır. Tauri komutları `skip_list_add`/`skip_list_remove`/`skip_list_get` artık `app: AppHandle` parametresi alır (Tauri otomatik verir; JavaScript çağrıları değişmez).
 
 - [ ] **Step 1: Yedekle ve mevcut durumu gör**
 
@@ -69,37 +70,64 @@ cat ~/.local/share/UpdateFlow/skipped.json
 mod tests {
     use super::*;
 
+    /// Test bitince (panikle de olsa) geçici dizini siler.
+    struct TempDir(PathBuf);
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
     /// Her test kendi geçici dizininde çalışır — gerçek kullanıcı dosyasına dokunulmaz.
-    fn temp_store(tag: &str) -> SkipListStore {
+    /// Dönen koruma nesnesi test sonuna kadar tutulur; düşünce dizin silinir.
+    fn temp_store(tag: &str) -> (TempDir, SkipListStore) {
         let dir = std::env::temp_dir().join(format!(
             "updateflow-skip-list-{tag}-{}",
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&dir);
-        SkipListStore::new(dir).expect("geçici depo oluşturulmalı")
+        let store = SkipListStore::new(dir.clone()).expect("geçici depo oluşturulmalı");
+        (TempDir(dir), store)
+    }
+
+    /// Dizindeki tek `skipped.json.bozuk-*` dosyasının yolu.
+    fn only_backup(store: &SkipListStore) -> PathBuf {
+        let mut backups: Vec<PathBuf> = fs::read_dir(&store.dir)
+            .expect("geçici dizin okunmalı")
+            .map(|entry| entry.expect("dizin girdisi okunmalı").path())
+            .filter(|path| {
+                path.file_name()
+                    .map(|n| n.to_string_lossy().starts_with("skipped.json.bozuk-"))
+                    .unwrap_or(false)
+            })
+            .collect();
+        assert_eq!(backups.len(), 1, "tam bir yedek dosyası olmalı");
+        backups.pop().unwrap()
+    }
+
+    /// Test yardımcısı: ID listede var mı?
+    fn has(store: &SkipListStore, id: &str) -> bool {
+        store.read().packages.iter().any(|e| e.id == id)
     }
 
     #[test]
     fn add_contains_remove() {
-        let store = temp_store("lifecycle");
-        assert!(!store.ids().contains("Test.Vendor.SkipList"));
+        let (_dir, store) = temp_store("lifecycle");
+        assert!(!has(&store, "Test.Vendor.SkipList"));
         store.add("Test.Vendor.SkipList", "Test App", "manual").unwrap();
-        assert!(store.ids().contains("Test.Vendor.SkipList"));
-        assert!(store
-            .read()
-            .packages
-            .iter()
-            .any(|e| e.id == "Test.Vendor.SkipList"));
+        assert!(has(&store, "Test.Vendor.SkipList"));
         store.remove("Test.Vendor.SkipList").unwrap();
-        assert!(!store.ids().contains("Test.Vendor.SkipList"));
+        assert!(!has(&store, "Test.Vendor.SkipList"));
     }
 
     #[test]
-    fn ids_returns_a_set() {
-        let store = temp_store("ids");
+    fn ids_returns_a_set_without_warning() {
+        let (_dir, store) = temp_store("ids");
         store.add("Test.A.SkipList", "A", "manual").unwrap();
         store.add("Test.B.SkipList", "B", "auto-failed").unwrap();
-        let set = store.ids();
+        let (set, warning) = store.ids_noted();
+        assert!(warning.is_none(), "sağlam dosyada uyarı olmamalı");
         assert!(set.contains("Test.A.SkipList"));
         assert!(set.contains("Test.B.SkipList"));
         assert_eq!(set.len(), 2);
@@ -107,7 +135,7 @@ mod tests {
 
     #[test]
     fn add_updates_existing_entry() {
-        let store = temp_store("update");
+        let (_dir, store) = temp_store("update");
         store.add("Test.Update.SkipList", "V1", "manual").unwrap();
         store.add("Test.Update.SkipList", "V2", "auto-failed").unwrap();
         let list = store.read();
@@ -118,7 +146,7 @@ mod tests {
 
     #[test]
     fn missing_file_reads_empty_without_warning() {
-        let store = temp_store("missing");
+        let (_dir, store) = temp_store("missing");
         assert_eq!(store.read(), SkipList::default());
         assert_eq!(store.read_noted().1, None);
         // Olmayan paketi çıkarmak hataya yol açmaz.
@@ -127,31 +155,58 @@ mod tests {
 
     #[test]
     fn corrupt_file_is_backed_up_not_wiped() {
-        let store = temp_store("corrupt");
+        let (_dir, store) = temp_store("corrupt");
         fs::write(store.path(), "{ bozuk json").unwrap();
 
         let (list, warning) = store.read_noted();
         assert_eq!(list, SkipList::default());
         let warning = warning.expect("bozuk dosya uyarı vermeli");
-        assert!(warning.contains("bozuk"), "{warning}");
+        assert!(warning.contains("bozuk çıktı"), "{warning}");
 
-        // Bozuk içerik kaybolmaz: yedek aynı metni taşır.
-        let backup = fs::read_dir(&store.dir)
-            .unwrap()
-            .flatten()
-            .map(|e| e.path())
-            .find(|p| {
-                p.file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| n.starts_with("skipped.json.bozuk-"))
-            })
-            .expect("yedek dosyası bulunmalı");
-        assert_eq!(fs::read_to_string(backup).unwrap(), "{ bozuk json");
+        // Yedek tam olarak bozuk içeriği taşır ve adı zaman damgalıdır.
+        let backup = only_backup(&store);
+        assert_eq!(fs::read_to_string(&backup).unwrap(), "{ bozuk json");
+        let name = backup.file_name().unwrap().to_string_lossy().to_string();
+        let stamp = name
+            .strip_prefix("skipped.json.bozuk-")
+            .expect("yedek adı beklenen önekle başlamalı");
+        assert!(!stamp.is_empty() && stamp.chars().all(|c| c.is_ascii_digit()));
+
+        // Özgün dosya silinmedi ya da değişmedi.
+        assert_eq!(fs::read_to_string(store.path()).unwrap(), "{ bozuk json");
+    }
+
+    #[test]
+    fn invalid_utf8_file_is_backed_up_byte_for_byte() {
+        let (_dir, store) = temp_store("invalid-utf8");
+        // Geçersiz UTF-8 içeren liste: metin olarak okunamaz, bozuk sayılır ve yedeklenir.
+        let bytes = b"{\"packages\": [{ \"name\": \"caf\xe9\" }]}";
+        fs::write(store.path(), bytes).unwrap();
+
+        let (list, warning) = store.read_noted();
+        assert_eq!(list, SkipList::default());
+        let warning = warning.expect("geçersiz UTF-8 uyarı vermeli");
+        assert!(warning.contains("bozuk çıktı"), "{warning}");
+        assert_eq!(fs::read(only_backup(&store)).unwrap(), bytes);
+        assert_eq!(fs::read(store.path()).unwrap(), bytes);
+    }
+
+    #[test]
+    fn unreadable_path_warns_instead_of_reading_as_empty() {
+        let (_dir, store) = temp_store("unreadable");
+        // Okunamayan yol: liste dosyası adında bir dizin (her platformda okuma hatası verir).
+        fs::create_dir(store.path()).unwrap();
+
+        let (list, warning) = store.read_noted();
+        assert_eq!(list, SkipList::default());
+        let warning = warning.expect("okunamayan dosya uyarı vermeli");
+        assert!(warning.contains("okunamadı"), "{warning}");
+        assert!(!warning.contains("yedeklendi"), "yedek alınamaz: {warning}");
     }
 
     #[test]
     fn concurrent_adds_are_not_lost() {
-        let store = temp_store("concurrent");
+        let (_dir, store) = temp_store("concurrent");
         let handles: Vec<_> = (0..8)
             .map(|t| {
                 let store = store.clone();
@@ -175,7 +230,7 @@ mod tests {
 - [ ] **Step 3: Derleme hatasını gör**
 
 Run: `cargo test skip_list 2>&1 | tail -20`
-Expected: derleme hatası — `cannot find type SkipListStore in this scope` ve `no function or method named read_noted`.
+Expected: derleme hatası — `cannot find type SkipListStore in this scope` ve `no function or method named read_noted` (rustc ilk birkaç hatadan sonra durur; `ids_noted` için ayrı ileti görünmeyebilir).
 
 - [ ] **Step 4: Depolama katmanını uygula**
 
@@ -194,7 +249,8 @@ Expected: derleme hatası — `cannot find type SkipListStore in this scope` ve 
 
 use std::collections::HashSet;
 use std::fs;
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -249,31 +305,48 @@ impl SkipListStore {
         self.read_noted().0
     }
 
-    /// [`Self::read`] gibi, ama bozuk JSON'da dosyayı
-    /// `skipped.json.bozuk-<zaman>` olarak yedekler ve kullanıcıya gösterilecek
-    /// bir uyarı döner — bozuk liste sessizce silinmez.
+    /// [`Self::read`] gibi, ama liste okunamadığında ya da bozuk çıktığında kullanıcıya
+    /// gösterilecek bir uyarı döner. Bozuk dosya `skipped.json.bozuk-<zaman>` olarak
+    /// yedeklenir ve yedek her zaman okunan baytları taşır. Dosya yoksa uyarı yok.
     pub fn read_noted(&self) -> (SkipList, Option<String>) {
         let path = self.path();
-        let text = match fs::read_to_string(&path) {
-            Ok(text) => text,
-            Err(_) => return (SkipList::default(), None),
-        };
-        match serde_json::from_str::<SkipList>(&text) {
-            Ok(list) => (list, None),
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            // Dosya yok: ilk çalıştırma ya da kullanıcı sildi; bu normal.
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                return (SkipList::default(), None);
+            }
+            // Okunamıyor (izin, G/Ç): yedek alınamaz, ama sonraki yazma dosyanın üzerine
+            // yazar; kullanıcı uyarılır.
             Err(e) => {
-                let backup = self.dir.join(format!("skipped.json.bozuk-{}", unix_secs()));
-                let warning = if fs::copy(&path, &backup).is_ok() {
-                    format!(
-                        "Atlama listesi bozuk çıktı ({e}); dosya {} olarak yedeklendi, \
-                         liste boş sayıldı.",
-                        backup.display()
-                    )
-                } else {
-                    format!("Atlama listesi bozuk çıktı ({e}); liste boş sayıldı.")
-                };
-                (SkipList::default(), Some(warning))
+                return (
+                    SkipList::default(),
+                    Some(list_warning("okunamadı", &e.to_string(), None)),
+                );
+            }
+        };
+        match serde_json::from_slice::<SkipList>(&bytes) {
+            Ok(list) => (list, None),
+            // Bozuk JSON ya da geçersiz UTF-8: okunan baytlar olduğu gibi yedeklenir.
+            Err(e) => {
+                let backup = self.backup_path();
+                let copied = fs::write(&backup, &bytes).is_ok();
+                (
+                    SkipList::default(),
+                    Some(list_warning(
+                        "bozuk çıktı",
+                        &e.to_string(),
+                        copied.then_some(backup.as_path()),
+                    )),
+                )
             }
         }
+    }
+
+    /// Bozuk dosyanın yedeğinin yolu.
+    fn backup_path(&self) -> PathBuf {
+        self.dir
+            .join(format!("skipped.json.bozuk-{}", unix_secs()))
     }
 
     /// Listeyi atomik olarak yazar (geçici dosya, sonra yeniden adlandırma).
@@ -330,25 +403,45 @@ impl SkipListStore {
         Ok(warning)
     }
 
-    /// Tüm ID'leri HashSet olarak döndürür (filtreleme için hızlı arama).
-    pub fn ids(&self) -> HashSet<String> {
-        self.read().packages.iter().map(|e| e.id.clone()).collect()
+    /// Tüm ID'leri HashSet olarak döndürür (filtreleme için hızlı arama) ve
+    /// [`Self::read_noted`] gibi okuma uyarısı verir.
+    pub fn ids_noted(&self) -> (HashSet<String>, Option<String>) {
+        let (list, warning) = self.read_noted();
+        (
+            list.packages.iter().map(|e| e.id.clone()).collect(),
+            warning,
+        )
     }
 }
 
 // ── Gerçek kullanıcı dosyası için kısayollar ─────────────────────────────────
 
-fn real_store() -> Result<SkipListStore, String> {
-    SkipListStore::real()
+/// Paketi gerçek listeye ekler. Okuma sırasında bozuk dosya bulunduysa uyarıyı döner;
+/// çağıran bunu günlüğe yazar (liste sıfırlandı, kullanıcı bilmeli).
+pub fn add(id: &str, name: &str, reason: &str) -> Result<Option<String>, String> {
+    SkipListStore::real()?.add(id, name, reason)
 }
 
-pub fn add(id: &str, name: &str, reason: &str) -> Result<(), String> {
-    real_store()?.add(id, name, reason).map(|_| ())
+/// Filtreleme için gerçek listedeki ID'ler ve varsa okuma uyarısı.
+/// Dizin bulunamazsa boş küme döner.
+pub fn ids() -> (HashSet<String>, Option<String>) {
+    match SkipListStore::real() {
+        Ok(store) => store.ids_noted(),
+        Err(_) => (HashSet::new(), None),
+    }
 }
 
-/// Filtreleme için gerçek listedeki ID'ler. Dizin bulunamazsa boş küme döner.
-pub fn ids() -> HashSet<String> {
-    real_store().map(|s| s.ids()).unwrap_or_default()
+/// Liste okunamadığında ya da bozuk çıktığında günlüğe yazılacak uyarı metni.
+/// `problem`: "okunamadı" ya da "bozuk çıktı". `backup`: yedek alındıysa yolu.
+fn list_warning(problem: &str, reason: &str, backup: Option<&Path>) -> String {
+    match backup {
+        Some(path) => format!(
+            "Atlama listesi {problem} ({reason}); dosya {} olarak yedeklendi, \
+             liste boş sayıldı.",
+            path.display()
+        ),
+        None => format!("Atlama listesi {problem} ({reason}); liste boş sayıldı."),
+    }
 }
 
 fn unix_secs() -> u64 {
@@ -383,7 +476,7 @@ pub async fn skip_list_add(
     reason: String,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let store = real_store()?;
+        let store = SkipListStore::real()?;
         let warning = store.add(&id, &name, &reason)?;
         emit_warning(&app, warning);
         Ok(())
@@ -396,7 +489,7 @@ pub async fn skip_list_add(
 #[tauri::command]
 pub async fn skip_list_remove(app: AppHandle, id: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let store = real_store()?;
+        let store = SkipListStore::real()?;
         let warning = store.remove(&id)?;
         emit_warning(&app, warning);
         Ok(())
@@ -409,7 +502,7 @@ pub async fn skip_list_remove(app: AppHandle, id: String) -> Result<(), String> 
 #[tauri::command]
 pub async fn skip_list_get(app: AppHandle) -> Result<Vec<SkipEntry>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let store = real_store()?;
+        let store = SkipListStore::real()?;
         let (list, warning) = store.read_noted();
         emit_warning(&app, warning);
         Ok(list.packages)
@@ -422,7 +515,7 @@ pub async fn skip_list_get(app: AppHandle) -> Result<Vec<SkipEntry>, String> {
 - [ ] **Step 5: Testlerin geçtiğini gör**
 
 Run: `cargo test skip_list 2>&1 | tail -20`
-Expected: `test result: ok. 6 passed; 0 failed` — `add_contains_remove`, `ids_returns_a_set`, `add_updates_existing_entry`, `missing_file_reads_empty_without_warning`, `corrupt_file_is_backed_up_not_wiped`, `concurrent_adds_are_not_lost`.
+Expected: `test result: ok. 8 passed; 0 failed` — `add_contains_remove`, `ids_returns_a_set_without_warning`, `add_updates_existing_entry`, `missing_file_reads_empty_without_warning`, `corrupt_file_is_backed_up_not_wiped`, `invalid_utf8_file_is_backed_up_byte_for_byte`, `unreadable_path_warns_instead_of_reading_as_empty`, `concurrent_adds_are_not_lost`.
 
 - [ ] **Step 6: Gerçek dosyanın dokunulmadığını doğrula**
 
@@ -434,14 +527,70 @@ Expected: içerik Step 1'dekiyle aynı; dizinde `bozuk-` ya da `.tmp` dosyası y
 
 - [ ] **Step 7: Tüm Rust testleri**
 
-Run: `cargo test 2>&1 | tail -5`
-Expected: `test result: ok.` (38 - 1 eski + 6 yeni = 43 geçen test).
+Run: `cargo test 2>&1 | grep -E "test result|warning|^error"`
+Expected: lib hedefinde `test result: ok. 45 passed; 0 failed` (38 - 1 eski + 8 yeni); uyarı yok.
 
-- [ ] **Step 8: Commit**
+- [ ] **Step 8: Windows komutlarında uyarıyı günlüğe yaz**
+
+`commands.rs`'te atlama listesini kullanan yollar da uyarıyı iletsin. Beş değişiklik:
+
+`list_upgrades_blocking` imzasını değiştir:
+
+```rust
+fn list_upgrades_blocking(app: &AppHandle) -> Result<Vec<WingetPackage>, String> {
+```
+
+`list_upgrades_blocking` içindeki süzme satırlarını değiştir:
+
+```rust
+    let (skipped, warning) = crate::skip_list::ids();
+    if let Some(warning) = warning {
+        emit(app, warning, "error");
+    }
+    pkgs.retain(|p| !skipped.contains(&p.id));
+```
+
+`winget_list_upgrades` komutunu şununla değiştir:
+
+```rust
+#[tauri::command]
+pub async fn winget_list_upgrades(app: AppHandle) -> Result<Vec<WingetPackage>, String> {
+    tauri::async_runtime::spawn_blocking(move || list_upgrades_blocking(&app))
+        .await
+        .map_err(|e| e.to_string())?
+}
+```
+
+`winget_upgrade` içinde `let all_pkgs = list_upgrades_blocking()?;` satırını şununla değiştir:
+
+```rust
+        let all_pkgs = list_upgrades_blocking(&app)?;
+```
+
+`winget_list_upgrades`'tan sonra, `winget_upgrade`'in doküman yorumundan önce ekle:
+
+```rust
+/// Paketi kalıcı atlama listesine ekler. Yazma hatası ve okuma uyarısı günlüğe düşer;
+/// liste sıfırlandıysa kullanıcı bunu görür.
+fn add_to_skip_list(app: &AppHandle, id: &str, name: &str, reason: &str) {
+    match crate::skip_list::add(id, name, reason) {
+        Ok(Some(warning)) => emit(app, warning, "error"),
+        Ok(None) => {}
+        Err(e) => emit(app, format!("Atlama listesine eklenemedi: {e}"), "error"),
+    }
+}
+```
+
+`winget_upgrade` içindeki üç çağrıyı değiştir: `let _ = crate::skip_list::add(id, &name, "manual");` → `add_to_skip_list(&app, id, &name, "manual");` ve iki `let _ = crate::skip_list::add(id, &name, "auto-failed");` → `add_to_skip_list(&app, id, &name, "auto-failed");`.
+
+Run: `cargo build 2>&1 | tail -8`
+Expected: `Finished`, uyarı yok. (Bu noktada `commands.rs` Linux'ta da derlenir; Görev 7'den sonra yalnız CI doğrular.)
+
+- [ ] **Step 9: Commit**
 
 ```bash
-git add src-tauri/src/skip_list.rs
-git commit -m "fix(skip_list): testler gecici dizinde, yazma kilidi, bozuk dosya yedegi"
+git add src-tauri/src/skip_list.rs src-tauri/src/commands.rs
+git commit -m "fix(skip_list): gecersiz UTF-8 ve okunamayan dosya yedeklenir, uyarilar Windows komutlarina da duser"
 ```
 
 ---
@@ -945,7 +1094,7 @@ pub async fn apt_list_upgrades() -> Result<Vec<AptPackage>, String> {
 
 - [ ] **Step 6: Derle ve test et**
 
-Run: `cargo test 2>&1 | tail -6`
+Run: `cargo test 2>&1 | grep -E "test result|warning|^error"`
 Expected: `test result: ok. 52 passed; 0 failed` (Görev 2 sonundaki 51 + `computer_name_reads_first_nonempty_line`).
 
 - [ ] **Step 7: Commit**
@@ -1506,7 +1655,7 @@ pub async fn snap_refresh(app: AppHandle, pkgs: Vec<String>) -> Result<UpgradeOu
 }
 ```
 
-Run: `cargo test 2>&1 | tail -6`
+Run: `cargo test 2>&1 | grep -E "test result|warning|^error"`
 Expected: `test result: ok. 61 passed; 0 failed` (56 + 5).
 
 - [ ] **Step 7: Frontend tiplerini ve API'yi uyarla**
@@ -1872,7 +2021,7 @@ pub fn is_valid_winget_id(id: &str) -> bool {
 
 - [ ] **Step 6: Testleri çalıştır**
 
-Run: `bash -n src-tauri/resources/updateflow-helper && cargo test 2>&1 | tail -6`
+Run: `bash -n src-tauri/resources/updateflow-helper && cargo test 2>&1 | grep -E "test result|warning|^error"`
 Expected: `bash -n` çıktı vermez; `test result: ok. 65 passed; 0 failed` (61 + `leading_dash_is_rejected`, `helper_passes_packages_after_separator`, `winget_id_accepts_normal_ids`, `winget_id_rejects_option_like_or_malformed_ids`).
 
 - [ ] **Step 7: Windows komutlarında kimlik doğrulamasını kullan**
@@ -2383,7 +2532,7 @@ Tauri API'lerinden emin olmadığın bir şey olursa yerel kaynağı oku: `~/.ca
 
 - [ ] **Step 9: Derle ve tüm testleri koş**
 
-Run: `cargo build 2>&1 | tail -8 && cargo test 2>&1 | tail -6`
+Run: `cargo build 2>&1 | tail -8 && cargo test 2>&1 | grep -E "test result|warning|^error"`
 Expected: `Finished` ve uyarı yok; `test result: ok. 69 passed; 0 failed` (65 + 4).
 
 Ardından kilidi denetle:
