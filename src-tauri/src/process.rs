@@ -2,13 +2,16 @@
 //!
 //! - [`emit`]: `"update-log"` olayıyla arayüze günlük satırı yollar.
 //! - [`run_scan`]: salt-okunur tarama komutlarını zaman aşımıyla çalıştırır;
-//!   stdout ve stderr eşzamanlı toplanır, boru kilitlenmesi olmaz.
+//!   stdout ve stderr eşzamanlı toplanır, boru kilitlenmesi olmaz. Sürecin
+//!   bitmesi de çıktının okunması da aynı son tarihe bağlıdır; akış başına en
+//!   fazla `MAX_CAPTURE_BYTES` bayt tutulur.
 //! - [`active_ops`] / [`OpGuard`]: sürmekte olan güncelleme sayacı. Sıfırdan
 //!   büyükken pencere kapatma onaya bağlanır (bkz. `lib.rs`).
 
-use std::io::Read;
-use std::process::{Command, Stdio};
+use std::io::{self, Read};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError, TryRecvError};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -49,6 +52,18 @@ pub fn hidden_command(program: &str) -> Command {
 /// Salt-okunur tarama komutlarının zaman aşımı.
 pub const SCAN_TIMEOUT: Duration = Duration::from_secs(180);
 
+/// Bir akıştan (stdout ya da stderr) tutulan en fazla bayt.
+const MAX_CAPTURE_BYTES: usize = 16 * 1024 * 1024;
+
+/// Sürecin ve okuyucu sonuçlarının yoklanma aralığı.
+const POLL_INTERVAL: Duration = Duration::from_millis(50);
+
+/// `kill()`'dan sonra sürecin çekilmesi için verilen en fazla süre.
+const REAP_GRACE: Duration = Duration::from_secs(2);
+
+/// [`reap`] içindeki yoklama adımı.
+const REAP_STEP: Duration = Duration::from_millis(20);
+
 /// Tarama komutunun sonucu. Çıkış kodu süreç sinyalle bittiyse `None`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScanOutput {
@@ -68,6 +83,13 @@ impl ScanOutput {
 /// `label` hata mesajlarında program adı olarak kullanılır. Süreç `timeout`
 /// süresinde bitmezse sonlandırılır ve hata döner. Çıkış kodu burada
 /// değerlendirilmez; karar çağırana aittir (bkz. [`require_success`]).
+///
+/// Çağrıldığı iş parçacığını en fazla `timeout` kadar bloklar (bir yoklama
+/// adımı kadar sapma ve süreç kesmesi için en fazla `REAP_GRACE` hariç); bu
+/// yüzden Tauri komutlarında yalnız `spawn_blocking` içinden çağrılmalıdır.
+/// Torunlarından biri boruyu açık tutan bir taramanın okuyucu iş parçacıkları,
+/// o boru kapanana kadar arka planda kalır (kabul edilmiş; tarama başına en
+/// fazla iki).
 pub fn run_scan(mut cmd: Command, label: &str, timeout: Duration) -> Result<ScanOutput, String> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -78,40 +100,95 @@ pub fn run_scan(mut cmd: Command, label: &str, timeout: Duration) -> Result<Scan
 
     let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
         let _ = child.kill();
-        let _ = child.wait();
+        reap(&mut child);
         return Err(format!("{label} çıktısı okunamadı"));
     };
 
-    // İki boru da arka planda boşaltılır: stderr tamponu dolsa da süreç bloke olmaz.
-    let out_thread = std::thread::spawn(move || read_all(stdout));
-    let err_thread = std::thread::spawn(move || read_all(stderr));
+    // Okuyucular hiç `join` edilmez, sonuçları kanaldan gelir: torunlarından
+    // biri boruyu açık tutsa bile sonsuz bekleme olmaz.
+    let (tx, rx) = mpsc::channel();
+    spawn_reader(tx.clone(), Stream::Stdout, stdout);
+    spawn_reader(tx, Stream::Stderr, stderr);
 
+    // Sürecin bitmesi de çıktının okunması da aynı son tarihe bağlıdır.
     let deadline = Instant::now() + timeout;
+    // Okunan çıktılar; indeks `Stream` sırası (0: stdout, 1: stderr).
+    let mut captured: [Option<String>; 2] = [None, None];
     let status = loop {
+        // 1) Hazır olan okuyucu sonuçları toplanır.
+        loop {
+            match rx.try_recv() {
+                Ok((stream, Ok(text))) => captured[stream as usize] = Some(text),
+                Ok((_, Err(e))) => {
+                    let _ = child.kill();
+                    reap(&mut child);
+                    return Err(format!("{label} çıktısı okunamadı: {e}"));
+                }
+                Err(TryRecvError::Empty) | Err(TryRecvError::Disconnected) => break,
+            }
+        }
+
+        // 2) Süreç bitti mi?
         match child.try_wait() {
             Ok(Some(status)) => break status,
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(format!(
-                        "{label} yanıt vermedi: komut {} saniye içinde bitmedi. Tekrar deneyin.",
-                        timeout.as_secs()
-                    ));
-                }
-                std::thread::sleep(Duration::from_millis(50));
-            }
             Err(e) => {
                 let _ = child.kill();
-                let _ = child.wait();
+                reap(&mut child);
                 return Err(format!("{label} beklenirken hata: {e}"));
             }
+            Ok(None) => {}
+        }
+
+        // 3) Son tarih geçti mi?
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            reap(&mut child);
+            // Kısmi çıktı verilmez: borular hâlâ açık olabilir, tamamlanmış satır yok.
+            return Err(format!(
+                "{label} yanıt vermedi: komut {} saniye içinde bitmedi. Tekrar deneyin.",
+                timeout.as_secs()
+            ));
+        }
+
+        // 4) Kısa bir bekleme; okuyucu sonucu bekleniyorsa mesaj gelince erken uyanır.
+        if captured.iter().any(Option::is_none) {
+            match rx.recv_timeout(POLL_INTERVAL) {
+                Ok((stream, Ok(text))) => captured[stream as usize] = Some(text),
+                Ok((_, Err(e))) => {
+                    let _ = child.kill();
+                    reap(&mut child);
+                    return Err(format!("{label} çıktısı okunamadı: {e}"));
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                // Kanal kapandı ama bir sonuç hâlâ eksik: sıkı döngüye düşmemek için uyku.
+                Err(RecvTimeoutError::Disconnected) => std::thread::sleep(POLL_INTERVAL),
+            }
+        } else {
+            std::thread::sleep(POLL_INTERVAL);
         }
     };
 
-    // Süreç bitti; borular kapanınca okuyucular da biter.
-    let stdout_text = out_thread.join().unwrap_or_default();
-    let stderr_text = err_thread.join().unwrap_or_default();
+    // Süreç bitti; kalan okuyucu sonuçları da aynı son tarihe kadar beklenir.
+    while captured.iter().any(Option::is_none) {
+        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok((stream, Ok(text))) => captured[stream as usize] = Some(text),
+            Ok((_, Err(e))) => return Err(format!("{label} çıktısı okunamadı: {e}")),
+            Err(RecvTimeoutError::Timeout) => {
+                return Err(format!(
+                    "{label} yanıt vermedi: süreç bitti ama çıktısı {} saniye içinde okunamadı (arka planda kalan bir süreç boruyu açık tutuyor olabilir).",
+                    timeout.as_secs()
+                ));
+            }
+            // Bir sonuç hâlâ eksik ama okuyuculardan artık veri gelmeyecek.
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err(format!("{label} çıktısı okunamadı"));
+            }
+        }
+    }
+
+    let (Some(stdout_text), Some(stderr_text)) = (captured[0].take(), captured[1].take()) else {
+        return Err(format!("{label} çıktısı okunamadı"));
+    };
     Ok(ScanOutput {
         stdout: stdout_text,
         stderr: stderr_text,
@@ -141,20 +218,77 @@ pub fn failure_message(label: &str, out: &ScanOutput) -> String {
     }
 }
 
-/// Metnin boş olmayan son satırı, en fazla 300 karakter.
+/// Metnin boş olmayan son satırı, en fazla 300 karakter. Satırlar `\n` ve `\r`
+/// ile ayrılır (ilerleme çerçeveleri tek satırda birleşmez).
 fn last_line(text: &str) -> Option<String> {
     let line = text
-        .lines()
+        .split(['\n', '\r'])
         .map(str::trim)
         .filter(|l| !l.is_empty())
         .last()?;
     Some(line.chars().take(300).collect())
 }
 
-fn read_all(mut reader: impl Read) -> String {
+/// Bir okuyucunun hangi boruyu okuduğu. Sırası (`Stdout` = 0) `run_scan`'deki
+/// sonuç dizisinin indeksidir.
+#[derive(Clone, Copy)]
+enum Stream {
+    Stdout,
+    Stderr,
+}
+
+/// Boruyu arka planda okuyan iş parçacığını başlatır; sonucu tek bir mesajla kanala gelir.
+fn spawn_reader(
+    tx: mpsc::Sender<(Stream, io::Result<String>)>,
+    stream: Stream,
+    reader: impl Read + Send + 'static,
+) {
+    std::thread::spawn(move || {
+        let _ = tx.send((stream, read_capped(reader)));
+    });
+}
+
+/// Bir boruyu sonuna kadar 8 KiB'lik parçalarla okur; en fazla `MAX_CAPTURE_BYTES`
+/// bayt tutar.
+///
+/// Akış sınırı aşarsa okuma bırakılır ve "çok büyük" içeren bir hata döner. Okuma
+/// hatası da hata olarak döner: yarım çıktı tamamlanmış sayılmaz.
+fn read_capped(mut reader: impl Read) -> io::Result<String> {
+    const CHUNK: usize = 8 * 1024;
     let mut bytes = Vec::new();
-    let _ = reader.read_to_end(&mut bytes);
-    String::from_utf8_lossy(&bytes).into_owned()
+    let mut buf = [0u8; CHUNK];
+    loop {
+        let read = match reader.read(&mut buf) {
+            Ok(read) => read,
+            // Sinyalle bölünen okuma yeniden denenir; diğer hatalar döner.
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        if read == 0 {
+            return Ok(String::from_utf8_lossy(&bytes).into_owned());
+        }
+        if bytes.len() + read > MAX_CAPTURE_BYTES {
+            return Err(io::Error::other(format!(
+                "çıktı çok büyük (akış başına en fazla {MAX_CAPTURE_BYTES} bayt)"
+            )));
+        }
+        bytes.extend_from_slice(&buf[..read]);
+    }
+}
+
+/// `kill()`'dan sonra sürecin çekilmesini (`try_wait()`) en fazla `REAP_GRACE` bekler.
+///
+/// Kesilemeyen uykuda kalmış bir süreç bu süre içinde ölmezse vazgeçilir; böyle bir
+/// süreç uygulama çıkana kadar zombi olarak kalabilir (kabul edilmiş, ender görülür).
+fn reap(child: &mut Child) {
+    let give_up = Instant::now() + REAP_GRACE;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) | Err(_) => return,
+            Ok(None) if Instant::now() >= give_up => return,
+            Ok(None) => std::thread::sleep(REAP_STEP),
+        }
+    }
 }
 
 static ACTIVE_OPS: AtomicUsize = AtomicUsize::new(0);
@@ -165,14 +299,15 @@ pub fn active_ops() -> usize {
 }
 
 /// Oluşturulduğunda [`active_ops`]'i 1 artıran, düşürülünce azaltan koruma.
-/// Güncelleme süresince canlı tutulur.
+/// Güncelleme süresince canlı tutulur. Alanı gizlidir: örnek yalnız
+/// [`OpGuard::enter`] ile kurulabilir, yani sayaç artmadan örnek oluşmaz.
 #[derive(Debug)]
-pub struct OpGuard;
+pub struct OpGuard(());
 
 impl OpGuard {
     pub fn enter() -> Self {
         ACTIVE_OPS.fetch_add(1, Ordering::SeqCst);
-        Self
+        Self(())
     }
 }
 
@@ -281,10 +416,30 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn scan_times_out_and_kills_slow_command() {
+        // Betik kendi PID'ini dosyaya yazar; Err'den sonra `kill -0` ile sürecin
+        // gerçekten öldüğü denetlenir.
+        let pid_file = std::env::temp_dir().join(format!(
+            "updateflow-scan-timeout-{}.pid",
+            std::process::id()
+        ));
+        let script = format!("echo $$ > '{}'; sleep 30", pid_file.display());
         let started = Instant::now();
-        let err = scan("sleep 30", Duration::from_millis(300)).unwrap_err();
+        let err = scan(&script, Duration::from_millis(300)).unwrap_err();
         assert!(err.contains("yanıt vermedi"), "{err}");
         assert!(started.elapsed() < Duration::from_secs(5), "zaman aşımı gecikti");
+
+        let pid: u32 = std::fs::read_to_string(&pid_file)
+            .expect("PID dosyası yazılmalıydı")
+            .trim()
+            .parse()
+            .expect("PID dosyasında bir sayı olmalı");
+        let probe = format!("kill -0 {pid} 2>/dev/null");
+        let status = hidden_command("sh")
+            .args(["-c", probe.as_str()])
+            .status()
+            .expect("kill -0 süreci başlatılamadı");
+        assert!(!status.success(), "süreç {pid} hâlâ çalışıyor");
+        let _ = std::fs::remove_file(&pid_file);
     }
 
     #[cfg(unix)]
@@ -298,5 +453,87 @@ mod tests {
         .unwrap();
         assert_eq!(out.stdout.trim(), "tamam");
         assert_eq!(out.stderr.len(), 200000);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_times_out_when_grandchild_holds_pipe() {
+        // `sh` hemen biter ama torunu (`sleep 5`) stderr'i açık tutar: okuma da
+        // aynı son tarihe bağlı olmalı, yoksa `run_scan` boru kapanana kadar bekler.
+        let started = Instant::now();
+        let err = scan("sleep 5 >&2 & echo tamam", Duration::from_millis(300)).unwrap_err();
+        assert!(err.contains("yanıt vermedi"), "{err}");
+        assert!(started.elapsed() < Duration::from_secs(5), "son tarih aşıldı");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_reports_nonzero_exit_code() {
+        let out = scan("exit 3", SCAN_TIMEOUT).unwrap();
+        assert_eq!(out.code, Some(3));
+        assert!(!out.success());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_reports_signal_death() {
+        let out = scan("kill -9 $$", SCAN_TIMEOUT).unwrap();
+        assert_eq!(out.code, None);
+        assert!(failure_message("x", &out).contains("çıkış kodu sinyal"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_rejects_output_over_capture_limit() {
+        // Sınırın bir bayt fazlası: okuma durur, çıktı "tamamlandı" sayılmaz.
+        let over = MAX_CAPTURE_BYTES + 1;
+        let started = Instant::now();
+        let err = scan(
+            &format!("head -c {over} /dev/zero | tr '\\0' 'x'"),
+            SCAN_TIMEOUT,
+        )
+        .err()
+        .expect("sınır aşılınca Err dönmeli");
+        assert!(err.contains("çok büyük"), "{err}");
+        assert!(started.elapsed() < Duration::from_secs(20), "sınır denetimi gecikti");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_does_not_deadlock_on_large_stdout() {
+        // 200 KB stdout, küçük stderr: boru tamponu (64 KB) aşılır ama kilitlenme olmaz.
+        let out = scan(
+            "head -c 200000 /dev/zero | tr '\\0' 'x'; echo tamam >&2",
+            Duration::from_secs(20),
+        )
+        .unwrap();
+        assert_eq!(out.stderr.trim(), "tamam");
+        assert_eq!(out.stdout.len(), 200000);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failure_message_splits_carriage_return_progress_frames() {
+        // İlerleme çerçeveleri satır besleme ile ayrılır; ayrıntı yalnız son çerçevedir.
+        let out = ScanOutput {
+            stdout: String::new(),
+            stderr: "0%\r50%\rE: paket bozuk\n".into(),
+            code: Some(100),
+        };
+        let message = failure_message("apt", &out);
+        assert!(message.ends_with("E: paket bozuk"), "{message:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failure_message_truncates_long_line_to_300_chars() {
+        let out = ScanOutput {
+            stdout: String::new(),
+            stderr: "x".repeat(1000),
+            code: Some(100),
+        };
+        let message = failure_message("apt", &out);
+        let detail = message.split_once("): ").expect("ayraç olmalı").1;
+        assert_eq!(detail.chars().count(), 300);
     }
 }
