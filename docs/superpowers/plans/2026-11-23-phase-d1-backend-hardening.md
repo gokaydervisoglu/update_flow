@@ -22,6 +22,7 @@
 - Hiçbir paket yöneticisi komutu çalıştırma; `sudo` kullanma.
 - Tüm Rust komutları `src-tauri/` dizininden koşar; tüm npm komutları depo kökünden.
 - Commit mesajları mevcut geçmiş gibi ASCII Türkçe ve önekli (`test:`, `fix:`, `feat:`, `refactor:`, `security:`).
+- Not (24.11.2026): arayüz planının Görev 3'ü (`src-tauri/src/main.rs`) tam suite'e bin hedefinde 3 test ekledi. Tam suite çıktısında artık üç `test result` satırı vardır: lib hedefi (bu plandaki beklenen sayı), bin hedefi (`3 passed`) ve doc-test (`0 passed`). Beklenen satırda adı geçmeyen `3 passed` / `0 passed` satırları normaldir; `warning` ya da `error` satırı olmamalı.
 
 ## Dosya Yapısı
 
