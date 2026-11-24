@@ -1,6 +1,9 @@
 mod commands;
 mod icons;
 mod powershell;
+// process.rs öğeleri Görev 3, 4 ve 7'de aşama aşama kullanıma girer. Bu geçici izin,
+// hepsi kullanımda olduktan sonra, Görev 7'nin 8. adımında (lib.rs yeniden yazılırken) kalkar.
+#[allow(dead_code)]
 mod process;
 mod skip_list;
 mod winget;
