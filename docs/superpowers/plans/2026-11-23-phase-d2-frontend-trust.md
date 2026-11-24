@@ -145,10 +145,9 @@ Expected: `9:    "test": "vitest run",` (bugünkü `package.json`'da `"build"` 8
 
 - [ ] **Step 4: Vitest yapılandırması ve kurulum dosyası**
 
-`vitest.config.ts` (yeni, depo kökünde) — olduğu gibi yaz:
+`vitest.config.ts` (yeni, depo kökünde) — olduğu gibi yaz (dosya adı satırı yalnız bu belgede etikettir; dosyaya yazılmaz):
 
 ```ts
-// vitest.config.ts
 import { defineConfig, mergeConfig } from "vitest/config";
 import viteConfig from "./vite.config";
 
@@ -168,7 +167,6 @@ export default mergeConfig(
 `src/test/setup.ts` (yeni) — olduğu gibi yaz:
 
 ```ts
-// src/test/setup.ts
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
@@ -296,8 +294,8 @@ Expected: `1`, ardından üç `…: var` satırı. Beklenmeyen herhangi bir çı
 
 - [ ] **Step 1: Pano eklentisini kur ve kaydet (JS + Rust + izin)**
 
-JS paketi. Run: `npm install @tauri-apps/plugin-clipboard-manager@~2.3.3 2>&1 | tail -5`
-Expected: kurulum hatasız biter (`added` satırı; paketin kendisi ve varsa alt bağımlılıkları). `package.json` farkı:
+JS paketi. Run: `npm install @tauri-apps/plugin-clipboard-manager@~2.3.3 > /tmp/updateflow-task2-install.log 2>&1; echo "exit=$?"; grep -E '^(added|removed|changed|up to date)|ERR' /tmp/updateflow-task2-install.log`
+Expected: `exit=0` ve bir `added …` satırı (kurulum hatasız biter; paketin kendisi ve varsa alt bağımlılıkları). Not: çıktı dosyaya yazılıp süzülür, çünkü npm'in denetim özeti `added` satırını `tail`'in kestiği yerde bırakabilir. `package.json` farkı:
 
 ```diff
    "dependencies": {
@@ -3714,7 +3712,7 @@ export const CHANGELOG: ReleaseNotes[] = [
     version: "0.4.0",
     date: "2026-07-22",
     highlights: [
-      "Linux \"Uygulamalar\" sekmesi (0.3.5'te çıkmıştı) bu sürüme dahil edildi.",
+      "Linux \"Uygulamalar\" sekmesi tüm kullanıcılara sunuldu (önce 0.3.5 ön sürümünde çıkmıştı).",
       "Paketleri askıda tutma özelliğinin temeli hazırlandı; düğmesi bir sonraki sürümde eklendi.",
     ],
   }, // Kaynak: PR #10 (c9bf4da), PR #11 (77e657a); düğmeler PR #12'de (a1ccccc).
