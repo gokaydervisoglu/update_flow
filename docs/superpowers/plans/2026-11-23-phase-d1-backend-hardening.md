@@ -23,6 +23,7 @@
 - Tüm Rust komutları `src-tauri/` dizininden koşar; tüm npm komutları depo kökünden.
 - Commit mesajları mevcut geçmiş gibi ASCII Türkçe ve önekli (`test:`, `fix:`, `feat:`, `refactor:`, `security:`).
 - Not (24.11.2026): arayüz planının Görev 3'ü (`src-tauri/src/main.rs`) tam suite'e bin hedefinde 3 test ekledi. Tam suite çıktısında artık üç `test result` satırı vardır: lib hedefi (bu plandaki beklenen sayı), bin hedefi (`3 passed`) ve doc-test (`0 passed`). Beklenen satırda adı geçmeyen `3 passed` / `0 passed` satırları normaldir; `warning` ya da `error` satırı olmamalı.
+- `#[allow]` yalnız tek yerde ve geçicidir: `src-tauri/src/lib.rs`'te `mod process;` üzerindeki `#[allow(dead_code)]` (Görev 2). Görev 7'nin 8. adımında `lib.rs` yeniden yazılırken kalkar; oradan sonra hiçbir `allow(dead_code)` kalmaz (yalnız `icons`, `skip_list`, `winget` için Windows dışını kapsayan üç `cfg_attr`). Başka hiçbir uyarı bastırma yok.
 
 ## Dosya Yapısı
 
@@ -742,7 +743,14 @@ mod tests {
 }
 ```
 
-`lib.rs`'te `mod powershell;` satırından sonra `mod process;` satırını ekle.
+`lib.rs`'te `mod powershell;` satırından sonra şu dört satırı ekle. `process.rs` özel bir modül olduğundan, öğeleri Görev 3, 4 ve 7'de kullanıma girinceye kadar her biri için `never used` uyarısı çıkar; geçici izin bunları bastırır:
+
+```rust
+// process.rs öğeleri Görev 3, 4 ve 7'de aşama aşama kullanıma girer. Bu geçici izin,
+// hepsi kullanımda olduktan sonra, Görev 7'nin 8. adımında (lib.rs yeniden yazılırken) kalkar.
+#[allow(dead_code)]
+mod process;
+```
 
 - [ ] **Step 2: Derleme hatasını gör**
 
@@ -947,7 +955,7 @@ Expected: `test result: ok. 8 passed; 0 failed` — `failure_message_falls_back_
 - [ ] **Step 5: Kütüphaneyi derle**
 
 Run: `cargo build 2>&1 | tail -8`
-Expected: `Finished`. `process.rs`'teki öğeler için `never used` uyarıları normaldir — bu aşamada yalnız testler modülü kullanıyor; Görev 3, 4 ve 7 hepsini kullanıma sokar (Görev 7'nin sonunda derleme uyarısızdır).
+Expected: `Finished`, uyarı yok. `process.rs` öğeleri bu aşamada henüz üretim kodunda kullanılmıyor; `never used` uyarıları `mod process;` üzerindeki geçici `#[allow(dead_code)]` ile bastırılır (plandaki tek `allow`; Görev 7'nin 8. adımında kalkar).
 
 - [ ] **Step 6: Commit**
 
@@ -2543,6 +2551,11 @@ Ardından kilidi denetle:
 Run: `grep -A1 '^name = "tauri"$' src-tauri/Cargo.lock && git diff --stat src-tauri/Cargo.lock`
 Expected: `version = "2.11.2"` (Tauri yükselmemiş); fark yalnız eklentinin kendi ve geçişli bağımlılıklarını (`tauri-plugin-single-instance`, `tauri-plugin-deep-link`, `zbus` vb.) ekler. `tauri` sürümü değişmişse dur ve BLOCKED olarak bildir.
 
+Geçici iznin kalktığını denetle:
+
+Run: `grep -n 'allow(dead_code)' src-tauri/src/lib.rs`
+Expected: yalnız `mod icons;`, `mod skip_list;` ve `mod winget;` üzerindeki üç `#[cfg_attr(not(windows), allow(dead_code))]` satırı. `mod process;` için ayrı bir `#[allow(dead_code)]` satırı kalmışsa dur: 8. adımdaki `lib.rs` metni eksik uygulanmiştir; hiçbir şey bastırma.
+
 - [ ] **Step 10: Linux smoke testi (uygulama açılıyor mu?)**
 
 ```bash
@@ -2631,6 +2644,7 @@ git commit -m "security: CSP politikasi (uretim ve gelistirme)"
 |---|---|---|
 | Atlama listesi testleri gerçek dosyaya dokunmuyor | Görev 1 Step 6 | yerelde |
 | stderr kilitlenmesi, zaman aşımı | `process` testleri | yerelde, CI'da |
+| Geçici `dead_code` izni kalktı; derleme uyarısız | Görev 7 Step 9: `grep -n 'allow(dead_code)' src-tauri/src/lib.rs` → yalnız üç `cfg_attr` satırı | yerelde |
 | Başarısız tarama hata döner | `require_success`, `is_failed_scan` testleri; elle smoke | yerelde, CI'da |
 | Linux sonuç eşlemesi (126/127) | `polkit` testleri | yerelde, CI'da |
 | Helper `--` ayırıcısı | Gerçek betik + sahte `apt-get` testi | yerelde, Linux CI |
