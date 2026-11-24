@@ -1,6 +1,7 @@
 mod commands;
 mod icons;
 mod powershell;
+mod process;
 mod skip_list;
 mod winget;
 
