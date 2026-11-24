@@ -1,5 +1,5 @@
 //! Linux için sistem bilgisi toplama. Windows'taki `system_info` komutunun
-//! muadili. `/etc/os-release`, `hostnamectl` ve `uptime` çıktılarını ayrıştırır.
+//! muadili. `/etc/os-release`, `/etc/hostname` okur; `uname -r` ve `uptime` çıktılarını ayrıştırır.
 
 use serde::Serialize;
 
