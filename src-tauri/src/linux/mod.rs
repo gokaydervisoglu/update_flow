@@ -21,6 +21,7 @@ pub mod system;
 use serde::Serialize;
 use tauri::AppHandle;
 
+use crate::process;
 use self::system::LinuxSystemInfo;
 
 use self::apt::{parse_apt_list, AptPackage};
@@ -70,21 +71,26 @@ pub struct SecurityCount {
 
 // ─── apt ───────────────────────────────────────────────────────────────────
 
+/// `apt list --upgradable` çıktısını döner. Komut başarısız olursa hata döner —
+/// başarısız tarama "güncel" gibi gösterilmez.
+fn run_apt_list() -> Result<String, String> {
+    // Sabit İngilizce yerel ayar: ayrıştırıcı İngilizce çıktıya göre çalışır.
+    // Kullanıcının okuyabileceği bir çıktıdır; root gerekmez.
+    let mut cmd = process::hidden_command("apt");
+    cmd.args(["list", "--upgradable"])
+        .env("LANG", "C")
+        .env("LC_ALL", "C");
+    let out = process::run_scan(cmd, "apt list", process::SCAN_TIMEOUT)?;
+    process::require_success("apt list", &out)?;
+    Ok(out.stdout)
+}
+
 /// Güncellenebilir apt paketlerini listeler. Root gerekmez.
 #[tauri::command]
 pub async fn apt_list_upgrades() -> Result<Vec<AptPackage>, String> {
     tauri::async_runtime::spawn_blocking(|| {
         check_binary("apt")?;
-        // apt list --upgradable kullanıcının okuyabileceği bir çıktı üretir;
-        // root gerekmez (apt update güncellemesi zaten periyodik çalışır).
-        let out = std::process::Command::new("apt")
-            .args(["list", "--upgradable"])
-            .env("LANG", "C")
-            .env("LC_ALL", "C")
-            .output()
-            .map_err(|e| format!("apt çalıştırılamadı: {e}"))?;
-        let text = String::from_utf8_lossy(&out.stdout).to_string();
-        Ok(parse_apt_list(&text))
+        Ok(parse_apt_list(&run_apt_list()?))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -131,13 +137,7 @@ pub async fn apt_upgrade(app: AppHandle, pkgs: Vec<String>) -> Result<bool, Stri
 pub async fn application_list_updates() -> Result<Vec<LinuxApplicationUpdate>, String> {
     tauri::async_runtime::spawn_blocking(|| {
         check_binary("apt")?;
-        let out = std::process::Command::new("apt")
-            .args(["list", "--upgradable"])
-            .env("LANG", "C")
-            .env("LC_ALL", "C")
-            .output()
-            .map_err(|e| format!("apt çalıştırılamadı: {e}"))?;
-        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        let text = run_apt_list()?;
         let updates = parse_apt_list(&text);
         Ok(enrich_apt_updates(&updates))
     })
@@ -155,11 +155,12 @@ pub async fn snap_list() -> Result<Vec<SnapPackage>, String> {
             // snapd kurulu değilse sessizce boş liste + çağıran tarafta uyarı.
             return Ok(Vec::new());
         }
-        let out = std::process::Command::new("snap")
-            .args(["refresh", "--list", "--unicode=never"])
-            .output()
-            .map_err(|e| format!("snap çalıştırılamadı: {e}"))?;
-        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        let mut cmd = process::hidden_command("snap");
+        cmd.args(["refresh", "--list", "--unicode=never"]);
+        let out = process::run_scan(cmd, "snap refresh --list", process::SCAN_TIMEOUT)?;
+        // snapd yanıt vermiyorsa boş liste değil hata gösterilir.
+        process::require_success("snap refresh --list", &out)?;
+        let text = out.stdout;
         Ok(parse_snap_list(&text))
     })
     .await
