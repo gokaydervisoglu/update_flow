@@ -950,7 +950,7 @@ impl Drop for OpGuard {
 - [ ] **Step 4: Testlerin geçtiğini gör**
 
 Run: `cargo test process 2>&1 | tail -20`
-Expected: `test result: ok. 8 passed; 0 failed` — `failure_message_falls_back_to_stdout_then_code`, `failure_message_uses_last_stderr_line`, `op_guard_counts_active_operations`, `require_success_passes_only_on_zero_exit`, `scan_captures_stdout`, `scan_does_not_deadlock_on_large_stderr`, `scan_reports_spawn_error`, `scan_times_out_and_kills_slow_command`. `emit` ve `LogLine` için iki `never used` uyarısı normaldir (bu görevde yalnız testler modülü kullanıyor).
+Expected: `test result: ok. 8 passed; 0 failed` — `failure_message_falls_back_to_stdout_then_code`, `failure_message_uses_last_stderr_line`, `op_guard_counts_active_operations`, `require_success_passes_only_on_zero_exit`, `scan_captures_stdout`, `scan_does_not_deadlock_on_large_stderr`, `scan_reports_spawn_error`, `scan_times_out_and_kills_slow_command`.
 
 - [ ] **Step 5: Kütüphaneyi derle**
 
@@ -2614,6 +2614,11 @@ Geçici iznin kalktığını denetle:
 Run: `grep -n 'allow(dead_code)' src-tauri/src/lib.rs`
 Expected: yalnız `mod icons;`, `mod skip_list;` ve `mod winget;` üzerindeki üç `#[cfg_attr(not(windows), allow(dead_code))]` satırı. `mod process;` için ayrı bir `#[allow(dead_code)]` satırı kalmışsa dur: 8. adımdaki `lib.rs` metni eksik uygulanmiştir; hiçbir şey bastırma.
 
+Yinelenen tanım kalmadığını denetle (günlük olayı ve gizli komut yardımcıları tek yerde, `process.rs`'te olmalı):
+
+Run: `grep -rn 'fn emit(\|struct LogLine\|fn hidden_command(' src-tauri/src`
+Expected: yalnız `src-tauri/src/process.rs` içinde üç satır (`struct LogLine`, `fn emit`, `fn hidden_command`). Başka bir dosyada tanım kalmışsa dur ve NEEDS_CONTEXT olarak bildir: o kopyayı hangi adımın kaldıracağına denetleyici karar verir; kopyayı kendiliğinden silme.
+
 - [ ] **Step 10: Linux smoke testi (uygulama açılıyor mu?)**
 
 ```bash
@@ -2703,6 +2708,7 @@ git commit -m "security: CSP politikasi (uretim ve gelistirme)"
 | Atlama listesi testleri gerçek dosyaya dokunmuyor | Görev 1 Step 6 | yerelde |
 | stderr kilitlenmesi, zaman aşımı | `process` testleri | yerelde, CI'da |
 | Geçici `dead_code` izni kalktı; derleme uyarısız | Görev 7 Step 9: `grep -n 'allow(dead_code)' src-tauri/src/lib.rs` → yalnız üç `cfg_attr` satırı | yerelde |
+| Günlük olayı ve gizli komut yardımcıları tek yerde | Görev 7 Step 9: `grep -rn 'fn emit(\\|struct LogLine\\|fn hidden_command(' src-tauri/src` → yalnız `process.rs` | yerelde |
 | Başarısız tarama hata döner | `require_success`, `is_failed_scan` testleri; elle smoke | yerelde, CI'da |
 | Linux sonuç eşlemesi (126/127) | `polkit` testleri | yerelde, CI'da |
 | Helper `--` ayırıcısı | Gerçek betik + sahte `apt-get` testi | yerelde, Linux CI |
