@@ -1156,10 +1156,10 @@ fn parse_security_count(stderr: &str) -> Result<SecurityCount, String> {
     }
 ```
 
-Ayrıca `src-tauri/src/linux/system.rs`'in ilk iki satırındaki modül belgesi hâlâ `hostnamectl`'den söz ediyor; `hostnamectl` artık çağrılmıyor. İkinci satırı şu şekilde düzelt: `//! muadili. `/etc/os-release`, `/etc/hostname` ve `uname -r` çıktılarını okur.`
+Ayrıca `src-tauri/src/linux/system.rs`'in ilk iki satırındaki modül belgesi hâlâ `hostnamectl`'den söz ediyor; `hostnamectl` artık çağrılmıyor. İkinci satırı şu şekilde düzelt: `//! muadili. `/etc/os-release`, `/etc/hostname` okur; `uname -r` ve `uptime` çıktılarını ayrıştırır.`
 
-Run: `cargo test linux 2>&1 | tail -12`
-Expected: `test result: ok. 5 passed; 0 failed` — `computer_name_reads_first_nonempty_line`, `security_count_parses_total_and_security` ve üç eski `system` testi; uyarı yok.
+Run: `cargo test security_count_parses 2>&1 | tail -8`
+Expected: `test result: ok. 1 passed; 0 failed` — `security_count_parses_total_and_security`; uyarı yok. (`cargo test linux` yazma: `linux` alt dize süzgecidir ve `linux::` ağacındaki 25 testi seçer.)
 
 - [ ] **Step 6: Derle ve test et**
 
