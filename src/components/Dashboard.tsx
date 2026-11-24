@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { useStore } from "../store";
 import { nvidiaFriendlyVersion } from "../lib/api";
-import { Badge, Button, Card } from "./ui";
+import { Badge, Button, Card, HeroGlow } from "./ui";
 import { CancelButton } from "./RunControls";
 import type { ViewId } from "../types";
 
@@ -88,8 +88,7 @@ export function Dashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
   return (
     <div className="space-y-6">
       <Card className="relative overflow-hidden p-6">
-        <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-indigo-600/20 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-32 right-32 h-64 w-64 rounded-full bg-violet-600/10 blur-3xl" />
+        <HeroGlow />
         <div className="relative flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-xl font-semibold text-white">
@@ -242,8 +241,7 @@ function LinuxDashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
   return (
     <div className="space-y-6">
       <Card className="relative overflow-hidden p-6">
-        <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-indigo-600/20 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-32 right-32 h-64 w-64 rounded-full bg-violet-600/10 blur-3xl" />
+        <HeroGlow />
         <div className="relative flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-xl font-semibold text-white">

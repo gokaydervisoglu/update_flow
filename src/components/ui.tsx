@@ -52,15 +52,33 @@ export function Card({
   className?: string;
   children: ReactNode;
 }) {
+  // #17: backdrop-blur, WebKitGTK + NVIDIA'da siyah dikdörtgen çiziyor.
   return (
-    <div
-      className={cx(
-        "rounded-2xl border border-slate-800/80 bg-slate-900/50 backdrop-blur-sm",
-        className,
-      )}
-    >
+    <div className={cx("rounded-2xl border border-slate-800/80 bg-slate-900/50", className)}>
       {children}
     </div>
+  );
+}
+
+/**
+ * Dashboard başlık kartının süs katmanı (iki yumuşak renk lekesi).
+ *
+ * #17: WebKitGTK + NVIDIA'da `blur` filtresi siyah dikdörtgen çizdiği için
+ * burada bulanıklaştırma filtresi kullanılmaz; aynı yumuşaklığı kenara doğru
+ * saydamlaşan radyal degrade verir. CSS her iki platformda aynıdır.
+ */
+export function HeroGlow() {
+  return (
+    <>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-radial from-indigo-600/20 to-transparent"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-32 right-32 h-64 w-64 rounded-full bg-radial from-violet-600/10 to-transparent"
+      />
+    </>
   );
 }
 
