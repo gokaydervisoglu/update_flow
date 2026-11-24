@@ -23,7 +23,7 @@
 - Tüm Rust komutları `src-tauri/` dizininden koşar; tüm npm komutları depo kökünden.
 - Commit mesajları mevcut geçmiş gibi ASCII Türkçe ve önekli (`test:`, `fix:`, `feat:`, `refactor:`, `security:`).
 - Not (24.11.2026): arayüz planının Görev 3'ü (`src-tauri/src/main.rs`) tam suite'e bin hedefinde 3 test ekledi. Tam suite çıktısında artık üç `test result` satırı vardır: lib hedefi (bu plandaki beklenen sayı), bin hedefi (`3 passed`) ve doc-test (`0 passed`). Beklenen satırda adı geçmeyen `3 passed` / `0 passed` satırları normaldir; `warning` ya da `error` satırı olmamalı.
-- `#[allow]` yalnız tek yerde ve geçicidir: `src-tauri/src/lib.rs`'te `mod process;` üzerindeki `#[allow(dead_code)]` (Görev 2). Görev 7'nin 8. adımında `lib.rs` yeniden yazılırken kalkar; oradan sonra hiçbir `allow(dead_code)` kalmaz (yalnız `icons`, `skip_list`, `winget` için Windows dışını kapsayan üç `cfg_attr`). Başka hiçbir uyarı bastırma yok.
+- `#[allow]` yalnız tek yerde ve geçicidir: `src-tauri/src/lib.rs`'te `mod process;` üzerindeki `#[allow(dead_code)]` (Görev 2). Görev 7'nin 8. adımında `lib.rs` yeniden yazılırken kalkar; oradan sonra hiçbir `allow(dead_code)` kalmaz (yalnız `icons`, `skip_list`, `winget` için Windows dışını kapsayan üç `cfg_attr`). Bunların dışında uyarı bastırma yoktur; tek istisna, `#[cfg]`'e bağlı değişiklik için gereken iki dar `#[allow(unused_mut)]` (`powershell.rs`'teki mevcut olan ve Görev 2'nin `process.rs` kodundaki): `dead_code` ile ilgileri yoktur, yalnız Windows dışı derlemede gereklidir.
 
 ## Dosya Yapısı
 
