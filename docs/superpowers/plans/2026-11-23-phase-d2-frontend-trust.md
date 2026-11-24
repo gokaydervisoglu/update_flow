@@ -2,18 +2,18 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Arayüzün kullanıcıyı yanıltan durumlarını düzeltmek: frontend test altyapısı, dürüst tarama durumu ("Taranamadı"), açılışta nötr iskelet, güncelleme zincirinde tek `upgrading`, kapatma onayı, Linux'taki siyah kare, seçilebilir ve kopyalanabilir İşlem Günlüğü, Esc ile kapanma. Ek olarak (onaylı iki tasarım): kenar çubuğunda sürüm numarası ve sürüm notları; her güncelleme bölümünde terminalde elle çalıştırılacak komut.
+**Goal:** Arayüzün kullanıcıyı yanıltan durumlarını düzeltmek: frontend test altyapısı, dürüst tarama durumu ("Taranamadı"), açılışta nötr iskelet, güncelleme zincirinde tek `upgrading`, kapatma onayı, Linux'taki siyah kare, seçilebilir ve kopyalanabilir İşlem Günlüğü, Esc ile kapanma. Ek olarak (onaylı iki tasarım): kenar çubuğunda sürüm numarası ve sürüm notları; her güncelleme bölümünde terminalde elle çalıştırılacak komut. Ek olarak (kullanıcı kararı, 24.11.2026): Windows'ta Windows Update taramasının da açılışta yapılması.
 
 **Architecture:** Bu plan Plan 1'in (arka uç) ürettiği arayüzleri tüketir: `close-requested` olayı, `exit_app` komutu, `UpgradeOutcome`/`UpgradeStatus` tipleri. Karar veren mantık saf işlevlere alınır ve birim testlenir (`src/lib/scanStatus.ts`, `src/lib/manualCommands.ts`, `src/lib/changelog.ts`); bileşenler bu işlevlerin sonucunu yalnız çizer. Testler kodun yanındadır (`src/**/*.test.ts(x)`), Vitest + jsdom + Testing Library ile koşar. Bileşen testlerinde store `vi.mock` ile sahtelenir; Tauri köprüsü (`src/lib/api.ts`) gerçek modül olarak kalır (jsdom altında import yan etkisi yoktur); pano eklentisi yalnız kullandığı test dosyalarında mock'lanır. Rust'a dokunan iki değişiklik küçüktür: pano eklentisinin kaydı (Görev 2) ve WebKit DMABUF ortam değişkeni (Görev 3).
 
 **Tech Stack:** TypeScript 5.6 (strict, `noUnusedLocals`, `noUnusedParameters`; testler dahil), React 18.3, Tailwind 4, Vitest 5 + `@testing-library/react` 16 + jsdom 29 (yeni, devDependency), Tauri 2.11.2 (kilitli), `tauri-plugin-clipboard-manager` 2.3.x (yeni), Rust 2021, `cargo test`.
 
-**Spec:** `docs/superpowers/specs/2026-11-23-master-plan-phase-d-g-design.md` — Faz D, maddeler D0.3, D2 (arayüz), D4.1, D4.2, D4.3, D5.1 (arayüz), D5.2, D5.3, D5.5, D5.6, D6, D7. Ek görevler: `docs/superpowers/specs/2026-11-23-app-version-and-release-notes-design.md` (Görev 8), `docs/superpowers/specs/2026-11-23-manual-update-commands-design.md` (Görev 9).
+**Spec:** `docs/superpowers/specs/2026-11-23-master-plan-phase-d-g-design.md` — Faz D, maddeler D0.3, D2 (arayüz), D4.1, D4.2, D4.3, D5.1 (arayüz), D5.2, D5.3, D5.5, D5.6, D6, D7. Ek görevler: `docs/superpowers/specs/2026-11-23-app-version-and-release-notes-design.md` (Görev 8), `docs/superpowers/specs/2026-11-23-manual-update-commands-design.md` (Görev 9). Görev 10 spec'ten değil kullanıcı kararından gelir (24.11.2026; bkz. Görev 10 "Karar" satırı).
 
 ## Global Constraints
 
 - Branch `feat/phase-d-critical-fixes`. Asla `main`'e commit atma; hiçbir yere push yapma.
-- Plan 1'den bağımsız olan Görev 1 ve Görev 3 erken koşar (sıra 1 → 3); kalan görevler (2, 4, 5, 6, 7, 8, 9) Plan 1'in (`docs/superpowers/plans/2026-11-23-phase-d1-backend-hardening.md`) 8 görevi dalda tamamlandıktan sonra sırayla koşar ve Plan 1'in ürettiği arayüzleri kullanır (`close-requested` olayı, `exit_app` komutu, `UpgradeOutcome`/`UpgradeStatus` tipleri).
+- Plan 1'den bağımsız olan Görev 1 ve Görev 3 erken koşar (sıra 1 → 3); kalan görevler (2, 4, 5, 6, 7, 8, 9, 10) Plan 1'in (`docs/superpowers/plans/2026-11-23-phase-d1-backend-hardening.md`) 8 görevi dalda tamamlandıktan sonra sırayla koşar ve Plan 1'in ürettiği arayüzleri kullanır (`close-requested` olayı, `exit_app` komutu, `UpgradeOutcome`/`UpgradeStatus` tipleri).
 - Yorumlar ve kullanıcıya görünen metinler Türkçe; düzenlediğin dosyanın üslubunu izle.
 - Yeni bağımlılıklar yalnız şunlar ve yalnız şu aralıklarla: `vitest ^5.1.1`, `jsdom ^29.1.1`, `@testing-library/react ^16.3.3`, `@testing-library/dom ^10.4.2`, `@testing-library/jest-dom ^8.0.0` (devDependency); `@tauri-apps/plugin-clipboard-manager ~2.3.3` (dependency); Rust `tauri-plugin-clipboard-manager = ">=2.3.3, <2.4.0"`. Tauri 2.11.2'de kilitli kalır: eklentinin 2.4.0 ve sonraki sürümleri `tauri ^2.12` ister; `Cargo.lock`'ta `tauri` sürümü değişmemeli.
 - `npm install` yalnız Görev 1 ve Görev 2'de, bu briefte verilen komutlarla yapılır. Başka paket yöneticisi komutu yok; `sudo` yok.
@@ -26,12 +26,12 @@
 
 **Bu plandaki her görev için ortak kurallar:**
 
-- Görev sırası: erken adım 1 → 3; Plan 1 tamamlandıktan sonra 2 → 4 → 5 → 6 → 7 → 8 → 9. Her görev bir öncekinin kodu üzerine yazılır; "şu bloğu değiştir" talimatları önceki görevlerin *sonrasındaki* kodu alıntılar.
-- Beklenen frontend test sayıları (`npm test` → `Tests  N passed`) — iki durum ayrı ayrı: Görev 1 → 4; erken Görev 3 → 6; Görev 2 → 12 (Görev 3 erken koştuğu için; görev başına eklenen test sayıları değişmez: 2 → +6, 3 → +2); Görev 4 → 19, 5 → 40, 6 → 46, 7 → 52, 8 → 59, 9 → 74.
+- Görev sırası: erken adım 1 → 3; Plan 1 tamamlandıktan sonra 2 → 4 → 5 → 6 → 7 → 8 → 9 → 10. Her görev bir öncekinin kodu üzerine yazılır; "şu bloğu değiştir" talimatları önceki görevlerin *sonrasındaki* kodu alıntılar.
+- Beklenen frontend test sayıları (`npm test` → `Tests  N passed`) — iki durum ayrı ayrı: Görev 1 → 4; erken Görev 3 → 6; Görev 2 → 12 (Görev 3 erken koştuğu için; görev başına eklenen test sayıları değişmez: 2 → +6, 3 → +2); Görev 4 → 19, 5 → 40, 6 → 46, 7 → 52, 8 → 59, 9 → 74, 10 → 77.
 - Tek test dosyası koşmak: `npm test -- <dosya>` (ör. `npm test -- src/lib/scanStatus.test.ts`). Beklenen satırlar `Test Files` ve `Tests` özet satırlarıdır; çıktıda `Warning` satırı olmamalı.
 - Test çıktısındaki uyarılar (React `act(...)` uyarısı, `not wrapped in act`, kullanımdan kalkmış API) hata sayılır: susturma (`eslint-disable`, `@ts-ignore`, `#[allow]`) yasak; nedenini düzelt.
 - Bileşen testinde store sahte (mock) durumudur. Bileşenin `useStore()`'dan ayırdığı **her** alan sahte durumda bulunmak zorunda; eksik alan render'da çökme demektir. Her test dosyasında bu alanlar listelenmiştir.
-- `restoreMocks: true` her testten sonra `vi.fn()` örneklerini sıfırlar: hiçbir test önceki testin mock kurulumuna güvenmez; her test (ya da `beforeEach`'i) kendi kurulumunu yapar.
+- `restoreMocks: true` her testten sonra yalnız `vi.spyOn` ile kurulan casusları geri alır; `vi.fn()` örneklerinin durumu kendiliğinden sıfırlanmaz. Bu yüzden hiçbir test önceki testin mock kurulumuna güvenmez: her test (ya da `beforeEach`/`afterEach`'i) kendi kurulumunu yapar; store testleri her `describe` sonunda `vi.resetAllMocks()` çağırır.
 - `src/**/*.test.ts(x)` dosyaları `tsc` tarafından denetlenir (`noUnusedLocals`, `noUnusedParameters`): kullanılmayan import ya da değişken bırakma; kullanılmayan parametreyi `_` önekiyle adlandır.
 
 ## Dosya Yapısı
@@ -50,7 +50,7 @@
 | `src/lib/useEscape.ts` (yeni) | Esc ile kapatma kancası | 4 (7, 8, 9'da yeniden kullanılır) |
 | `src/components/CloseRequestDialog.tsx` (yeni) | Kapatma onayı diyaloğu (D2) | 4 |
 | `src/lib/api.ts` | `onCloseRequested`, `api.exitApp` (Görev 4); `appVersion()` (Görev 8) | 4, 8 |
-| `src/store.tsx` | Dinleyici ömrü ve `closeRequested` (Görev 4); `runLinuxStep` ve tek `upgrading` (Görev 6); `appVersion` (Görev 8) | 4, 6, 8 |
+| `src/store.tsx` | Dinleyici ömrü ve `closeRequested` (Görev 4); `runLinuxStep` ve tek `upgrading` (Görev 6); `appVersion` (Görev 8); açılışta Windows Update taraması (Görev 10) | 4, 6, 8, 10 |
 | `src/App.tsx` | Diyalogun bağlanması (Görev 4); `StartupSkeleton` ve platforma göre görünüm kapısı (Görev 6) | 4, 6 |
 | `src/lib/scanStatus.ts` (yeni) | Saf tarama durumu: `scanState`, `countLabel`, `cardTone`, `headline` | 5 |
 | `src/components/AptView.tsx` | "Taranamadı" dalı, güvenlik kartı (Görev 5); "Komut" düğmesi ve satır simgesi (Görev 9) | 5, 9 |
@@ -3682,6 +3682,7 @@ export const CHANGELOG: ReleaseNotes[] = [
     highlights: [
       "Linux'taki siyah kare sorunu giderildi; İşlem Günlüğü fareyle seçilebilir ve \"Tümünü Kopyala\" düğmesiyle panoya kopyalanabilir.", // BP Görev 3, BP Görev 2.
       "Başarısız bir tarama artık \"her şey güncel\" gibi gösterilmez; Genel Bakış yalnız güvenilir sayıları verir.", // BP Görev 5.
+      "Windows'ta Windows Update güncellemeleri de uygulama açılışında denetlenir; Genel Bakış, Windows Update sayfası açılmadan bütün kaynakların sonucunu gösterir.", // BP Görev 10.
       "Güncelleme sürerken pencere kapatılmak istenirse uygulama önce onay sorar; Linux'ta X düğmesi uygulamadan gerçekten çıkarır.", // BP Görev 4 (onay); P1 Görev 7 (X ile çıkış).
       "Aynı anda ikinci bir UpdateFlow açılmaya çalışılırsa açık pencere öne gelir.", // P1 Görev 7 (tek örnek).
       "Kenar çubuğunda sürüm numarası ve sürüm notları; her bölümde, aynı işi terminalde elle yapmak için hazır komut.", // BP Görev 8, BP Görev 9.
@@ -5131,9 +5132,191 @@ Expected: `<kısa sha> feat(ui): elle guncelleme komutlari - bolum dugmesi ve sa
 
 ---
 
+### Task 10: Windows Update taraması açılışta yapılır (D5.2)
+
+**Files:**
+- Modify: `src/store.tsx` (yalnız açılış taraması etkisi: Windows dalına bir çağrı, bağımlılık dizisine bir ad)
+- Modify (genişlet): `src/store.test.tsx` (+3 test; import satırları, `vi.hoisted` bloğu ve `vi.mock("./lib/api", …)` fabrikası değişmez)
+
+**Karar:** Kullanıcı kararı (24.11.2026): Windows'ta Windows Update taraması da uygulama açılışında yapılır. Neden: Görev 5'ten sonra Dashboard bir kaynak taranmadan "Güncel" demez; Windows Update ise bugüne dek yalnız Windows Update sayfasındaki "Tara" düğmesiyle tarandığı için her açılışta Genel Bakış başlığı "1 kaynak henüz taranmadı" derdi. Spec'te yeni madde yok: bu görev D5.2'nin Windows'ta işlemesini tamamlar.
+
+**`src/App.test.tsx` DEĞİŞMEZ.** O dosya `./store`'u topluca sahteler (`useStore: () => mocks.state`) ve `StoreProvider`'ı çocukları olduğu gibi geçiren bir bileşenle değiştirir (Görev 6 Step 1); gerçek `StoreProvider` hiç koşmadığı için açılış etkisi orada yürütülmez. Ayrıca o dosyada `./lib/api` sahtesi yoktur (bileşenler gerçek köprü modülünü içe aktarır), yani "toplu `./lib/api` mock'unda işlev eksik" durumu söz konusu değildir. Bu görev yeni store alanı eklemediği için mock durumu listesi de aynı kalır. `Dashboard.test.tsx` değişmez: oradaki "Windows Update henüz taranmadıysa Güncel denmez" testi store'u sahteler (`setState({ platform: "windows", wu: null })`), gerçek açılışı koşturmaz.
+
+**Interfaces:**
+- Consumes: `refreshWindowsUpdates` (mevcut; Görev 9 sonrası kodda da bugünkü haliyle durur ve Windows Update sayfasındaki "Tara" düğmesinin çağırdığı işlevdir): `setWuLoading(true)`, `setWuError(null)`, `setWu(await api.windowsUpdatesScan())`; hata yakalanır → `setWuError(errText(e))`; `finally` → `setWuLoading(false)`. Görev 5'in Dashboard'unun `scanState`'e verdiği `wu`, `wuLoading`, `wuError` alanları.
+- Produces:
+  - `platform === "windows"` olduğunda açılış etkisi, `refreshWinget` ve `refreshSkipped` çağrılarının yanında `refreshWindowsUpdates().catch(() => {})` çağrısını bir kez yapar (üçü de birbirini beklemeden başlar; Linux dalındaki dört çağrı gibi). `"linux"` ve `"unknown"` dallarına dokunulmaz.
+  - `Store` arayüzü, state'ler ve provider değeri değişmez; yeni alan, yeni eylem ya da yeni günlük satırı eklenmez. Yeni hata alanı gerekmez: `wuError` zaten vardır ve `scanState` hata doluyken `"failed"` döner.
+  - Başarısız açılış taraması: `refreshWindowsUpdates`'in kendi `catch`'i `wuError`'ı doldurur; `wu` `null`, `wuLoading` `false` kalır → `scanState` sonucu `"failed"` → kartta "Taranamadı", başlıkta "1 kaynak taranamadı." (arka ucun zaman aşımı hatası da bu yoldan geçer). Uygulama açık kalır; yakalanmamış söz reddi oluşmaz.
+  - Kullanıcının gördüğü: Windows Update taraması bitene kadar Genel Bakış başlığı "Güncellemeler taranıyor…" der (tarama uzun sürebilir; `WindowsUpdateView`'daki mevcut metin "bir dakikaya kadar sürebilir" der). Windows Update sayfası açıldığında tarama sürüyorsa "Windows Update taranıyor…" görünür ve "Tara" düğmesi meşguldür; bittiyse sonuç ya da hata kartı görünür. `WindowsUpdateView` değişmez: "Henüz tarama yapılmadı" boş durumu kodda yerinde kalır (normal kullanımda artık görünmez) ve bu görünüme "Taranamadı" dalı eklenmez.
+- Beklenen frontend test sayısı görev sonunda: **77** (+3 `store.test.tsx`: 6 → 9).
+- Elle doğrulama (uygulayıcı yapmaz): davranış Windows'a özgüdür ve bu makinede koşamaz. Windows'ta açılış denetleyici ya da kullanıcı tarafından yapılır: Windows Update sayfası açılmadan Genel Bakış başlığı "Güncellemeler taranıyor…" ile başlar, Windows Update taraması bitince "Sistem güncel görünüyor." ya da bekleyen güncelleme sayısına döner; "1 kaynak henüz taranmadı" cümlesi görünmez.
+
+- [ ] **Step 1: RED — açılışta Windows Update taraması testleri**
+
+`src/store.test.tsx` dosyasında tek ekleme. Dosyanın sonundaki şu satırları çapa olarak kullan:
+
+```tsx
+    expect(mocks.api.npmUpgrade).toHaveBeenCalledTimes(1);
+    expect(mocks.api.aptUpgrade).toHaveBeenCalledTimes(1);
+    expect(mocks.api.snapRefresh).not.toHaveBeenCalled();
+    expect(screen.getByText("upgrading: false")).toBeInTheDocument();
+  });
+});
+```
+
+Şununla değiştir (mevcut `describe("StoreProvider — Linux güncelleme zinciri (D4.3)", …)` aynen kalır, ardına yeni blok eklenir):
+
+```tsx
+    expect(mocks.api.npmUpgrade).toHaveBeenCalledTimes(1);
+    expect(mocks.api.aptUpgrade).toHaveBeenCalledTimes(1);
+    expect(mocks.api.snapRefresh).not.toHaveBeenCalled();
+    expect(screen.getByText("upgrading: false")).toBeInTheDocument();
+  });
+});
+
+/** Windows Update tarama alanlarını ekrana yazan ölçüm bileşeni. */
+function WuProbe() {
+  const { wu, wuLoading, wuError } = useStore();
+  return (
+    <div>
+      <span>wu: {wu === null ? "null" : `${wu.length}`}</span>
+      <span>wuLoading: {String(wuLoading)}</span>
+      <span>wuError: {wuError ?? "null"}</span>
+    </div>
+  );
+}
+
+/** Mağazayı verilen platformda açar ve açılış taramalarının başlamasını bekler. */
+async function mountOnPlatform(platform: "windows" | "linux") {
+  mocks.detectPlatform.mockResolvedValue(platform);
+  render(
+    <StoreProvider>
+      <WuProbe />
+    </StoreProvider>,
+  );
+  await act(async () => {});
+}
+
+describe("StoreProvider — açılışta Windows Update taraması (D5.2)", () => {
+  afterEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("Windows'ta açılış Windows Update taramasını bir kez başlatır", async () => {
+    await mountOnPlatform("windows");
+    expect(mocks.api.windowsUpdatesScan).toHaveBeenCalledTimes(1);
+    // Mevcut iki açılış taraması yerinde kalır; aynı zamanda etkinin koştuğunun kanıtıdır.
+    expect(mocks.api.wingetListUpgrades).toHaveBeenCalledTimes(1);
+    expect(mocks.api.skipListGet).toHaveBeenCalledTimes(1);
+  });
+
+  it("Linux'ta açılış Windows Update taramasını hiç başlatmaz", async () => {
+    await mountOnPlatform("linux");
+    // Linux taraması başladı (etkinin koştuğunun kanıtı); Windows taraması hiç çağrılmadı.
+    expect(mocks.api.aptListUpgrades).toHaveBeenCalledTimes(1);
+    expect(mocks.api.windowsUpdatesScan).not.toHaveBeenCalled();
+  });
+
+  it("Windows'ta başarısız açılış taraması wuError'ı doldurur (Taranamadı durumu)", async () => {
+    mocks.api.windowsUpdatesScan.mockRejectedValue("Windows Update hizmetine erişilemedi.");
+    await mountOnPlatform("windows");
+    expect(screen.getByText("wuError: Windows Update hizmetine erişilemedi.")).toBeInTheDocument();
+    expect(screen.getByText("wuLoading: false")).toBeInTheDocument();
+    expect(screen.getByText("wu: null")).toBeInTheDocument();
+  });
+});
+```
+
+Üçüncü test şunu sabitler: açılış taraması doğrudan bir `api.windowsUpdatesScan` çağrısı değil, `refreshWindowsUpdates` üzerinden yapılır. Doğrudan çağrı olsaydı başarısızlık yutulur, `wuError` boş kalır ve Dashboard "henüz taranmadı" derdi — Görev 5'in kaldırdığı yanıltıcı durum geri gelirdi.
+
+Import eklemeye gerek yok: `act`, `render`, `screen`, `afterEach`, `describe`, `expect`, `it`, `vi`, `StoreProvider` ve `useStore` dosyanın başında zaten içe aktarılmıştır (Görev 4 Step 1). Toplu `./lib/api` sahtesi de değişmez: `windowsUpdatesScan: resolved([])` Görev 4 Step 1'den beri sahtenin içinde. Platform, Görev 6'daki `mountLinuxChain`'in yaptığı gibi test başına verilir (`mocks.detectPlatform.mockResolvedValue(...)`); `afterEach`'teki `vi.resetAllMocks()` (dosyadaki iki `describe` bloğunda olduğu gibi) `detectPlatform`'ı `"unknown"` varsayılanına döndürür, hiçbir test sıraya bağımlı değildir.
+
+Run: `npm test -- src/store.test.tsx 2>&1 | tail -40`
+Expected: `Tests  2 failed | 7 passed (9)`. Düşenler: "Windows'ta açılış Windows Update taramasını bir kez başlatır" — `windowsUpdatesScan` hiç çağrılmıyor (`expected 1, received 0`); "Windows'ta başarısız açılış taraması wuError'ı doldurur (Taranamadı durumu)" — `Unable to find an element with the text: wuError: Windows Update hizmetine erişilemedi.` (tarama başlamadığı için `wuError` `null` kalır). Geçen yedisi: üç dinleyici/kapatma testi, üç zincir testi ve "Linux'ta açılış …" — mevcut doğru davranışı sabitler. Uyarı yok.
+
+- [ ] **Step 2: Açılış etkisine Windows Update taramasını ekle; testlerin geçtiğini gör**
+
+`src/store.tsx` — tek değişiklik. Açılış taraması etkisinin tamamını şununla değiştir. Çevre çapaları: bir önceki kod satırı `const clearLogs = useCallback(() => setLogs([]), []);`, bir sonraki kod satırı `return (`.
+
+Önce (Görev 9 sonrası kod; Görev 4, 6 ve 8 bu etkiye dokunmaz, bugünkü `src/store.tsx`'tekiyle satır satır aynı — yaklaşık satır 709–720):
+
+```ts
+  // İlk açılışta platform'a göre ilgili taramayı başlat.
+  useEffect(() => {
+    if (platform === "windows") {
+      refreshWinget().catch(() => {});
+      refreshSkipped().catch(() => {});
+    } else if (platform === "linux") {
+      refreshApt().catch(() => {});
+      refreshLinuxApps().catch(() => {});
+      refreshSnap().catch(() => {});
+      refreshNpm().catch(() => {});
+    }
+  }, [platform, refreshWinget, refreshSkipped, refreshApt, refreshLinuxApps, refreshSnap, refreshNpm]);
+```
+
+Sonra (Linux dalı aynen kalır; Windows dalına bir satır, bağımlılık dizisine bir ad eklenir; bağımlılık dizisi tek satıra sığmadığı için satır satır yazılır):
+
+```ts
+  // İlk açılışta platform'a göre ilgili taramayı başlat. Windows'ta Windows Update
+  // de açılışta taranır (D5.2): her kaynağın sonucu bilinmeden Genel Bakış
+  // "güncel" diyemez; tarama yalnız "Tara" düğmesine bağlı kalsaydı başlık Windows
+  // Update sayfası açılana kadar "1 kaynak henüz taranmadı" derdi.
+  useEffect(() => {
+    if (platform === "windows") {
+      refreshWinget().catch(() => {});
+      refreshSkipped().catch(() => {});
+      refreshWindowsUpdates().catch(() => {});
+    } else if (platform === "linux") {
+      refreshApt().catch(() => {});
+      refreshLinuxApps().catch(() => {});
+      refreshSnap().catch(() => {});
+      refreshNpm().catch(() => {});
+    }
+  }, [
+    platform,
+    refreshWinget,
+    refreshSkipped,
+    refreshWindowsUpdates,
+    refreshApt,
+    refreshLinuxApps,
+    refreshSnap,
+    refreshNpm,
+  ]);
+```
+
+`refreshWindowsUpdates` bu etkiden önce tanımlıdır (`useCallback(..., [])`, kimliği sabit); tanımına dokunulmaz. Etkideki `.catch(() => {})` kardeş çağrılarındaki ile aynı biçimdedir: `refreshWindowsUpdates` hatayı kendi içinde yakaladığı için bu `catch` normalde hiç çalışmaz.
+
+Run: `npm test -- src/store.test.tsx 2>&1 | tail -12`
+Expected: `Tests  9 passed (9)`; uyarı yok.
+
+- [ ] **Step 3: Tüm testleri koş ve derle**
+
+Run: `npm test 2>&1 | tail -10`
+Expected: `Test Files  18 passed (18)`, `Tests  77 passed (77)`; uyarı yok.
+
+Run: `npm run build 2>&1 | tail -8`
+Expected: `tsc` hata ve uyarı satırı yok; `✓ built in` satırı.
+
+- [ ] **Step 4: Commit**
+
+Run: `git status --short` — yalnız bu görevin dosyaları görünmeli; yabancı değişiklik varsa DUR (NEEDS_CONTEXT), hiçbir şey stage etme.
+Expected: listede yalnız `src/store.tsx` ve `src/store.test.tsx` vardır. Liste bundan farklıysa dur; hiçbir `git add` koşma.
+
+```bash
+git add src/store.tsx src/store.test.tsx
+git commit -m "feat(store): Windows Update taramasi acilista yapilir"
+```
+
+Run: `git log --oneline -1`
+Expected: `<kısa sha> feat(store): Windows Update taramasi acilista yapilir`.
+
+---
+
 ## Doğrulama Özeti
 
-Tüm npm komutları depo kökünden, Rust komutları `src-tauri/` dizininden koşar. Beklenen sayılar görev sırasına göredir (erken adımlar 1 → 3; Plan 1 bittikten sonra 2 → 4 → 5 → 6 → 7 → 8 → 9).
+Tüm npm komutları depo kökünden, Rust komutları `src-tauri/` dizininden koşar. Beklenen sayılar görev sırasına göredir (erken adımlar 1 → 3; Plan 1 bittikten sonra 2 → 4 → 5 → 6 → 7 → 8 → 9 → 10).
 
 | Görev | Ne doğrulanır | Komut → beklenen | Nerede |
 |---|---|---|---|
@@ -5146,8 +5329,9 @@ Tüm npm komutları depo kökünden, Rust komutları `src-tauri/` dizininden ko�
 | 7 | Esc ve dışarı tıklama (SkipModal, iptal menüsü); güncelleme bitince iptal menüsünün kapanması | `npm test` → `Tests  52 passed (52)` | yerelde |
 | 8 | Sürüm numarası ve sürüm notları | `npm test` → `Tests  59 passed (59)` | yerelde; elle kurulu .deb ile |
 | 9 | Elle güncelleme komutları | `npm test` → `Tests  74 passed (74)` | yerelde; elle Linux terminalinde |
+| 10 | Windows Update taraması açılışta yapılır (yalnız Windows'ta) | `npm test` → `Tests  77 passed (77)` | yerelde; elle Windows'ta açılış (kullanıcı) |
 
-Plan sonu: `npm test` → `Test Files  18 passed (18)`, `Tests  74 passed (74)`; `npm run build` temiz; `cd src-tauri && cargo build` uyarısız.
+Plan sonu: `npm test` → `Test Files  18 passed (18)`, `Tests  77 passed (77)`; `npm run build` temiz; `cd src-tauri && cargo build` uyarısız.
 
 ## Bu Planın Kapsamı Dışında
 
@@ -5156,5 +5340,4 @@ Plan sonu: `npm test` → `Test Files  18 passed (18)`, `Tests  74 passed (74)`;
 - Sürüm numarasının 0.6.0 yapılması, `CHANGELOG`'daki 0.6.0 tarihi, ROADMAP ve README güncellemesi — Plan 3.
 - Arka uç tarafı: `close-requested`/`exit_app`, `UpgradeOutcome`, tek komut kaydı, taramaların hata döndürmesi (D1, D2, D4.4, D5.1 arka uç) — Plan 1.
 - Durdurma tasarımı ve yetkili güncelleme akışı — Faz E.
-- Windows Update görünümünün liste kartına "Taranamadı" dalı eklenmez: spec D5.1 yalnız `WingetView` ve `AptView`'ı adlandırır; bu görünümde hata kartı ve "Henüz tarama yapılmadı" durumu yerinde kalır.
-- Windows Update taraması açılışta yapılmaz (yalnız "Tara" düğmesi); bu yüzden Windows'ta Genel Bakış başlığı o sayfa açılana kadar "1 kaynak henüz taranmadı" der. Açılışta tarama ayrı bir ürün kararıdır (kullanıcıya sorulacak); bu planda yapılmaz.
+- Windows Update görünümünün liste kartına "Taranamadı" dalı eklenmez: spec D5.1 yalnız `WingetView` ve `AptView`'ı adlandırır; bu görünümde hata kartı ve "Henüz tarama yapılmadı" durumu yerinde kalır. Görev 10'dan sonra "Henüz tarama yapılmadı" durumu açılış taraması yüzünden normal kullanımda görünmez; kodu yerinde kalır.
