@@ -1106,7 +1106,7 @@ pub async fn apt_list_upgrades() -> Result<Vec<AptPackage>, String> {
 - [ ] **Step 6: Derle ve test et**
 
 Run: `cargo test 2>&1 | grep -E "test result|^warning|^error"`
-Expected: `test result: ok. 52 passed; 0 failed` (Görev 2 sonundaki 51 + `computer_name_reads_first_nonempty_line`).
+Expected: `test result: ok. 54 passed; 0 failed` (Görev 2 sonundaki 53 + `computer_name_reads_first_nonempty_line`).
 
 - [ ] **Step 7: Commit**
 
@@ -1667,7 +1667,7 @@ pub async fn snap_refresh(app: AppHandle, pkgs: Vec<String>) -> Result<UpgradeOu
 ```
 
 Run: `cargo test 2>&1 | grep -E "test result|^warning|^error"`
-Expected: `test result: ok. 61 passed; 0 failed` (56 + 5).
+Expected: `test result: ok. 63 passed; 0 failed` (58 + 5).
 
 - [ ] **Step 7: Frontend tiplerini ve API'yi uyarla**
 
@@ -2033,7 +2033,7 @@ pub fn is_valid_winget_id(id: &str) -> bool {
 - [ ] **Step 6: Testleri çalıştır**
 
 Run: `bash -n src-tauri/resources/updateflow-helper && cargo test 2>&1 | grep -E "test result|^warning|^error"`
-Expected: `bash -n` çıktı vermez; `test result: ok. 65 passed; 0 failed` (61 + `leading_dash_is_rejected`, `helper_passes_packages_after_separator`, `winget_id_accepts_normal_ids`, `winget_id_rejects_option_like_or_malformed_ids`).
+Expected: `bash -n` çıktı vermez; `test result: ok. 67 passed; 0 failed` (63 + `leading_dash_is_rejected`, `helper_passes_packages_after_separator`, `winget_id_accepts_normal_ids`, `winget_id_rejects_option_like_or_malformed_ids`).
 
 - [ ] **Step 7: Windows komutlarında kimlik doğrulamasını kullan**
 
@@ -2544,7 +2544,7 @@ Tauri API'lerinden emin olmadığın bir şey olursa yerel kaynağı oku: `~/.ca
 - [ ] **Step 9: Derle ve tüm testleri koş**
 
 Run: `cargo build 2>&1 | tail -8 && cargo test 2>&1 | grep -E "test result|^warning|^error"`
-Expected: `Finished` ve uyarı yok; `test result: ok. 69 passed; 0 failed` (65 + 4).
+Expected: `Finished` ve uyarı yok; `test result: ok. 71 passed; 0 failed` (67 + 4).
 
 Ardından kilidi denetle:
 
