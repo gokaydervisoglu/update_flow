@@ -2977,7 +2977,7 @@ fn resolve_helper_path(override_path: Option<&str>, installed: bool) -> Result<S
     }
 ```
 Run: `cargo test polkit:: 2>&1 | grep -E "test result|^warning|^error"` ve `cargo test 2>&1 | grep -E "test result|^warning|^error"`
-Expected: `test result: ok. 11 passed; 0 failed` (9 + 2) ve lib hedefinde `test result: ok. 94 passed; 0 failed` (Görev 7 sonrası 92 + 2); bin hedefinde `3 passed`; `warning` ya da `error` satırı yok.
+Expected: `test result: ok. 13 passed; 0 failed` (9 + Görev 6'nın 2 testi + 2) ve lib hedefinde `test result: ok. 94 passed; 0 failed` (Görev 7 sonrası 92 + 2); bin hedefinde `3 passed`; `warning` ya da `error` satırı yok.
 
 - [ ] **Step 12: Commit (kalıntılar)**
 
