@@ -4377,7 +4377,7 @@ checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
 
 [[package]]
 name = "updateflow"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "dirs 5.0.1",
  "serde",

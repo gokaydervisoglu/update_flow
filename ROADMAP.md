@@ -1,101 +1,60 @@
 # UpdateFlow Yol Haritası
 
-Kullanıcı geri bildirimlerine göre planlanan geliştirmeler. Fazlar bağımsız
-teslim edilebilir; her faz sonunda çalışan bir sürüm etiketlenir.
+Kullanıcı geri bildirimlerine göre planlanan geliştirmeler. Her faz ayrı bir branch ve release ile teslim edilir (`D → E → F → G`).
 
 ---
 
-## Faz 1 — Güncelleme deneyimi iyileştirmeleri (v0.2.0)
+## Tamamlanan Fazlar (v0.1.0 – v0.6.0)
 
-### 1.1 Paket bazlı canlı durum takibi
-**Sorun:** Güncelleme sırasında çıktı yalnızca İşlem Günlüğü'nde akıyor; Uygulamalar
-panelinde hangi paketin işlendiği, hangilerinin bittiği görünmüyor.
-
-**Çözüm:**
-- **Backend:** "Tümünü güncelle" artık `winget upgrade --all` yerine paketleri
-  **sırayla** (`--id` ile tek tek) günceller. Böylece o an hangi paketin işlendiği
-  kesin olarak bilinir ve her geçişte yapılandırılmış bir Tauri olayı yayınlanır:
-  `update-status` → `{ id, status: "queued" | "running" | "success" | "failed", message? }`
-- Mevcut `update-log` akışından yüzde satırları yakalanıp aktif pakete bağlanır
-  (`update-progress` → `{ id, percent }`).
-- **Frontend (Uygulamalar paneli):** Her satırda durum rozeti:
-  - ⏳ *Sırada* → 🔄 *Güncelleniyor* (satır içi ilerleme çubuğu) → ✅ *Güncellendi* / ❌ *Başarısız*
-  - Başarısız satırda hata özeti (son hata satırı) gösterilir.
-  - Tamamlanan paketler listeden anında kaybolmaz; oturum boyunca "Bu oturumda
-    güncellendi" bölümünde kalır.
-- **Dashboard:** Çalışma bitince özet kartı: "5 paket güncellendi, 1 başarısız".
-
-**Dokunulacak dosyalar:** `src-tauri/src/commands.rs` (durum olayları, sıralı kuyruk),
-`src/store.tsx` (paket durum haritası), `src/components/WingetView.tsx`,
-`src/components/Dashboard.tsx`.
-
-### 1.2 Güncellemeyi iptal etme
-**Sorun:** "Tümünü Güncelle" başlatılınca durdurma imkânı yok.
-
-**Çözüm:**
-- **Backend:** Çalışan winget alt sürecinin tanıtıcısı Tauri managed state'te tutulur
-  (`Mutex<Option<Child>>` + iptal bayrağı `AtomicBool`). Yeni komut: `cancel_upgrade`.
-- İki kademe:
-  1. **Nazik iptal (varsayılan):** Mevcut paketin kurulumu bitirilir, kuyruktaki
-     paketlere geçilmez (yarım kurulum riski yok).
-  2. **Zorla durdur:** Aktif winget süreci `kill` edilir (o paketin kurulumu yarım
-     kalabilir; onay diyaloğunda uyarılır).
-- **Frontend:** Güncelleme sürerken Uygulamalar panelinde ve günlük ekranında
-  "İptal" butonu; iptal edilen paketler "Sırada" durumundan "İptal edildi"ye düşer.
-
-**Dokunulacak dosyalar:** `src-tauri/src/commands.rs`, `src-tauri/src/lib.rs`
-(state kaydı), `src/lib/api.ts`, `src/store.tsx`, ilgili görünümler.
-
-### 1.3 NVIDIA güncellemesi sonrası NVIDIA App'i otomatik aç
-- NVIDIA paketi (`Nvidia.App` / GeForce Experience) başarıyla güncellenince
-  NVIDIA App otomatik başlatılır
-  (`%ProgramFiles%\NVIDIA Corporation\NVIDIA App\CEF\NVIDIA App.exe`,
-  bulunamazsa Başlat menüsü araması üzerinden).
-- Sürücüler sekmesine ayrıca her zaman görünür bir **"NVIDIA App'i Aç"** butonu eklenir.
-- Davranış kapatılabilir: ayar anahtarı "NVIDIA güncellemesinden sonra uygulamayı aç".
-
-**Dokunulacak dosyalar:** `src-tauri/src/commands.rs` (`launch_nvidia_app`),
-`src/components/DriversView.tsx`.
+- **v0.1.0** — İlk sürüm: winget, Windows Update ve GPU sürücüleri.
+- **v0.2.0** — Paket bazlı canlı durum, kademeli iptal, oturum özeti, NVIDIA App otomasyonu.
+- **v0.3.0 / v0.3.5 / v0.4.0** — Linux desteği (`apt`, `snap`), `.deb`/AppImage paketleme, masaüstü Uygulamalar sekmesi ve askıya alma temeli.
+- **Faz A / B / C (v0.4.0 – v0.5.1)** — `winget pin`, paket atlama (`skip`), kalıcı atlama listesi, Windows sistem tepsisi ve masaüstü bildirimleri, uygulama simgeleri, platform bazlı iptal kontrolleri.
+- **Faz D (v0.6.0) — Güvenlik Ağı ve Kritik Hatalar:**
+  - Yalıtılmış `skip_list` testleri ve Frontend Vitest test altyapısı (CI dahil).
+  - Tarama zaman aşımı (`SCAN_TIMEOUT`), boru kilitlenmesini önleyen akış, başarısız taramaların dürüstçe raporlanması ("Taranamadı" ve Genel Bakış doğrulaması).
+  - Linux'ta X ile gerçek çıkış (tray yalnız Windows'ta), tek örnek kilidi, güncelleme sürerken kapatma onayı (`close-requested`), CSP politikası, argüman enjeksiyonu sertleştirmesi.
+  - Linux WebKitGTK + NVIDIA siyah kare çözümü (`WEBKIT_DISABLE_DMABUF_RENDERER`), seçilebilir ve kopyalanabilir İşlem Günlüğü.
+  - Kenar çubuğunda sürüm numarası ve sürüm notları, bölüm/satır bazında elle terminal komutları, açılışta Windows Update taraması.
+  - `npm Global` bölümünün kaldırılması; `LogContext` ayrımı ve `StoreContext` `useMemo` optimizasyonu.
 
 ---
 
-## Faz 2 — Bakım / Temizlik modülü (v0.3.0)
+## Faz E — Güvenli Durdurma ve Güvenilir Güncelleme Akışı (v0.7.0)
 
-Yeni kenar çubuğu sekmesi: **"Temizlik"**. İlke: **önce tara ve öner, kullanıcı
-seçmeden hiçbir şey silme.** Her kategori ne silineceğini açıkça gösterir.
+**Hedef:** Durdurmayı iki platformda olası en güvenli biçimde tasarlamak; Linux'taki yetkili güncelleme akışını arayüzün ömründen bağımsız ve kesintiye dayanıklı hale getirmek; güvenlik güncellemelerinin gerçekten kurulmasını sağlamak (#19).
 
-### Tarama kategorileri
-| Kategori | Yöntem | Yönetici? | Risk |
-|---|---|---|---|
-| Kullanıcı geçici dosyaları (`%TEMP%`) | Boyut taraması; kilitli dosyalar atlanır | Hayır | Düşük |
-| Sistem geçici dosyaları (`C:\Windows\Temp`) | Aynı | Evet | Düşük |
-| Windows Update önbelleği (`SoftwareDistribution\Download`) | `wuauserv` durdurularak temizlik | Evet | Orta |
-| Teslimat İyileştirme önbelleği | `Delete-DeliveryOptimizationCache` | Evet | Düşük |
-| Geri Dönüşüm Kutusu | `Clear-RecycleBin` | Hayır | Düşük |
-| Küçük resim (thumbnail) önbelleği | Explorer önbellek dosyaları | Hayır | Düşük |
-| DISM bileşen deposu | Önce `AnalyzeComponentStore` ile **öneri**, onayla `StartComponentCleanup` | Evet | Orta |
-
-### Akış
-1. **Tara:** Her kategori için PowerShell betiği JSON döndürür:
-   `{ category, sizeMb, itemCount, requiresAdmin, risk, description }`.
-2. **Öner:** Kartlarda kategori başına kazanılacak alan + toplam; "Önerilenleri seç"
-   yalnızca düşük riskli kategorileri işaretler.
-3. **Temizle:** Seçilenler sırayla çalışır, çıktı mevcut canlı günlüğe akar;
-   sonunda "X GB alan kazanıldı" özeti.
-- Yönetici gerektiren kategorilerde rozet gösterilir; temizlik `Start-Process -Verb RunAs`
-  ile UAC onayı alınarak yükseltilmiş PowerShell'de koşar.
-
-### Güvenlik ilkeleri
-- Kullanıcı belgelerine/profil verilerine (İndirilenler, tarayıcı profilleri vb.) **asla** dokunulmaz.
-- Varsayılan görünüm önizlemedir (ne silineceği listelenir), silme yalnızca açık onayla.
-- Her temizlik kategorisi bağımsız hata yönetimine sahiptir; biri başarısız olursa diğerleri sürer.
-
-**Yeni dosyalar:** `src-tauri/src/cleanup.rs`, `src/components/CleanupView.tsx`.
+- **E1 Linux yetkili güncelleme akışı:** arayüzden bağımsız oturum, günlük dosyası, yarım kalan durum için otomatik onarım (`dpkg --configure -a`), tek `pkexec` çağrısı; apt/dpkg hiçbir zaman `SIGKILL` ile öldürülmez ve etkileşimsiz mod zorunludur.
+- **E2 Linux durdurma:** varsayılan "kalan adımları atla" + onaylı nazik kesme; Linux'ta durdurma kontrollerinin açılması.
+- **E3 Windows durdurma:** mevcut üç iptal mekanizmasının, yalnız UpdateFlow'un başlattığı winget süreçlerini hedefleyecek şekilde sertleştirilmesi.
+- **E4 Güvenlik güncellemeleri (#19):** helper'ın apt stratejisi, geri bırakılan paketlerin belirlenmesi ve kopyalanabilir terminal komutuyla gösterilmesi.
+- **E5 Ortak arayüz:** iki platformda tutarlı etiketler, kademeler ve dürüst sonuç mesajları.
 
 ---
 
-## Faz 3 — Gelecek fikirleri (kapsam dışı, ihtiyaca göre)
-- Sistem tepsisi modu + zamanlanmış arka plan taraması ve Windows bildirimi
-- Güncelleme geçmişinin kalıcı saklanması (JSON dosyası) ve geçmiş ekranı
-- Paket sabitleme/hariç tutma listesi (`winget pin` entegrasyonu)
-- Otomatik güncelleme kanalı (Tauri updater + GitHub Releases)
+## Faz F — Windows 10 Uyumluluğu ve Winget Akışı (v0.8.0)
+
+**Hedef:** Uygulamanın Windows 10'da sorunsuz kurulması ve çalışması (#18); winget akışındaki tutarsızlıkların giderilmesi.
+
+- **F1 Kurulum:** WebView2 için `embedBootstrapper` ve VC++ runtime bağımlılığının CI'da doğrulanması.
+- **F2 winget sürümü ve yolu:** `winget --version` ayrıştırması, eski sürümlerde bayrak uyumluluğu ve PATH dışı fallback (`%LOCALAPPDATA%\Microsoft\WindowsApps`).
+- **F3 Dış bağlantılar:** `tauri-plugin-opener` ile harici bağlantıların açılması.
+- **F4 Windows Update kurulumu:** `UsoClient` yaklaşımının yeniden değerlendirilmesi.
+- **F5–F8 Winget akışı:** pin'li paketlerin baştan atlanması, uzun adlara dayanıklı tablo ayrıştırıcı, tekli güncellemede tam taramanın kaldırılması ve kurulu olmayan `Nvidia.App` için kurulum desteği.
+
+---
+
+## Faz G — Linux'ta Atlama ve Performans (v0.9.0)
+
+**Hedef:** Linux'a kalıcı atlama getirmek (#21) ve uygulama/paket taramasını hızlandırmak.
+
+- **G1 Kalıcı atlama:** Sistem Paketleri, Snap ve Uygulamalar tablolarında "Atla" ve Atlananlar modalı (arka uç komutları Faz D'den beri ortak kayıtlıdır).
+- **G2 `dpkg-query` optimizasyonu:** her `.desktop` dosyası için ayrı süreç yerine toplu sorgu ve yinelenen `apt list --upgradable` çağrısının kaldırılması.
+- **G3 İkon taraması:** eşleşmede erken çıkış ve tarama başına önbellek.
+
+---
+
+## Backlog (Kapsam Dışı)
+
+- Windows temizlik modülü ve ek güncelleme kaynağı araştırması (#14)
+- Otomatik uygulama güncelleme kanalı (Tauri updater) ve kalıcı güncelleme geçmişi

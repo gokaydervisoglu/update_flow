@@ -14,27 +14,21 @@ export interface ReleaseNotes {
  *
  * Bakım: yeni sürümde `package.json`, `src-tauri/tauri.conf.json` ve
  * `src-tauri/Cargo.toml` sürümü birlikte artar ve listeye yeni giriş eklenir.
- * Yayından önce `DOĞRULANACAK` işaretli satırlar kullanıcı tarafından doğrulanır.
  */
 export const CHANGELOG: ReleaseNotes[] = [
   {
-    // YER TUTUCU — 0.6.0 henüz yayınlanmadı. Kaynak: Faz D planları (BP = bu plan;
-    // P1 = docs/superpowers/plans/2026-11-23-phase-d1-backend-hardening.md).
     version: "0.6.0",
-    // DOĞRULANACAK (kullanıcı): tarih yer tutucudur; yayın günüyle değiştirilir (Plan 3).
-    date: "2026-11-23",
+    date: "2026-11-25",
     highlights: [
-      "Linux'taki siyah kare sorunu giderildi; İşlem Günlüğü fareyle seçilebilir ve \"Tümünü Kopyala\" düğmesiyle panoya kopyalanabilir.", // BP Görev 3, BP Görev 2.
-      "Başarısız bir tarama artık \"her şey güncel\" gibi gösterilmez; Genel Bakış yalnız güvenilir sayıları verir.", // BP Görev 5.
-      "Windows'ta Windows Update güncellemeleri de uygulama açılışında denetlenir; Genel Bakış, Windows Update sayfası açılmadan bütün kaynakların sonucunu gösterir.", // BP Görev 10.
-      "Güncelleme sürerken pencere kapatılmak istenirse uygulama önce onay sorar; Linux'ta X düğmesi uygulamadan gerçekten çıkarır.", // BP Görev 4 (onay); P1 Görev 7 (X ile çıkış).
-      "Aynı anda ikinci bir UpdateFlow açılmaya çalışılırsa açık pencere öne gelir.", // P1 Görev 7 (tek örnek).
-      "Kenar çubuğunda sürüm numarası ve sürüm notları; her bölümde, aynı işi terminalde elle yapmak için hazır komut.", // BP Görev 8, BP Görev 9.
-      // DOĞRULANACAK (kullanıcı): npm Global bölümünün kaldırılması Plan 3'te (henüz yazılmadı;
-      // karar: master spec D9). Üç dakika zaman aşımı: P1 Görev 2 (SCAN_TIMEOUT = 180 saniye).
-      "npm Global bölümü kaldırıldı; uzayan taramalar üç dakika sonra zaman aşımına uğrar ve hata olarak gösterilir.",
+      "Linux'taki siyah kare sorunu giderildi; İşlem Günlüğü fareyle seçilebilir ve \"Tümünü Kopyala\" düğmesiyle panoya kopyalanabilir.", // D6, D7.
+      "Başarısız bir tarama artık \"her şey güncel\" gibi gösterilmez; Genel Bakış yalnız güvenilir sayıları verir.", // D5.1–D5.3, D5.5.
+      "Windows'ta Windows Update güncellemeleri de uygulama açılışında denetlenir; Genel Bakış, Windows Update sayfası açılmadan bütün kaynakların sonucunu gösterir.", // D5.2.
+      "Güncelleme sürerken pencere kapatılmak istenirse uygulama önce onay sorar; Linux'ta X düğmesi uygulamadan gerçekten çıkarır.", // D2.
+      "Aynı anda ikinci bir UpdateFlow açılmaya çalışılırsa açık pencere öne gelir.", // D2 (tek örnek).
+      "Kenar çubuğunda sürüm numarası ve sürüm notları; her bölümde, aynı işi terminalde elle yapmak için hazır komut.", // Sürüm notları, elle komutlar.
+      "npm Global bölümü kaldırıldı; uzayan taramalar üç dakika sonra zaman aşımına uğrar ve hata olarak gösterilir.", // D9, D3.3.
     ],
-  }, // Kaynak: Faz D planları (madelerin yanındaki yorumlar); tarih ve npm maddesi DOĞRULANACAK.
+  }, // Kaynak: Faz D (D0–D10, feat/phase-d-critical-fixes).
   {
     version: "0.5.1",
     date: "2026-09-01",
