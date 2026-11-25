@@ -189,6 +189,8 @@ pub fn run_scan(mut cmd: Command, label: &str, timeout: Duration) -> Result<Scan
     })
 }
 
+// Windows'ta yalnız testlerde kullanılır (Linux taramaları her derlemede kullanır).
+#[cfg_attr(windows, allow(dead_code))]
 /// Çıkış kodu sıfır değilse kullanıcıya gösterilebilecek bir hata döner.
 pub fn require_success(label: &str, out: &ScanOutput) -> Result<(), String> {
     if out.success() {

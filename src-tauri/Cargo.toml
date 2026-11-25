@@ -16,6 +16,8 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
 tauri-plugin-os = "2"
 tauri-plugin-notification = "2"
+# 2.5.x sürümleri tauri ^2.12 ister; proje 2.11.2'de kilitli (Tauri yükseltmesi ayrı bir iş).
+tauri-plugin-single-instance = ">=2.4.5, <2.5.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 dirs = "5"

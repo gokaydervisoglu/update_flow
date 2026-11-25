@@ -281,6 +281,15 @@ pub fn is_valid_winget_id(id: &str) -> bool {
         && !id.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
+/// Liste taramasının başarısız sayılıp sayılmayacağı.
+///
+/// winget "güncelleme yok" durumunda sürümüne göre sıfır olmayan çıkış kodu
+/// verebilir. Bu yüzden tarama yalnız stderr'e hata yazılmış ve hiç paket
+/// çözümlenememişse başarısız sayılır; kısmi sonuç varsa elde olan kullanılır.
+pub fn is_failed_scan(success: bool, stderr: &str, parsed_count: usize) -> bool {
+    !success && parsed_count == 0 && !stderr.trim().is_empty()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -430,5 +439,26 @@ Microsoft.Edge            120.0.2210.91
         assert!(!is_valid_winget_id("a b"));
         assert!(!is_valid_winget_id("satir\nsonu"));
         assert!(!is_valid_winget_id(&"x".repeat(201)));
+    }
+
+    #[test]
+    fn scan_is_not_failed_when_process_succeeded() {
+        assert!(!is_failed_scan(true, "uyarı", 0));
+    }
+
+    #[test]
+    fn scan_is_not_failed_without_stderr_even_on_nonzero_exit() {
+        // "Güncelleme yok" durumu: çıkış kodu sıfır olmayabilir, stderr boş.
+        assert!(!is_failed_scan(false, "  \n", 0));
+    }
+
+    #[test]
+    fn scan_is_failed_on_nonzero_exit_with_stderr_and_no_packages() {
+        assert!(is_failed_scan(false, "winget: kaynak açılamadı", 0));
+    }
+
+    #[test]
+    fn partial_results_are_kept() {
+        assert!(!is_failed_scan(false, "bir kaynak açılamadı", 3));
     }
 }
