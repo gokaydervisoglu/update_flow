@@ -42,9 +42,13 @@ fn helper_path() -> Result<String, String> {
     )
 }
 
-/// Bir paket adının güvenli olduğunu doğrular. Komut enjeksiyonunu önler.
+/// Bir paket adının güvenli olduğunu doğrular. Komut satırı argümanı
+/// enjeksiyonunu önler: ad boş olamaz, `-` ile başlayamaz (yoksa apt/snap
+/// onu seçenek sanır) ve yalnız harf, rakam, nokta, alt çizgi, tire, artı
+/// içerebilir.
 fn is_valid_pkg(name: &str) -> bool {
     !name.is_empty()
+        && !name.starts_with('-')
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+'))
@@ -271,5 +275,69 @@ mod tests {
             message: None,
         };
         assert_eq!(serde_json::to_string(&ok).unwrap(), r#"{"status":"success"}"#);
+    }
+
+    #[test]
+    fn leading_dash_is_rejected() {
+        // "-" ile başlayan ad apt/snap tarafından seçenek sanılır.
+        assert!(!is_valid_pkg("--purge"));
+        assert!(!is_valid_pkg("-rf"));
+        assert!(!is_valid_pkg("-"));
+        assert!(is_valid_pkg("libgtk-3-0t64"));
+        assert!(is_valid_pkg("linux-firmware-amd-graphics"));
+    }
+
+    /// Gerçek helper betiğini sahte `apt-get` ile çalıştırır: paket adları `--`
+    /// ayırıcısından sonra iletilir, `-` ile başlayan ad hiç iletilmez.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn helper_passes_packages_after_separator() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("updateflow-helper-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("apt-get-args.log");
+
+        // Sahte apt-get: aldığı argümanları dosyaya yazar.
+        let fake = format!("#!/bin/sh\nprintf '%s\\n' \"$@\" >> {}\n", log.display());
+        let fake_path = dir.join("apt-get");
+        std::fs::write(&fake_path, fake).unwrap();
+        std::fs::set_permissions(&fake_path, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let helper =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/updateflow-helper");
+        let path_env = format!(
+            "{}:{}",
+            dir.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let run = |pkg: &str| {
+            std::process::Command::new("bash")
+                .arg(&helper)
+                .args(["apt-upgrade", pkg])
+                .env("PATH", &path_env)
+                .output()
+                .unwrap()
+        };
+
+        let ok = run("linux-firmware-amd-graphics");
+        assert!(
+            ok.status.success(),
+            "helper başarılı olmalı: {}",
+            String::from_utf8_lossy(&ok.stderr)
+        );
+        let args = std::fs::read_to_string(&log).unwrap();
+        assert!(
+            args.contains("--\nlinux-firmware-amd-graphics"),
+            "argümanlar: {args}"
+        );
+
+        let _ = std::fs::remove_file(&log);
+        let rejected = run("--purge");
+        assert_eq!(rejected.status.code(), Some(2));
+        assert!(!log.exists(), "reddedilen paket apt-get'e iletilmemeli");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

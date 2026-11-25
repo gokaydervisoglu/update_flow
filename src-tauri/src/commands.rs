@@ -8,7 +8,10 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
 
 use crate::powershell::{hidden_command, json_as_array, run_powershell};
-use crate::winget::{clean_log_line, extract_percent, parse_pin_list, parse_upgrade_table, WingetPackage};
+use crate::winget::{
+    clean_log_line, extract_percent, is_valid_winget_id, parse_pin_list, parse_upgrade_table,
+    WingetPackage,
+};
 
 /// Süren güncelleme kuyruğunun paylaşılan durumu: iptal/atlama bayrakları ve
 /// aktif winget alt sürecinin tanıtıcısı (zorla durdurma için).
@@ -87,6 +90,9 @@ const WINGET_COMMON_ARGS: &[&str] = &[
 /// Bir paketi askıya alır. `winget upgrade --all` bu paketi atlar.
 #[tauri::command]
 pub async fn winget_pin_add(id: String) -> Result<(), String> {
+    if !is_valid_winget_id(&id) {
+        return Err(format!("Geçersiz paket kimliği reddedildi: {id}"));
+    }
     tauri::async_runtime::spawn_blocking(move || {
         let out = hidden_command("winget")
             .args(["pin", "add", "--id", &id])
@@ -110,6 +116,9 @@ pub async fn winget_pin_add(id: String) -> Result<(), String> {
 /// Askıdaki paketi sürdürür (pin'i kaldırır).
 #[tauri::command]
 pub async fn winget_pin_remove(id: String) -> Result<(), String> {
+    if !is_valid_winget_id(&id) {
+        return Err(format!("Geçersiz paket kimliği reddedildi: {id}"));
+    }
     tauri::async_runtime::spawn_blocking(move || {
         let out = hidden_command("winget")
             .args(["pin", "remove", "--id", &id])
@@ -212,6 +221,11 @@ fn add_to_skip_list(app: &AppHandle, id: &str, name: &str, reason: &str) {
 #[tauri::command]
 pub async fn winget_upgrade(app: AppHandle, ids: Vec<String>) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        for id in &ids {
+            if !is_valid_winget_id(id) {
+                return Err(format!("Geçersiz paket kimliği reddedildi: {id}"));
+            }
+        }
         let state = app.state::<UpgradeState>();
         let state = state.inner();
         state.cancel_requested.store(false, Ordering::SeqCst);

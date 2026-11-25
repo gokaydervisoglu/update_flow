@@ -270,6 +270,17 @@ pub fn parse_pin_list(output: &str) -> Vec<String> {
     ids
 }
 
+/// winget paket kimliğinin komut satırı argümanı olarak güvenli olduğunu doğrular.
+///
+/// Kimlik boş olamaz, `-` ile başlayamaz (yoksa winget onu seçenek sanır),
+/// boşluk ya da kontrol karakteri içeremez ve en fazla 200 karakterdir.
+pub fn is_valid_winget_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 200
+        && !id.starts_with('-')
+        && !id.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -401,5 +412,23 @@ Microsoft.Edge            120.0.2210.91
 2 pinned packages.";
         let ids = parse_pin_list(sample);
         assert_eq!(ids, vec!["Microsoft.Edge"]);
+    }
+
+    #[test]
+    fn winget_id_accepts_normal_ids() {
+        assert!(is_valid_winget_id("Microsoft.Edge"));
+        assert!(is_valid_winget_id("Git.Git"));
+        assert!(is_valid_winget_id("Nvidia.App"));
+        assert!(is_valid_winget_id("X"));
+    }
+
+    #[test]
+    fn winget_id_rejects_option_like_or_malformed_ids() {
+        assert!(!is_valid_winget_id(""));
+        assert!(!is_valid_winget_id("-uninstall-previous"));
+        assert!(!is_valid_winget_id("--id"));
+        assert!(!is_valid_winget_id("a b"));
+        assert!(!is_valid_winget_id("satir\nsonu"));
+        assert!(!is_valid_winget_id(&"x".repeat(201)));
     }
 }

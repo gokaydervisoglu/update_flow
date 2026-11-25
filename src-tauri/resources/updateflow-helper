@@ -4,8 +4,11 @@
 # betik. apt ve snap güncellemelerini güvenli biçimde gerçekleştirir.
 #
 # Güvenlik:
-#   - Paket adları Rust tarafında regex ile doğrulanır (^[a-zA-Z0-9._+-]+$;
-#     npm belirtimleri için @ ve / da kabul edilir).
+#   - Paket adları Rust tarafında doğrulanır: '-' ile başlamaz, yalnız
+#     [a-zA-Z0-9._+-] içerir (npm belirtimleri için @ ve / da kabul edilir).
+#     Betik aynı kuralı kendisi de uygular (savunma derinliği).
+#   - Paket adları her komuta "--" ayırıcısından sonra geçirilir; hiçbir ad
+#     seçenek olarak okunamaz.
 #   - Betik `set -euo pipefail` ile katı modda çalışır; hata durumunda durur.
 #   - Betik yalnızca `apt-upgrade`, `snap-refresh` ve `npm-upgrade` alt
 #     komutlarını kabul eder; başka hiçbir komut çalıştırmaz.
@@ -28,6 +31,13 @@ shift || true
 
 case "$ACTION" in
   apt-upgrade)
+    # Paket adları '-' ile başlayamaz; aksi halde apt onu seçenek sanır.
+    for pkg in "$@"; do
+      case "$pkg" in
+        -*) echo "✖ Geçersiz paket adı: $pkg" >&2; exit 2 ;;
+      esac
+    done
+
     # Önce paket listesini güncelle, sonra yükselt.
     echo "▶ Paket listesi güncelleniyor (apt update)…"
     apt-get update
@@ -36,7 +46,8 @@ case "$ACTION" in
       echo "▶ Paketler yükseltiliyor: $*"
       # --only-upgrade: yeni paket kurulmasını engeller, yalnızca mevcut
       # paketleri yükseltir. Daha güvenli ve öngörülebilir.
-      apt-get install -y --only-upgrade --no-install-recommends "$@"
+      # "--" ayırıcısı: paket adları hiçbir zaman seçenek olarak okunmaz.
+      apt-get install -y --only-upgrade --no-install-recommends -- "$@"
     else
       echo "▶ Tüm paketler yükseltiliyor (apt upgrade)…"
       apt-get upgrade -y --no-install-recommends
@@ -48,13 +59,18 @@ case "$ACTION" in
     ;;
 
   snap-refresh)
+    for pkg in "$@"; do
+      case "$pkg" in
+        -*) echo "✖ Geçersiz paket adı: $pkg" >&2; exit 2 ;;
+      esac
+    done
     if ! command -v snap >/dev/null 2>&1; then
       echo "✖ snap kurulu değil." >&2
       exit 1
     fi
     if [ "$#" -gt 0 ]; then
       echo "▶ Snap'ler yenileniyor: $*"
-      snap refresh "$@"
+      snap refresh -- "$@"
     else
       echo "▶ Tüm snap'ler yenileniyor…"
       snap refresh
