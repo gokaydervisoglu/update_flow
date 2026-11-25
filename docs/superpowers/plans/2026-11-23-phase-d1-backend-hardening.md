@@ -2209,7 +2209,201 @@ git add src-tauri/src/linux/stream.rs src-tauri/src/linux/mod.rs src-tauri/src/l
 git commit -m "fix(linux): tamponlu akis, eszamanli stderr, surec temizligi"
 ```
 
-Not (denetleyici, 25.11.2026): bu dalda Görev 4 iki commit'le uygulandı — `dab38de` (ilk sürüm) ve `a9ffb30` (inceleme düzeltmeleri; yalnız `process.rs` ve `stream.rs`). Bu bölümün kodu `a9ffb30` sonrası durumu gösterir.
+Not (denetleyici, 25.11.2026): bu dalda Görev 4 iki commit'le uygulandı — `dab38de` (ilk sürüm) ve `a9ffb30` (inceleme düzeltmeleri; yalnız `process.rs` ve `stream.rs`). Bu bölümün kodu `a9ffb30` sonrası durumu gösterir. 11–12. adımlar o düzeltme turunun yeniden incelemesinden çıkan kalıntılardır.
+
+- [ ] **Step 11: İnceleme kalıntıları**
+
+Düzeltme turunun yeniden incelemesinde Critical/Important çıkmadı; üç Minor bildirildi. Aynı sınıftaki dördüncü noktayı ve `stderr_kind`'in kaçırdığı üç hata biçimini denetleyici ekledi. Değişiklikler test kodu, bir belge yorumu ve sınıflandırıcı; hangi satırların günlüğe düştüğü değişmez. Hepsi depo dışı bir kopyada sınandı (test sayısı aynı kalır; bozma denemelerinde yeni denetimler düşüyor).
+
+`linux/stream.rs` — test modundaki `stream_with_grace` belge yorumundaki şu satırı (`stream` bu yardımcıyı 5 saniyeyle çağırır; yorum yanlıştı):
+
+```rust
+    /// [`stream`] ile aynı; `grace` üretimdeki 2 saniye yerine testte kısadır.
+```
+
+şununla değiştir:
+
+```rust
+    /// [`stream`] ile aynı; bekleme süresi (`grace`) üretimdeki 2 saniyeden bağımsız seçilir.
+```
+
+`linux/stream.rs` — `read_error_stops_the_child` testindeki ve `process.rs` — `scan_times_out_and_kills_slow_command` testindeki şu iki satırı:
+
+```rust
+            .args(["-c", "sleep 30"])
+```
+
+```rust
+        let script = format!("echo $$ > '{}'; sleep 30", pid_file.display());
+```
+
+sırasıyla şunlarla değiştir:
+
+```rust
+            .args(["-c", "exec sleep 30"])
+```
+
+```rust
+        let script = format!("echo $$ > '{}'; exec sleep 30", pid_file.display());
+```
+
+`exec` neden: bu makinede `sh` (dash) tek komutluk `-c` dizisinde bile komutu alt süreç olarak açıyor. Test `sh`'ı öldürünce `sleep 30` yetim kalıp 30 saniye sürüyor (`process.rs` testinde her koşuda; `stream.rs` testinde yarış, nadiren). `exec` ile `sh` yerini `sleep`'e bırakır: öldürülen süreç uykuda olanın kendisidir. `$$` değişmez, yani PID dosyasına yazılan sayı artık `sleep`'in.
+
+`linux/stream.rs` — `stream_drops_stderr_written_after_it_returned` testinin tamamını (`#[cfg(unix)]` satırından başlar):
+
+```rust
+    #[cfg(unix)]
+    #[test]
+    fn stream_drops_stderr_written_after_it_returned() {
+        // Boruyu tutan torun süreç, akış bittikten sonra stderr'e yazar.
+        let flag = std::env::temp_dir().join(format!(
+            "updateflow-stream-late-{}.flag",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&flag);
+        let script = format!(
+            "echo erken >&2; (while [ ! -f '{}' ]; do sleep 0.05; done; echo gec >&2) &",
+            flag.display()
+        );
+        let (result, _, stderr) = stream_with_grace(&script, Duration::from_millis(300));
+        assert!(result.unwrap().success);
+        // Akış bitti; torun şimdi yazıyor. Yazdığı satır günlüğe düşmemeli.
+        std::fs::write(&flag, "").unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        let _ = std::fs::remove_file(&flag);
+        assert_eq!(*stderr.lock().unwrap(), ["erken"]);
+    }
+```
+
+şununla değiştir (yenilik: torun süreç yazdıktan sonra bir `done` işareti oluşturur; test bu işareti sınırlı süreyle bekler. İşaret gelmezse —yük altında torun henüz yazmamışsa— test artık boş geçmez):
+
+```rust
+    #[cfg(unix)]
+    #[test]
+    fn stream_drops_stderr_written_after_it_returned() {
+        // Boruyu tutan torun süreç, akış bittikten sonra stderr'e yazar.
+        let dir = std::env::temp_dir();
+        let flag = dir.join(format!("updateflow-stream-late-{}.flag", std::process::id()));
+        let done = dir.join(format!("updateflow-stream-late-{}.done", std::process::id()));
+        let _ = std::fs::remove_file(&flag);
+        let _ = std::fs::remove_file(&done);
+        let script = format!(
+            "echo erken >&2; (while [ ! -f '{}' ]; do sleep 0.05; done; echo gec >&2; touch '{}') &",
+            flag.display(),
+            done.display()
+        );
+        let (result, _, stderr) = stream_with_grace(&script, Duration::from_millis(300));
+        assert!(result.unwrap().success);
+        // Akış bitti; torun şimdi yazıyor. Yazdığı satır günlüğe düşmemeli.
+        std::fs::write(&flag, "").unwrap();
+        // Denetim: torun gerçekten yazmadıysa (yük, yavaş makine) test boş geçer.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(done.exists(), "torun süreç geç satırı yazmadı");
+        std::thread::sleep(Duration::from_millis(500));
+        let _ = std::fs::remove_file(&flag);
+        let _ = std::fs::remove_file(&done);
+        assert_eq!(*stderr.lock().unwrap(), ["erken"]);
+    }
+```
+
+`process.rs` — `stderr_kind` işlevini belge yorumuyla birlikte:
+
+```rust
+/// stderr'e yazılan bir satırın günlük türü. Satır geldiğinde komutun başarılı
+/// olup olmayacağı bilinmez: hata gibi görünenler "error", uyarı ve bildirimler
+/// "info" sayılır. Kesin kararı süreç bitince çağıran verir.
+pub fn stderr_kind(line: &str) -> &'static str {
+    let lower = line.to_lowercase();
+    let looks_like_error = lower.starts_with("e:")
+        || lower.starts_with("err")
+        || lower.contains("error")
+        || lower.contains("err!")
+        || lower.contains("fatal")
+        || line.starts_with('✖');
+    if looks_like_error {
+        "error"
+    } else {
+        "info"
+    }
+}
+```
+
+şununla değiştir (yeni: kabuğun sinyal ölümü bildirimleri ve dpkg'ın bağımlılık hatası):
+
+```rust
+/// stderr'e yazılan bir satırın günlük türü. Satır geldiğinde komutun başarılı
+/// olup olmayacağı bilinmez: hata gibi görünenler "error", uyarı ve bildirimler
+/// "info" sayılır. Kesin kararı süreç bitince çağıran verir.
+pub fn stderr_kind(line: &str) -> &'static str {
+    let lower = line.to_lowercase();
+    let looks_like_error = lower.starts_with("e:")
+        || lower.starts_with("err")
+        || lower.contains("error")
+        || lower.contains("err!")
+        || lower.contains("fatal")
+        || lower.contains("killed")
+        || lower.contains("segmentation fault")
+        || lower.contains("core dumped")
+        || lower.contains("dependency problems")
+        || line.starts_with('✖');
+    if looks_like_error {
+        "error"
+    } else {
+        "info"
+    }
+}
+```
+
+`process.rs` — test modundaki `stderr_kind_marks_error_looking_lines` testinin tamamını:
+
+```rust
+    #[test]
+    fn stderr_kind_marks_error_looking_lines() {
+        assert_eq!(stderr_kind("E: Unable to fetch some archives"), "error");
+        assert_eq!(stderr_kind("dpkg: error processing package foo (--install):"), "error");
+        assert_eq!(stderr_kind("npm error code EACCES"), "error");
+        assert_eq!(stderr_kind("npm ERR! command failed"), "error");
+        assert_eq!(stderr_kind("Error executing command as another user: Not authorized"), "error");
+        assert_eq!(stderr_kind("error: no snaps refreshed"), "error");
+        assert_eq!(stderr_kind("✖ snap kurulu değil."), "error");
+    }
+```
+
+şununla değiştir:
+
+```rust
+    #[test]
+    fn stderr_kind_marks_error_looking_lines() {
+        assert_eq!(stderr_kind("E: Unable to fetch some archives"), "error");
+        assert_eq!(stderr_kind("dpkg: error processing package foo (--install):"), "error");
+        assert_eq!(stderr_kind("npm error code EACCES"), "error");
+        assert_eq!(stderr_kind("npm ERR! command failed"), "error");
+        assert_eq!(stderr_kind("Error executing command as another user: Not authorized"), "error");
+        assert_eq!(stderr_kind("error: no snaps refreshed"), "error");
+        assert_eq!(stderr_kind("✖ snap kurulu değil."), "error");
+        assert_eq!(stderr_kind("Killed"), "error");
+        assert_eq!(stderr_kind("Segmentation fault (core dumped)"), "error");
+        assert_eq!(
+            stderr_kind("dpkg: dependency problems prevent configuration of foo:"),
+            "error"
+        );
+    }
+```
+Run: `cargo test stream:: 2>&1 | grep -E "test result|^warning|^error"` ve `cargo test process 2>&1 | grep -E "test result|^warning|^error"`
+Expected: `test result: ok. 15 passed; 0 failed` ve lib hedefinde `test result: ok. 17 passed; 0 failed` (bin hedefi `0 passed`); yeni test eklenmediği için sayılar değişmez; `warning`/`error` satırı yok.
+
+Run: `sleep 0.5; pgrep -fa '^sleep 30' || echo yok`
+Expected: `yok`.
+
+- [ ] **Step 12: Commit (kalıntılar)**
+
+```bash
+git add src-tauri/src/linux/stream.rs src-tauri/src/process.rs
+git commit -m "test: gec satir denetimi, exec sleep, stderr satir turleri (inceleme kalintilari)"
+```
 
 ---
 
