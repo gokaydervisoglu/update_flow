@@ -3867,13 +3867,17 @@ git commit -m "fix(lib): platform basina tek invoke_handler, tray yalniz Windows
 
 Düz `cargo run` `devUrl`'i (çalışmayan geliştirme sunucusunu) yükler ve üretim CSP'sini hiç denetlemez. Üretim CSP'si derleme sırasında yerleşik dosyalara işlenir; bu yüzden gömülü arayüzlü hata ayıklama derlemesi kullanılır.
 
+Her iki duman testinde de (denetleyici notu, 25.11.2026; her iki CSP depo dışı bir kopyada içerikle doğrulandı): uygulama `XDG_DATA_HOME` altına yönlendirilir, yani kullanıcının gerçek veri dizinlerine hiçbir şey yazılmaz (atlama listesi bu koşularda boş görünür; normaldir). Ekran görüntüsü **yalnız uygulamanın penceresi** alınır (`import -window "$WID"`), tüm masaüstü değil: kullanıcının diğer pencereleri görüntüye girmez. Pencere numarası ilk denemede boş çıkarsa iki saniye bekleyip `WID=…` satırını yinele.
+
 Run: (tek bash çağrısında; çıktıyı not et)
 
 ```bash
 cd /home/gokay/Desktop/Update-flow && npm run tauri build -- --debug --no-bundle 2>&1 | tail -3
-(src-tauri/target/debug/updateflow > /tmp/updateflow-csp-prod.log 2>&1 &)
+mkdir -p /tmp/updateflow-csp-data
+(XDG_DATA_HOME=/tmp/updateflow-csp-data src-tauri/target/debug/updateflow > /tmp/updateflow-csp-prod.log 2>&1 &)
 timeout 60 bash -c 'until xwininfo -root -tree 2>/dev/null | grep -q "UpdateFlow — Güncelleme Merkezi"; do sleep 2; done'; echo "exit=$?"
-import -window root /tmp/updateflow-csp-prod.png
+sleep 6
+WID=$(xwininfo -root -tree 2>/dev/null | grep '"UpdateFlow — Güncelleme Merkezi": ("updateflow" "Updateflow")' | awk '{print $1}' | head -1); import -window "$WID" /tmp/updateflow-csp-prod.png
 tail -5 /tmp/updateflow-csp-prod.log
 ```
 
@@ -3893,10 +3897,10 @@ Expected: ikinci komut çıktı vermez (süreç kalmadı).
 Run: (tek bash çağrısında; ilk derleme uzundur, çıktıyı not et)
 
 ```bash
-cd /home/gokay/Desktop/Update-flow && (npm run tauri dev > /tmp/updateflow-csp-dev.log 2>&1 &)
+cd /home/gokay/Desktop/Update-flow && (XDG_DATA_HOME=/tmp/updateflow-csp-data npm run tauri dev > /tmp/updateflow-csp-dev.log 2>&1 &)
 timeout 300 bash -c 'until xwininfo -root -tree 2>/dev/null | grep -q "UpdateFlow — Güncelleme Merkezi"; do sleep 3; done'; echo "exit=$?"
 sleep 8
-import -window root /tmp/updateflow-csp-dev.png
+WID=$(xwininfo -root -tree 2>/dev/null | grep '"UpdateFlow — Güncelleme Merkezi": ("updateflow" "Updateflow")' | awk '{print $1}' | head -1); import -window "$WID" /tmp/updateflow-csp-dev.png
 tail -8 /tmp/updateflow-csp-dev.log
 ```
 
