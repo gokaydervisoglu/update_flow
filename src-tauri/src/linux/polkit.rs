@@ -11,20 +11,35 @@
 //! Tek bir helper script + tek pkexec çağrısı = tek şifre diyaloğu. "Tümünü
 //! güncelle" birden fazla paket için bile sadece bir kez şifre sorulur.
 
+use serde::Serialize;
 use tauri::AppHandle;
 
-use super::stream;
+use super::stream::{self, StreamOutcome};
 
 /// Helper script'in kurulu olduğu yol. .deb paketiyle buraya kurulur.
 const HELPER_PATH: &str = "/usr/share/updateflow/updateflow-helper";
 
-/// Helper script'in yolunu çözer.
+/// Helper script'in yolunu döner. Kurulu değilse (.deb ile kurulmamışsa,
+/// ör. AppImage) yetkili güncelleme yapılamaz — bunu açıkça söyle.
 ///
 /// Geliştirme modunda (cargo run / tauri dev) helper /usr/share altında
 /// olmayabilir; `UPDATEFLOW_HELPER` ortam değişkeni kaynak ağaçtaki betiğe
-/// yönlendirme yapar. pkexec şifre diyaloğu yine açılır.
-fn helper_path() -> String {
-    std::env::var("UPDATEFLOW_HELPER").unwrap_or_else(|_| HELPER_PATH.to_string())
+/// yönlendirme yapar. Bu anahtar yalnız debug derlemelerinde okunur.
+fn helper_path() -> Result<String, String> {
+    #[cfg(debug_assertions)]
+    if let Ok(path) = std::env::var("UPDATEFLOW_HELPER") {
+        if !path.is_empty() {
+            return Ok(path);
+        }
+    }
+    if std::path::Path::new(HELPER_PATH).exists() {
+        return Ok(HELPER_PATH.to_string());
+    }
+    Err(
+        "Bu kurulum yetkili güncelleme yapamaz: updateflow-helper kurulu değil. \
+         Sistem paketlerini güncellemek için UpdateFlow'u .deb paketiyle kurun."
+            .to_string(),
+    )
 }
 
 /// Bir paket adının güvenli olduğunu doğrular. Komut enjeksiyonunu önler.
@@ -45,38 +60,89 @@ fn is_valid_npm_spec(spec: &str) -> bool {
         })
 }
 
+/// Yetkili güncelleme komutunun sonucu (arayüze dönen yapı).
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct UpgradeOutcome {
+    pub status: UpgradeStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+/// `success` (bitti), `failed` (hata ile bitti), `cancelled` (başlatılmadı).
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum UpgradeStatus {
+    Success,
+    Failed,
+    Cancelled,
+}
+
+// pkexec çıkış kodları (man pkexec): 126 = kimlik doğrulama diyaloğu
+// kapatıldı, 127 = yetki verilmedi ya da kimlik doğrulama yapılamadı.
+const PKEXEC_DISMISSED: i32 = 126;
+const PKEXEC_NOT_AUTHORIZED: i32 = 127;
+
+/// pkexec sürecinin sonucunu kullanıcıya gösterilecek sonuca çevirir.
+pub fn outcome_from_exit(outcome: StreamOutcome) -> UpgradeOutcome {
+    if outcome.success {
+        return UpgradeOutcome {
+            status: UpgradeStatus::Success,
+            message: None,
+        };
+    }
+    let (status, message) = match outcome.code {
+        Some(PKEXEC_DISMISSED) => (
+            UpgradeStatus::Cancelled,
+            "Şifre diyaloğu kapatıldı; güncelleme başlatılmadı.".to_string(),
+        ),
+        Some(PKEXEC_NOT_AUTHORIZED) => (
+            UpgradeStatus::Cancelled,
+            "Yetki verilmedi ya da kimlik doğrulama yapılamadı; güncelleme başlatılmadı."
+                .to_string(),
+        ),
+        code => (
+            UpgradeStatus::Failed,
+            format!(
+                "Güncelleme hata ile sonlandı (çıkış kodu {}).",
+                code.map(|c| c.to_string()).unwrap_or_else(|| "bilinmiyor".to_string())
+            ),
+        ),
+    };
+    UpgradeOutcome {
+        status,
+        message: Some(message),
+    }
+}
+
 /// Helper script'i pkexec ile root olarak çalıştırır ve çıktıyı arayüze akıtır.
 ///
 /// - `action`: helper alt komutu (`"apt-upgrade"` veya `"snap-refresh"`)
 /// - `pkgs`: güncellenecek paket adları; boşsa "tümü" anlamına gelir
 ///
 /// Paket adları doğrulanır; güvenli olmayan bir ad varsa işlem reddedilir.
-pub fn run_helper(app: &AppHandle, action: &str, pkgs: &[String]) -> Result<bool, String> {
-    // Paket adlarını doğrula — komut enjeksiyonuna karşı.
+pub fn run_helper(
+    app: &AppHandle,
+    action: &str,
+    pkgs: &[String],
+) -> Result<UpgradeOutcome, String> {
+    // Paket adlarını doğrula — komut satırı enjeksiyonuna karşı.
     for p in pkgs {
         if !is_valid_pkg(p) {
             return Err(format!("Geçersiz paket adı reddedildi: {p}"));
         }
     }
 
-    let path = helper_path();
-    if !std::path::Path::new(&path).exists() {
-        return Err(format!(
-            "Helper script bulunamadı: {path}. Uygulamanın .deb ile kurulu olduğundan emin olun."
-        ));
-    }
+    let path = helper_path()?;
 
-    // pkexec /usr/share/updateflow/updateflow-helper <action> [pkgs...]
-    let mut args: Vec<String> = vec![action.to_string()];
-    args.extend(pkgs.iter().cloned());
-    let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-
+    // pkexec <helper> <action> [paket…]
     // pkexec'in kendisi yardımcı programı çalıştırır; helper çıktısı pkexec'in
     // stdout'undan akar.
-    let mut pkexec_args: Vec<&str> = vec![path.as_str()];
-    pkexec_args.extend(arg_refs.iter());
+    let mut pkexec_args: Vec<&str> = vec![path.as_str(), action];
+    pkexec_args.extend(pkgs.iter().map(String::as_str));
 
-    Ok(stream::run_and_stream(app, "pkexec", &pkexec_args)?.success)
+    let outcome = stream::run_and_stream(app, "pkexec", &pkexec_args)?;
+    Ok(outcome_from_exit(outcome))
 }
 
 /// npm global paketlerini helper üzerinden root olarak günceller
@@ -94,12 +160,7 @@ pub fn run_npm_helper(app: &AppHandle, specs: &[String]) -> Result<bool, String>
         }
     }
 
-    let path = helper_path();
-    if !std::path::Path::new(&path).exists() {
-        return Err(format!(
-            "Helper script bulunamadı: {path}. Uygulamanın .deb ile kurulu olduğundan emin olun."
-        ));
-    }
+    let path = helper_path()?;
 
     let mut args: Vec<String> = vec!["npm-upgrade".to_string()];
     args.extend(specs.iter().cloned());
@@ -145,5 +206,70 @@ mod tests {
         assert!(!is_valid_pkg("@scope/pkg"));
         assert!(!is_valid_pkg("a/b"));
         assert!(is_valid_pkg("libgtk-3-0t64"));
+    }
+
+    use super::super::stream::StreamOutcome;
+
+    #[test]
+    fn exit_zero_is_success() {
+        let o = outcome_from_exit(StreamOutcome {
+            success: true,
+            code: Some(0),
+        });
+        assert_eq!(o.status, UpgradeStatus::Success);
+        assert!(o.message.is_none());
+    }
+
+    #[test]
+    fn dismissed_auth_is_cancelled() {
+        // man pkexec: 126 = kullanıcı kimlik doğrulama diyaloğunu kapattı.
+        let o = outcome_from_exit(StreamOutcome {
+            success: false,
+            code: Some(126),
+        });
+        assert_eq!(o.status, UpgradeStatus::Cancelled);
+        assert!(o.message.unwrap().contains("kapatıldı"));
+    }
+
+    #[test]
+    fn not_authorized_is_cancelled() {
+        // man pkexec: 127 = yetki verilmedi ya da kimlik doğrulama yapılamadı.
+        let o = outcome_from_exit(StreamOutcome {
+            success: false,
+            code: Some(127),
+        });
+        assert_eq!(o.status, UpgradeStatus::Cancelled);
+    }
+
+    #[test]
+    fn other_exit_codes_are_failed() {
+        let o = outcome_from_exit(StreamOutcome {
+            success: false,
+            code: Some(100),
+        });
+        assert_eq!(o.status, UpgradeStatus::Failed);
+        assert!(o.message.unwrap().contains("100"));
+        let killed = outcome_from_exit(StreamOutcome {
+            success: false,
+            code: None,
+        });
+        assert_eq!(killed.status, UpgradeStatus::Failed);
+    }
+
+    #[test]
+    fn outcome_serializes_in_camel_case() {
+        let cancelled = UpgradeOutcome {
+            status: UpgradeStatus::Cancelled,
+            message: Some("x".into()),
+        };
+        assert_eq!(
+            serde_json::to_string(&cancelled).unwrap(),
+            r#"{"status":"cancelled","message":"x"}"#
+        );
+        let ok = UpgradeOutcome {
+            status: UpgradeStatus::Success,
+            message: None,
+        };
+        assert_eq!(serde_json::to_string(&ok).unwrap(), r#"{"status":"success"}"#);
     }
 }

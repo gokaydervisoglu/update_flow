@@ -71,6 +71,14 @@ export interface SecurityCount {
   security: number;
 }
 
+/** Yetkili Linux güncellemesinin sonucu. */
+export type UpgradeStatus = "success" | "failed" | "cancelled";
+
+export interface UpgradeOutcome {
+  status: UpgradeStatus;
+  message?: string;
+}
+
 // ─── Ortak ─────────────────────────────────────────────────────────────────
 
 export interface SystemInfo {

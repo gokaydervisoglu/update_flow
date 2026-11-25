@@ -22,6 +22,7 @@ import type {
   SkipEntry,
   SnapPackage,
   SystemInfo,
+  UpgradeOutcome,
   WindowsUpdateItem,
   WingetPackage,
 } from "./types";
@@ -95,12 +96,13 @@ interface Store {
   busyIds: Set<string>;
   /** Windows: winget güncelleme (paket bazlı canlı durum). */
   upgrade: (ids: string[]) => Promise<void>;
-  /** Linux tek kaynak güncelleme (apt/snap/npm). privilege root ise pkexec. */
+  /** Linux tek kaynak güncelleme (apt/snap/npm). privilege root ise pkexec.
+   *  İşlem başlatılamadıysa null döner. */
   upgradeLinux: (
     source: "apt" | "snap" | "npm",
     pkgs: string[],
     privilege: LinuxPrivilege,
-  ) => Promise<void>;
+  ) => Promise<UpgradeOutcome | null>;
   /** Linux "Tümünü Güncelle": önce kullanıcı paketleri, sonra root paketleri. */
   upgradeAllLinux: () => Promise<void>;
 
@@ -560,31 +562,35 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       source: "apt" | "snap" | "npm",
       pkgs: string[],
       privilege: LinuxPrivilege,
-    ) => {
-      if (upgradingRef.current) return;
+    ): Promise<UpgradeOutcome | null> => {
+      if (upgradingRef.current) return null;
       upgradingRef.current = true;
       setUpgrading(true);
       setBusyIds(new Set(pkgs.length ? pkgs : ["__all__"]));
-      const label = source === "apt" ? "apt" : source === "snap" ? "snap" : "npm";
+      const label = source;
       pushLog(
         pkgs.length === 0
           ? `▶ ${label}: tüm paketler güncelleniyor${privilege === "root" ? " (şifre gerekli)…" : "…"}`
           : `▶ ${label}: ${pkgs.join(", ")}${privilege === "root" ? " (şifre gerekli)" : ""}`,
         "info",
       );
+      let result: UpgradeOutcome | null = null;
       try {
-        const ok =
+        const outcome: UpgradeOutcome =
           source === "apt"
             ? await api.aptUpgrade(pkgs)
             : source === "snap"
               ? await api.snapRefresh(pkgs)
-              : await api.npmUpgrade(pkgs);
-        pushLog(
-          ok
-            ? `✔ ${label} güncelleme tamamlandı.`
-            : `⚠ ${label} güncelleme tamamlandı ama uyarılar olabilir.`,
-          ok ? "done" : "error",
-        );
+              : { status: (await api.npmUpgrade(pkgs)) ? "success" : "failed" };
+        // Günlük gerçeği yazar: iptal "tamamlandı" diye gösterilmez.
+        if (outcome.status === "success") {
+          pushLog(`✔ ${label} güncelleme tamamlandı.`, "done");
+        } else if (outcome.status === "cancelled") {
+          pushLog(`⏹ ${label}: ${outcome.message ?? "güncelleme iptal edildi."}`, "info");
+        } else {
+          pushLog(`✖ ${label}: ${outcome.message ?? "güncelleme hata ile sonlandı."}`, "error");
+        }
+        result = outcome;
       } catch (e) {
         pushLog(`✖ ${label} hatası: ${errText(e)}`, "error");
       } finally {
@@ -598,22 +604,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         } else if (source === "snap") refreshSnap().catch(() => {});
         else refreshNpm().catch(() => {});
       }
+      return result;
     },
     [pushLog, refreshApt, refreshLinuxApps, refreshSnap, refreshNpm],
   );
 
   const upgradeAllLinux = useCallback(async () => {
     if (upgradingRef.current) return;
-    // Önce kullanıcı yetkisindeki (npm), sonra root gerektiren (apt, snap)
-    // kaynakları sırala. Root işlemleri tek bir pkexec diyalogunda birleştirme
-    // bu prototipte yapılmaz; her kaynak ayrı diyalog ister. apt tek diyalogda
-    // tüm paketleri güncellediği için sorun değil.
     const doNpm = npm && npm.length > 0;
     const doApt = apt && apt.length > 0;
     const doSnap = snap && snap.length > 0;
 
     if (doNpm) await upgradeLinux("npm", [], "user");
-    if (doApt) await upgradeLinux("apt", [], "root");
+    // Bir adım hata ile bittiğinde ya da şifre diyaloğu kapatıldığında zincir
+    // durur: sonraki kaynak için yeniden şifre sorulmaz.
+    if (doApt) {
+      const r = await upgradeLinux("apt", [], "root");
+      if (r && r.status !== "success") return;
+    }
     if (doSnap) await upgradeLinux("snap", [], "root");
   }, [npm, apt, snap, upgradeLinux]);
 

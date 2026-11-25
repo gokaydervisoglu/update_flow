@@ -16,6 +16,7 @@ import type {
   UpdateStatusEvent,
   UpdateProgressEvent,
   SkipEntry,
+  UpgradeOutcome,
 } from "../types";
 
 /** Runtime platform tespiti. Rust `std::env::consts::OS` üzerinden döner. */
@@ -70,12 +71,12 @@ export const api = {
   aptListUpgrades: () => invoke<AptPackage[]>("apt_list_upgrades"),
   aptSecurityCount: () => invoke<SecurityCount>("apt_security_count"),
   /** Boş liste → `apt upgrade` (tümü). pkexec ile şifre diyaloğu açar. */
-  aptUpgrade: (pkgs: string[]) => invoke<boolean>("apt_upgrade", { pkgs }),
+  aptUpgrade: (pkgs: string[]) => invoke<UpgradeOutcome>("apt_upgrade", { pkgs }),
   applicationListUpdates: () =>
     invoke<LinuxApplicationUpdate[]>("application_list_updates"),
   snapList: () => invoke<SnapPackage[]>("snap_list"),
   /** Boş liste → `snap refresh` (tümü). pkexec ile şifre diyaloğu açar. */
-  snapRefresh: (pkgs: string[]) => invoke<boolean>("snap_refresh", { pkgs }),
+  snapRefresh: (pkgs: string[]) => invoke<UpgradeOutcome>("snap_refresh", { pkgs }),
   npmListOutdated: () => invoke<NpmPackage[]>("npm_list_outdated"),
   /** Boş liste → tümü. Önek kullanıcıya aitse kullanıcı yetkisiyle; root'a
    *  aitse (apt npm, /usr) pkexec şifre diyaloğu ile günceller. */

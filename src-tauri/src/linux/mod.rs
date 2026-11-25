@@ -27,6 +27,7 @@ use self::system::LinuxSystemInfo;
 use self::apt::{parse_apt_list, AptPackage};
 use self::applications::{enrich_apt_updates, LinuxApplicationUpdate};
 use self::npm::{parse_npm_outdated, NpmPackage};
+use self::polkit::UpgradeOutcome;
 use self::snap::{parse_snap_list, SnapPackage};
 
 /// Bir komut çalıştırılabilir mi? Yoksa zarif bir hata döndür.
@@ -123,12 +124,10 @@ fn parse_security_count(stderr: &str) -> Result<SecurityCount, String> {
 /// apt paketlerini root olarak günceller. pkexec ile helper script çağrılır.
 /// `pkgs` boşsa `apt-get upgrade` (tümü) çalışır.
 #[tauri::command]
-pub async fn apt_upgrade(app: AppHandle, pkgs: Vec<String>) -> Result<bool, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        polkit::run_helper(&app, "apt-upgrade", &pkgs)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+pub async fn apt_upgrade(app: AppHandle, pkgs: Vec<String>) -> Result<UpgradeOutcome, String> {
+    tauri::async_runtime::spawn_blocking(move || polkit::run_helper(&app, "apt-upgrade", &pkgs))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Güncellenebilir GUI uygulamalarını listeler.
@@ -172,12 +171,10 @@ pub async fn snap_list() -> Result<Vec<SnapPackage>, String> {
 
 /// snap paketlerini root olarak günceller. pkexec ile helper çağrılır.
 #[tauri::command]
-pub async fn snap_refresh(app: AppHandle, pkgs: Vec<String>) -> Result<bool, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        polkit::run_helper(&app, "snap-refresh", &pkgs)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+pub async fn snap_refresh(app: AppHandle, pkgs: Vec<String>) -> Result<UpgradeOutcome, String> {
+    tauri::async_runtime::spawn_blocking(move || polkit::run_helper(&app, "snap-refresh", &pkgs))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 // ─── npm ───────────────────────────────────────────────────────────────────
