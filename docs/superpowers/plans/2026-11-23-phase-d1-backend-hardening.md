@@ -1780,8 +1780,7 @@ Test modunda `failure_message_truncates_long_line_to_300_chars` testinden önce 
     }
 ```
 
-Run: `cargo test stderr_kind 2>&1 | grep -E "test result|^warning|^error"`
-Expected: `test result: ok. 2 passed; 0 failed`.
+Testler 4. adımdan sonra koşar: 1. adımda eklenen test modu henüz derlenmiyor.
 
 - [ ] **Step 4: Akışı yeniden yaz**
 
@@ -2192,6 +2191,9 @@ Expected: yalnız `process.rs` (iki satır) ve `commands.rs` (iki satır: Window
 
 - [ ] **Step 8: Testlerin geçtiğini gör**
 
+Run: `cargo test stderr_kind 2>&1 | grep -E "test result|^warning|^error"`
+Expected: `test result: ok. 2 passed; 0 failed`.
+
 Run: `cargo test stream:: 2>&1 | grep -E "test result|^warning|^error"`
 Expected: `test result: ok. 15 passed; 0 failed` — `drops_empty_and_consecutive_duplicate_lines`, `finish_flushes_line_without_terminator`, `joins_line_split_across_chunks`, `joins_utf8_sequence_split_across_chunks`, `marks_progress_lines`, `read_error_stops_the_child`, `splits_on_newline_and_carriage_return`, `stream_does_not_deadlock_on_large_output`, `stream_does_not_wait_for_grandchild_holding_pipes`, `stream_drops_stderr_written_after_it_returned`, `stream_reports_failure`, `stream_reports_spawn_error`, `stream_returns_lines_and_exit_status`, `strips_control_characters_and_is_lossy_on_invalid_utf8`, `truncates_overlong_lines`. Toplam süre yaklaşık 1 saniyedir (zamanlama testleri üretimdeki 2 saniyelik süreyi kısaltır).
 
@@ -2206,6 +2208,8 @@ Expected: `test result: ok. 79 passed; 0 failed` (62 + 15 + 2); ayrıca bin hede
 git add src-tauri/src/linux/stream.rs src-tauri/src/linux/mod.rs src-tauri/src/linux/polkit.rs src-tauri/src/process.rs
 git commit -m "fix(linux): tamponlu akis, eszamanli stderr, surec temizligi"
 ```
+
+Not (denetleyici, 25.11.2026): bu dalda Görev 4 iki commit'le uygulandı — `dab38de` (ilk sürüm) ve `a9ffb30` (inceleme düzeltmeleri; yalnız `process.rs` ve `stream.rs`). Bu bölümün kodu `a9ffb30` sonrası durumu gösterir.
 
 ---
 
