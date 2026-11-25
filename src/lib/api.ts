@@ -1,6 +1,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { platform as tauriPlatform } from "@tauri-apps/plugin-os";
+import { getVersion } from "@tauri-apps/api/app";
 import type {
   WingetPackage,
   WindowsUpdateItem,
@@ -29,6 +30,16 @@ export async function detectPlatform(): Promise<Platform> {
   } catch {
     // Tarayıcı (vite dev) ortamında invoke çalışmaz → bilinmeyen.
     return "unknown";
+  }
+}
+
+/** Kurulu uygulamanın sürümü (`tauri.conf.json` → `version`). Okunamazsa
+ *  (tarayıcıda geliştirme modu) null. */
+export async function appVersion(): Promise<string | null> {
+  try {
+    return await getVersion();
+  } catch {
+    return null;
   }
 }
 

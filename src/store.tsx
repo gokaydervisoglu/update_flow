@@ -9,6 +9,7 @@ import {
 } from "react";
 import {
   api,
+  appVersion as readAppVersion,
   detectPlatform,
   onCloseRequested,
   onUpdateLog,
@@ -41,6 +42,8 @@ type LinuxPrivilege = "user" | "root";
 interface Store {
   // Platform
   platform: Platform;
+  /** Kurulu uygulamanın sürümü; okunamazsa (tarayıcıda geliştirme) null. */
+  appVersion: string | null;
 
   // ─── Windows ─────────────────────────────────────────────────────────────
   winget: WingetPackage[] | null;
@@ -148,6 +151,7 @@ const NVIDIA_SETTING_KEY = "updateflow.openNvidiaApp";
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [platform, setPlatform] = useState<Platform>("unknown");
+  const [appVersion, setAppVersion] = useState<string | null>(null);
 
   // Windows state
   const [winget, setWinget] = useState<WingetPackage[] | null>(null);
@@ -315,6 +319,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // Platform tespiti — uygulama açılışında bir kez.
   useEffect(() => {
     detectPlatform().then(setPlatform).catch(() => setPlatform("unknown"));
+  }, []);
+
+  // Kurulu uygulama sürümü — açılışta bir kez okunur (sürüm notları düğmesi).
+  useEffect(() => {
+    readAppVersion().then(setAppVersion).catch(() => {});
   }, []);
 
   // Statik bilgiler — platform'a göre. Windows'ta winget varlığı da saptanır.
@@ -716,6 +725,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     <StoreContext.Provider
       value={{
         platform,
+        appVersion,
         winget,
         wingetLoading,
         wingetError,

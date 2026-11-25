@@ -12,7 +12,7 @@ vi.mock("./store", () => ({
 /**
  * App içinde render olan bileşenlerin okuduğu store alanları:
  * AppShell: platform. WingetMissingBanner: wingetAvailable.
- * Sidebar: platform, winget, wu, linuxApps, apt, snap, npm, upgrading, sys.
+ * Sidebar: platform, appVersion, winget, wu, linuxApps, apt, snap, npm, upgrading, sys.
  * Dashboard (Windows dalı): winget, wingetLoading, wingetError, wu, wuLoading, wuError,
  *   gpus, sys, upgrading, upgrade, wingetVer, lastRun, pkgRun.
  * Dashboard (Linux dalı): apt, aptLoading, aptError, aptSec, linuxApps, linuxAppsLoading,
@@ -26,6 +26,7 @@ function setState(patch: Record<string, unknown> = {}) {
     platform: "unknown",
     wingetAvailable: null,
     // Sidebar
+    appVersion: null,
     winget: [],
     wu: [],
     linuxApps: [],

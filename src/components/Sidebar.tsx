@@ -1,3 +1,4 @@
+import { useRef, useState } from "react";
 import {
   LayoutDashboard,
   Package,
@@ -13,6 +14,7 @@ import {
 import type { ViewId } from "../types";
 import { useStore } from "../store";
 import { cx } from "./ui";
+import { ReleaseNotesDialog } from "./ReleaseNotesDialog";
 
 type NavItem = { id: ViewId; label: string; icon: typeof Package };
 
@@ -57,7 +59,12 @@ export function Sidebar({
   view: ViewId;
   onSelect: (v: ViewId) => void;
 }) {
-  const { platform, winget, wu, linuxApps, apt, snap, npm, upgrading, sys } = useStore();
+  const { platform, winget, wu, linuxApps, apt, snap, npm, upgrading, sys, appVersion } =
+    useStore();
+  const [notesOpen, setNotesOpen] = useState(false);
+  // Sürüm düğmesi ile sürüm notları penceresinin birlikte durduğu kap: dışarı tıklama
+  // kalıbı (Görev 7) bu kaptan dışarıyı "dışarı" sayar.
+  const notesRef = useRef<HTMLDivElement>(null);
 
   const items = navItems(platform);
 
@@ -124,6 +131,29 @@ export function Sidebar({
             <p>Derleme {sys.build}</p>
           ) : (
             <p>Çekirdek {sys.build}</p>
+          )}
+        </div>
+      )}
+
+      {/* Kurulu sürüm ve sürüm notları. Tarayıcıda (vite dev) sürüm okunamaz:
+          appVersion null olur ve düğme çizilmez. Düğme ile pencere tek bir kaptadır;
+          kap `display: contents` olduğundan düğme kenar çubuğunun esnek öğesi olarak
+          kalır (yerleşim değişmez). */}
+      {appVersion && (
+        <div ref={notesRef} className="contents">
+          <button
+            onClick={() => setNotesOpen(true)}
+            aria-label="Sürüm notları"
+            className="mt-3 w-full rounded-xl border border-slate-800/80 bg-slate-900/40 px-3 py-2 text-left text-xs text-slate-500 transition-colors hover:border-slate-600 hover:text-slate-300"
+          >
+            v{appVersion}
+          </button>
+          {notesOpen && (
+            <ReleaseNotesDialog
+              version={appVersion}
+              onClose={() => setNotesOpen(false)}
+              containerRef={notesRef}
+            />
           )}
         </div>
       )}

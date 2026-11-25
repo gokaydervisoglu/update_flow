@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => {
   return {
     // "unknown" → açılışta hiçbir tarama başlamaz.
     detectPlatform: resolved("unknown"),
+    // null → sürüm düğmesi çizilmez; mağaza testleri sürüme bakmaz.
+    appVersion: resolved(null),
     onUpdateLog: listening(),
     onUpdateStatus: listening(),
     onUpdateProgress: listening(),
@@ -46,6 +48,7 @@ const mocks = vi.hoisted(() => {
 
 vi.mock("./lib/api", () => ({
   api: mocks.api,
+  appVersion: mocks.appVersion,
   detectPlatform: mocks.detectPlatform,
   onUpdateLog: mocks.onUpdateLog,
   onUpdateStatus: mocks.onUpdateStatus,
