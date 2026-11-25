@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "UpdateFlow",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "identifier": "com.gokaydervisoglu.updateflow",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -24,7 +24,8 @@
       }
     ],
     "security": {
-      "csp": null,
+      "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src ipc: http://ipc.localhost",
+      "devCsp": "default-src 'self'; img-src 'self' asset: http://asset.localhost data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost ws://localhost:1420 http://localhost:1420",
       "assetProtocol": {
         "enable": true,
         "scope": [
@@ -56,7 +57,7 @@
     "linux": {
       "deb": {
         "depends": ["policykit-1", "apt"],
-        "recommends": ["snapd", "npm"],
+        "recommends": ["snapd"],
         "postInstallScript": "resources/postinst",
         "postRemoveScript": "resources/postrm",
         "files": {

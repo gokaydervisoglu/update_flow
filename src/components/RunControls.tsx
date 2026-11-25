@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Loader2,
   OctagonX,
@@ -10,17 +10,38 @@ import {
 } from "lucide-react";
 import { useStore } from "../store";
 import { Badge, Button } from "./ui";
+import { useEscape } from "../lib/useEscape";
 import type { PkgRunState } from "../types";
 
-/** Güncelleme sürerken görünen kademeli iptal butonu. */
+/** Güncelleme sürerken görünen kademeli iptal butonu. Menü açıkken Esc ve
+ *  menünün dışına basma kapatır (D5.6). */
 export function CancelButton() {
   const { upgrading, cancelling, cancel, killWinget } = useStore();
   const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const closeMenu = useCallback(() => setOpen(false), []);
+
+  // Kancalar erken dönüşten önce çağrılır.
+  useEscape(open, closeMenu);
+  // Dışarı tıklama kalıbı: hedef kökün içinde değilse menü kapanır.
+  useEffect(() => {
+    if (!open) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    return () => document.removeEventListener("mousedown", onMouseDown);
+  }, [open]);
+  // Güncelleme bitince bileşen null çizer ama `open` yerinde kalırdı: Esc ve
+  // dışarı tıklama dinleyicileri takılı kalır, sonraki güncelleme menü açık başlar.
+  useEffect(() => {
+    if (!upgrading) setOpen(false);
+  }, [upgrading]);
 
   if (!upgrading) return null;
 
   return (
-    <div className="relative">
+    <div className="relative" ref={rootRef}>
       <Button
         variant="danger"
         busy={cancelling}

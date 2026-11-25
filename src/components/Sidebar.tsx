@@ -1,3 +1,4 @@
+import { useRef, useState } from "react";
 import {
   LayoutDashboard,
   Package,
@@ -7,16 +8,18 @@ import {
   RefreshCw,
   Boxes,
   HardDrive,
-  Globe,
   AppWindow,
 } from "lucide-react";
 import type { ViewId } from "../types";
 import { useStore } from "../store";
 import { cx } from "./ui";
+import { ReleaseNotesDialog } from "./ReleaseNotesDialog";
 
 type NavItem = { id: ViewId; label: string; icon: typeof Package };
 
-/** Platform'a göre nav öğelerini döndürür. */
+/** Platform'a göre nav öğelerini döndürür. Platform henüz bilinmiyorsa
+ *  (açılış) yalnız ortak öğeler gösterilir: Windows menüsü bir Linux
+ *  makinesinde açılışta yanıp sönmez (D4.2). */
 function navItems(platform: string): NavItem[] {
   const common: NavItem[] = [
     { id: "dashboard", label: "Genel Bakış", icon: LayoutDashboard },
@@ -29,19 +32,22 @@ function navItems(platform: string): NavItem[] {
       { id: "linux-apps", label: "Uygulamalar", icon: AppWindow },
       { id: "apt", label: "Sistem Paketleri", icon: HardDrive },
       { id: "snap", label: "Snap", icon: Boxes },
-      { id: "npm", label: "npm Global", icon: Globe },
       common[1],
     ];
   }
 
-  // Windows (varsayılan)
-  return [
-    common[0],
-    { id: "winget", label: "Uygulamalar", icon: Package },
-    { id: "windows-update", label: "Windows Update", icon: MonitorCog },
-    { id: "drivers", label: "Sürücüler / GPU", icon: Cpu },
-    common[1],
-  ];
+  if (platform === "windows") {
+    return [
+      common[0],
+      { id: "winget", label: "Uygulamalar", icon: Package },
+      { id: "windows-update", label: "Windows Update", icon: MonitorCog },
+      { id: "drivers", label: "Sürücüler / GPU", icon: Cpu },
+      common[1],
+    ];
+  }
+
+  // Bilinmeyen platform (açılış) ve diğerleri: yalnız ortak öğeler.
+  return common;
 }
 
 export function Sidebar({
@@ -51,7 +57,12 @@ export function Sidebar({
   view: ViewId;
   onSelect: (v: ViewId) => void;
 }) {
-  const { platform, winget, wu, linuxApps, apt, snap, npm, upgrading, sys } = useStore();
+  const { platform, winget, wu, linuxApps, apt, snap, upgrading, sys, appVersion } =
+    useStore();
+  const [notesOpen, setNotesOpen] = useState(false);
+  // Sürüm düğmesi ile sürüm notları penceresinin birlikte durduğu kap: dışarı tıklama
+  // kalıbı (Görev 7) bu kaptan dışarıyı "dışarı" sayar.
+  const notesRef = useRef<HTMLDivElement>(null);
 
   const items = navItems(platform);
 
@@ -61,7 +72,6 @@ export function Sidebar({
       if (id === "linux-apps") return linuxApps?.length ?? 0;
       if (id === "apt") return apt?.length ?? 0;
       if (id === "snap") return snap?.length ?? 0;
-      if (id === "npm") return npm?.length ?? 0;
       return null;
     }
     // Windows
@@ -118,6 +128,29 @@ export function Sidebar({
             <p>Derleme {sys.build}</p>
           ) : (
             <p>Çekirdek {sys.build}</p>
+          )}
+        </div>
+      )}
+
+      {/* Kurulu sürüm ve sürüm notları. Tarayıcıda (vite dev) sürüm okunamaz:
+          appVersion null olur ve düğme çizilmez. Düğme ile pencere tek bir kaptadır;
+          kap `display: contents` olduğundan düğme kenar çubuğunun esnek öğesi olarak
+          kalır (yerleşim değişmez). */}
+      {appVersion && (
+        <div ref={notesRef} className="contents">
+          <button
+            onClick={() => setNotesOpen(true)}
+            aria-label="Sürüm notları"
+            className="mt-3 w-full rounded-xl border border-slate-800/80 bg-slate-900/40 px-3 py-2 text-left text-xs text-slate-500 transition-colors hover:border-slate-600 hover:text-slate-300"
+          >
+            v{appVersion}
+          </button>
+          {notesOpen && (
+            <ReleaseNotesDialog
+              version={appVersion}
+              onClose={() => setNotesOpen(false)}
+              containerRef={notesRef}
+            />
           )}
         </div>
       )}

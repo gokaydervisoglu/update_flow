@@ -4,11 +4,14 @@
 # betik. apt ve snap güncellemelerini güvenli biçimde gerçekleştirir.
 #
 # Güvenlik:
-#   - Paket adları Rust tarafında regex ile doğrulanır (^[a-zA-Z0-9._+-]+$;
-#     npm belirtimleri için @ ve / da kabul edilir).
+#   - Paket adları Rust tarafında doğrulanır: '-' ile başlamaz, yalnız
+#     [a-zA-Z0-9._+-] içerir. Betik aynı kuralı kendisi de uygular
+#     (savunma derinliği).
+#   - Paket adları her komuta "--" ayırıcısından sonra geçirilir; hiçbir ad
+#     seçenek olarak okunamaz.
 #   - Betik `set -euo pipefail` ile katı modda çalışır; hata durumunda durur.
-#   - Betik yalnızca `apt-upgrade`, `snap-refresh` ve `npm-upgrade` alt
-#     komutlarını kabul eder; başka hiçbir komut çalıştırmaz.
+#   - Betik yalnızca `apt-upgrade` ve `snap-refresh` alt komutlarını kabul
+#     eder; başka hiçbir komut çalıştırmaz.
 #
 # Kurulum: .deb paketiyle /usr/share/updateflow/updateflow-helper olarak kurulur
 # ve çalıştırma izni verilir (0755).
@@ -16,10 +19,8 @@
 # Kullanım:
 #   pkexec /usr/share/updateflow/updateflow-helper apt-upgrade [paket...]
 #   pkexec /usr/share/updateflow/updateflow-helper snap-refresh [paket...]
-#   pkexec /usr/share/updateflow/updateflow-helper npm-upgrade pkg@latest [pkg@latest...]
 #
 # Paket listesi boşsa "tümü" güncellenir (apt upgrade / snap refresh).
-# npm-upgrade için paket belirtimi zorunludur (ör. pkg@latest).
 
 set -euo pipefail
 
@@ -28,6 +29,13 @@ shift || true
 
 case "$ACTION" in
   apt-upgrade)
+    # Paket adları '-' ile başlayamaz; aksi halde apt onu seçenek sanır.
+    for pkg in "$@"; do
+      case "$pkg" in
+        -*) echo "✖ Geçersiz paket adı: $pkg" >&2; exit 2 ;;
+      esac
+    done
+
     # Önce paket listesini güncelle, sonra yükselt.
     echo "▶ Paket listesi güncelleniyor (apt update)…"
     apt-get update
@@ -36,7 +44,8 @@ case "$ACTION" in
       echo "▶ Paketler yükseltiliyor: $*"
       # --only-upgrade: yeni paket kurulmasını engeller, yalnızca mevcut
       # paketleri yükseltir. Daha güvenli ve öngörülebilir.
-      apt-get install -y --only-upgrade --no-install-recommends "$@"
+      # "--" ayırıcısı: paket adları hiçbir zaman seçenek olarak okunmaz.
+      apt-get install -y --only-upgrade --no-install-recommends -- "$@"
     else
       echo "▶ Tüm paketler yükseltiliyor (apt upgrade)…"
       apt-get upgrade -y --no-install-recommends
@@ -48,13 +57,18 @@ case "$ACTION" in
     ;;
 
   snap-refresh)
+    for pkg in "$@"; do
+      case "$pkg" in
+        -*) echo "✖ Geçersiz paket adı: $pkg" >&2; exit 2 ;;
+      esac
+    done
     if ! command -v snap >/dev/null 2>&1; then
       echo "✖ snap kurulu değil." >&2
       exit 1
     fi
     if [ "$#" -gt 0 ]; then
       echo "▶ Snap'ler yenileniyor: $*"
-      snap refresh "$@"
+      snap refresh -- "$@"
     else
       echo "▶ Tüm snap'ler yenileniyor…"
       snap refresh
@@ -62,43 +76,14 @@ case "$ACTION" in
     echo "✔ snap yenileme tamamlandı."
     ;;
 
-  npm-upgrade)
-    # npm global öneki root sahiplikli sistemlerde (ör. apt ile kurulu npm,
-    # önek /usr) paket kurulumu root yetkisi ister; kullanıcı modunda
-    # `npm install -g` EACCES ile başarısız olur. Betik root olarak çalıştığı
-    # için buradan npm root ile çağrılabilir.
-    NPM_BIN="$(command -v npm || true)"
-    if [ -z "$NPM_BIN" ]; then
-      # pkexec PATH'i güvenli bir küçüme indirger; bilinen konumları dene.
-      for candidate in /usr/bin/npm /usr/local/bin/npm; do
-        if [ -x "$candidate" ]; then
-          NPM_BIN="$candidate"
-          break
-        fi
-      done
-    fi
-    if [ -z "$NPM_BIN" ]; then
-      echo "✖ npm bulunamadı." >&2
-      exit 1
-    fi
-    if [ "$#" -eq 0 ]; then
-      echo "✖ npm-upgrade: en az bir paket belirtimi gerekli (ör. pkg@latest)." >&2
-      exit 2
-    fi
-    echo "▶ npm global paketler güncelleniyor: $*"
-    # Belirtimler Rust tarafında doğrulanır (enjekte koruması).
-    "$NPM_BIN" install -g "$@"
-    echo "✔ npm güncelleme tamamlandı."
-    ;;
-
   "")
-    echo "✖ Alt komut belirtilmedi. Kullanım: updateflow-helper <apt-upgrade|snap-refresh|npm-upgrade> [paket…]" >&2
+    echo "✖ Alt komut belirtilmedi. Kullanım: updateflow-helper <apt-upgrade|snap-refresh> [paket…]" >&2
     exit 2
     ;;
 
   *)
     echo "✖ Bilinmeyen alt komut: $ACTION" >&2
-    echo "  Geçerli alt komutlar: apt-upgrade, snap-refresh, npm-upgrade" >&2
+    echo "  Geçerli alt komutlar: apt-upgrade, snap-refresh" >&2
     exit 2
     ;;
 esac

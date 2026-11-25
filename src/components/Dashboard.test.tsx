@@ -1,0 +1,169 @@
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import type {
+  AptPackage,
+  LinuxApplicationUpdate,
+  RunSummary,
+  SnapPackage,
+  WingetPackage,
+  WindowsUpdateItem,
+} from "../types";
+import { Dashboard } from "./Dashboard";
+
+const mocks = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
+vi.mock("../store", () => ({ useStore: () => mocks.state }));
+
+const aptPkg = (name: string): AptPackage => ({
+  name,
+  current: "1",
+  available: "2",
+  origin: "jammy",
+  security: false,
+});
+
+const snapPkg: SnapPackage = { name: "firefox", publisher: "mozilla", current: "", available: "1" };
+
+const app = (name: string): LinuxApplicationUpdate => ({
+  name,
+  packageName: name,
+  current: "1",
+  available: "2",
+  origin: "jammy",
+  security: false,
+  source: "apt",
+  desktopId: `${name}.desktop`,
+  iconName: name,
+  iconPath: "",
+  summary: "",
+  categories: [],
+});
+
+const wingetPkg = (id: string): WingetPackage => ({
+  name: id,
+  id,
+  version: "1",
+  available: "2",
+  source: "winget",
+  iconPath: "lucide:package",
+});
+
+const wuItem = (kb: string): WindowsUpdateItem => ({
+  title: `Güncelleştirme ${kb}`,
+  kb,
+  sizeMb: 0,
+  severity: "",
+  mandatory: false,
+});
+
+/**
+ * Dashboard'un okuduğu store alanları.
+ * Dashboard (Windows dalı): platform, winget, wingetLoading, wingetError, wu, wuLoading,
+ *   wuError, gpus, sys, upgrading, upgrade, wingetVer, lastRun, pkgRun.
+ * LinuxDashboard: apt, aptLoading, aptError, aptSec, linuxApps, linuxAppsLoading,
+ *   linuxAppsError, snap, snapLoading, snapError, sys, upgrading, upgradeAllLinux.
+ * CancelButton (yalnız Windows dalında çizilir): upgrading, cancelling, cancel, killWinget.
+ */
+function setState(patch: Record<string, unknown> = {}) {
+  mocks.state = {
+    platform: "linux",
+    // Windows dalı + CancelButton
+    winget: [],
+    wingetLoading: false,
+    wingetError: null,
+    wu: [],
+    wuLoading: false,
+    wuError: null,
+    gpus: [],
+    sys: null,
+    upgrading: false,
+    upgrade: vi.fn(),
+    wingetVer: null,
+    lastRun: null,
+    pkgRun: {},
+    cancelling: false,
+    cancel: vi.fn(),
+    killWinget: vi.fn(),
+    // LinuxDashboard
+    apt: [],
+    aptLoading: false,
+    aptError: null,
+    aptSec: null,
+    linuxApps: [],
+    linuxAppsLoading: false,
+    linuxAppsError: null,
+    snap: [],
+    snapLoading: false,
+    snapError: null,
+    upgradeAllLinux: vi.fn(),
+    ...patch,
+  };
+}
+
+const renderDashboard = () => render(<Dashboard onNavigate={() => {}} />);
+
+describe("Dashboard — Linux (D5.2)", () => {
+  it("tüm kaynaklar boşsa Güncel rozeti ve Sistem güncel görünür mesajı", () => {
+    setState();
+    renderDashboard();
+    expect(screen.getByText("Güncel")).toBeInTheDocument();
+    expect(screen.getByText("Sistem güncel görünüyor.")).toBeInTheDocument();
+  });
+
+  it("apt taranamazsa Güncel denmez; başlık ve kart taranamadı der", () => {
+    setState({ apt: null, aptError: "apt: kilitli" });
+    renderDashboard();
+    expect(screen.queryByText("Güncel")).toBeNull();
+    expect(screen.getByText("1 kaynak taranamadı.")).toBeInTheDocument();
+    const aptCard = screen.getByText("Taranamadı").closest(".rounded-2xl");
+    expect(aptCard).toHaveClass("border-rose-500/30");
+  });
+
+  it("Uygulamalar henüz taranmadıysa Güncel denmez", () => {
+    setState({ linuxApps: null });
+    renderDashboard();
+    expect(screen.queryByText("Güncel")).toBeNull();
+    expect(screen.getByText("1 kaynak henüz taranmadı.")).toBeInTheDocument();
+  });
+
+  it("başlıktaki toplam Uygulamalar'ı ayrı saymaz", () => {
+    setState({ linuxApps: [app("chrome"), app("code")], apt: [aptPkg("curl")], snap: [snapPkg] });
+    renderDashboard();
+    expect(screen.getByText(/^2 bekleyen güncelleme bulundu/)).toBeInTheDocument();
+    expect(screen.queryByText(/^4 bekleyen/)).toBeNull();
+  });
+
+  it("Uygulamalar kartı Sistem Paketleri'nin alt kümesi olduğunu söyler", () => {
+    setState();
+    renderDashboard();
+    expect(screen.getByText(/Sistem Paketleri'nin bir alt kümesi/)).toBeInTheDocument();
+  });
+});
+
+describe("Dashboard — Windows (D5.2, D5.3)", () => {
+  it("başlıktaki toplam yalnız winget paketlerini sayar; Windows Update sayılmaz", () => {
+    setState({
+      platform: "windows",
+      winget: [wingetPkg("Git.Git"), wingetPkg("VideoLAN.VLC")],
+      wu: [wuItem("KB1"), wuItem("KB2"), wuItem("KB3")],
+    });
+    renderDashboard();
+    expect(screen.getByText("2 bekleyen güncelleme bulundu.")).toBeInTheDocument();
+    expect(screen.queryByText(/^5 bekleyen/)).toBeNull();
+  });
+
+  it("Windows Update henüz taranmadıysa Güncel denmez", () => {
+    setState({ platform: "windows", wu: null });
+    renderDashboard();
+    expect(screen.queryByText("Güncel")).toBeNull();
+    expect(screen.getByText("1 kaynak henüz taranmadı.")).toBeInTheDocument();
+    expect(screen.getByText("Tara")).toBeInTheDocument();
+  });
+
+  it("Son çalıştırma kartı atlananları rozetle gösterir; işlem yapılmadı yazmaz", () => {
+    const lastRun: RunSummary = { success: 0, failed: 0, cancelled: 0, skipped: 2, finishedAt: 1 };
+    setState({ platform: "windows", lastRun });
+    renderDashboard();
+    expect(screen.getByText("2 atlandı")).toBeInTheDocument();
+    expect(screen.queryByText("işlem yapılmadı")).toBeNull();
+  });
+});

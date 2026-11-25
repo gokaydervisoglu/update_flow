@@ -1,6 +1,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { platform as tauriPlatform } from "@tauri-apps/plugin-os";
+import { getVersion } from "@tauri-apps/api/app";
 import type {
   WingetPackage,
   WindowsUpdateItem,
@@ -9,13 +10,13 @@ import type {
   AptPackage,
   LinuxApplicationUpdate,
   SnapPackage,
-  NpmPackage,
   SecurityCount,
   Platform,
   LogLine,
   UpdateStatusEvent,
   UpdateProgressEvent,
   SkipEntry,
+  UpgradeOutcome,
 } from "../types";
 
 /** Runtime platform tespiti. Rust `std::env::consts::OS` üzerinden döner. */
@@ -28,6 +29,16 @@ export async function detectPlatform(): Promise<Platform> {
   } catch {
     // Tarayıcı (vite dev) ortamında invoke çalışmaz → bilinmeyen.
     return "unknown";
+  }
+}
+
+/** Kurulu uygulamanın sürümü (`tauri.conf.json` → `version`). Okunamazsa
+ *  (tarayıcıda geliştirme modu) null. */
+export async function appVersion(): Promise<string | null> {
+  try {
+    return await getVersion();
+  } catch {
+    return null;
   }
 }
 
@@ -66,21 +77,21 @@ export const api = {
   // ─── Linux ───────────────────────────────────────────────────────────────
   // ÖNEMLİ: invoke komut adları Rust tarafındaki #[tauri::command] fonksiyon
   // adlarıyla BİREBİR olmalı — Tauri komutları fn adıyla kaydeder. Backend:
-  // apt_*/snap_*/npm_*/system_info_linux (src-tauri/src/linux/mod.rs).
+  // apt_*/snap_*/system_info_linux (src-tauri/src/linux/mod.rs).
   aptListUpgrades: () => invoke<AptPackage[]>("apt_list_upgrades"),
   aptSecurityCount: () => invoke<SecurityCount>("apt_security_count"),
   /** Boş liste → `apt upgrade` (tümü). pkexec ile şifre diyaloğu açar. */
-  aptUpgrade: (pkgs: string[]) => invoke<boolean>("apt_upgrade", { pkgs }),
+  aptUpgrade: (pkgs: string[]) => invoke<UpgradeOutcome>("apt_upgrade", { pkgs }),
   applicationListUpdates: () =>
     invoke<LinuxApplicationUpdate[]>("application_list_updates"),
   snapList: () => invoke<SnapPackage[]>("snap_list"),
   /** Boş liste → `snap refresh` (tümü). pkexec ile şifre diyaloğu açar. */
-  snapRefresh: (pkgs: string[]) => invoke<boolean>("snap_refresh", { pkgs }),
-  npmListOutdated: () => invoke<NpmPackage[]>("npm_list_outdated"),
-  /** Boş liste → tümü. Önek kullanıcıya aitse kullanıcı yetkisiyle; root'a
-   *  aitse (apt npm, /usr) pkexec şifre diyaloğu ile günceller. */
-  npmUpgrade: (pkgs: string[]) => invoke<boolean>("npm_upgrade", { pkgs }),
+  snapRefresh: (pkgs: string[]) => invoke<UpgradeOutcome>("snap_refresh", { pkgs }),
   systemInfoLinux: () => invoke<SystemInfo>("system_info_linux"),
+
+  // ─── Ortak ───────────────────────────────────────────────────────────────
+  /** Kapatma onay diyaloğunun "Yine de çık" düğmesi; uygulamayı kapatır. */
+  exitApp: () => invoke<void>("exit_app"),
 };
 
 export function localIconSrc(path: string): string | null {
@@ -106,6 +117,12 @@ export function onUpdateProgress(
   handler: (ev: UpdateProgressEvent) => void,
 ): Promise<UnlistenFn> {
   return listen<UpdateProgressEvent>("update-progress", (e) => handler(e.payload));
+}
+
+/** Arka uç, güncelleme sürerken pencere kapatılmak istenince yollar (yüksüz
+ *  olay). Arayüz onay diyaloğunu açar (D2). */
+export function onCloseRequested(handler: () => void): Promise<UnlistenFn> {
+  return listen("close-requested", () => handler());
 }
 
 /** NVIDIA WDDM sürümünü (ör. 32.0.15.6094) bilinen "560.94" biçimine çevirir. */

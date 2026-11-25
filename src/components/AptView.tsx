@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useStore } from "../store";
 import { Badge, Button, Card, EmptyState } from "./ui";
+import { CopyCommandIcon, ManualCommandButton } from "./ManualCommandButton";
 
 export function AptView() {
   const { apt, aptLoading, aptError, aptSec, refreshApt, upgradeLinux, upgrading, busyIds } =
@@ -59,6 +60,7 @@ export function AptView() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <ManualCommandButton source="apt" selection={[...selected]} />
           <Button variant="ghost" onClick={() => refreshApt()} busy={aptLoading} disabled={upgrading}>
             <RefreshCw size={15} /> Yeniden Tara
           </Button>
@@ -78,15 +80,16 @@ export function AptView() {
         </div>
       </div>
 
-      {/* Güvenlik özeti kartı */}
-      {apt && aptSec && (aptSec.security > 0 || secCount > 0) && (
+      {/* Güvenlik özeti kartı — apt-check yoksa da (aptSec null) listedeki
+          güvenlik paketlerinden gösterilir (D5.5). */}
+      {secCount > 0 && (
         <Card className="flex items-center gap-3 border-rose-500/30 p-4">
           <div className="rounded-xl bg-rose-500/15 p-2.5 text-rose-300">
             <ShieldCheck size={20} />
           </div>
           <div className="text-sm">
             <p className="font-medium text-rose-200">
-              {aptSec.security || secCount} güvenlik güncellemesi bekliyor
+              {aptSec?.security || secCount} güvenlik güncellemesi bekliyor
             </p>
             <p className="mt-0.5 text-rose-300/70">
               Güvenlik güncellemeleri öncelikli olarak uygulanması önerilir.
@@ -124,6 +127,13 @@ export function AptView() {
             title="Taranıyor…"
             description="apt paket listesi alınıyor, bu birkaç saniye sürebilir."
           />
+        ) : aptError ? (
+          // Başarısız tarama "güncel" gibi gösterilmez (D5.1).
+          <EmptyState
+            icon={<AlertTriangle size={22} />}
+            title="Taranamadı"
+            description="Tarama tamamlanamadı. Yeniden Tara ile tekrar deneyin."
+          />
         ) : !apt || apt.length === 0 ? (
           <EmptyState
             icon={apt ? <CheckCircle2 size={22} /> : <Package size={22} />}
@@ -141,7 +151,7 @@ export function AptView() {
                 <th className="px-2 py-3 font-medium">Mevcut</th>
                 <th className="px-2 py-3 font-medium">Yeni</th>
                 <th className="px-2 py-3 font-medium">Tür</th>
-                <th className="w-32 px-4 py-3" />
+                <th className="w-44 px-4 py-3" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60">
@@ -172,15 +182,18 @@ export function AptView() {
                       )}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <Button
-                        variant="subtle"
-                        className="!px-3 !py-1.5 text-xs"
-                        busy={busy}
-                        disabled={upgrading}
-                        onClick={() => upgradeLinux("apt", [p.name], "root")}
-                      >
-                        Güncelle
-                      </Button>
+                      <div className="flex items-center justify-end gap-2">
+                        <CopyCommandIcon source="apt" name={p.name} />
+                        <Button
+                          variant="subtle"
+                          className="!px-3 !py-1.5 text-xs"
+                          busy={busy}
+                          disabled={upgrading}
+                          onClick={() => upgradeLinux("apt", [p.name], "root")}
+                        >
+                          Güncelle
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 );

@@ -1,5 +1,5 @@
 //! Linux için sistem bilgisi toplama. Windows'taki `system_info` komutunun
-//! muadili. `/etc/os-release`, `hostnamectl` ve `uptime` çıktılarını ayrıştırır.
+//! muadili. `/etc/os-release`, `/etc/hostname` okur; `uname -r` ve `uptime` çıktılarını ayrıştırır.
 
 use serde::Serialize;
 
@@ -38,6 +38,16 @@ fn capture_stdout(program: &str, args: &[&str]) -> Option<String> {
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
 
+/// `/etc/hostname` içeriğinden bilgisayar adını çıkarır: boş olmayan ilk satır.
+fn computer_name(hostname_file: &str) -> String {
+    hostname_file
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("")
+        .to_string()
+}
+
 /// Linux sistem bilgisini toplar ve döndürür.
 pub fn gather() -> Result<LinuxSystemInfo, String> {
     // /etc/os-release standart (systemd tabanlı tüm dağıtımlarda var).
@@ -53,9 +63,10 @@ pub fn gather() -> Result<LinuxSystemInfo, String> {
     // Çekirdek sürümü: uname -r
     let build = capture_stdout("uname", &["-r"]).unwrap_or_default();
 
-    // Bilgisayar adı: hostnamectl veya /etc/hostname
-    let computer_name = capture_stdout("hostnamectl", &["static"])
-        .or_else(|| read_file_lossy("/etc/hostname").map(|s| s.trim().to_string()))
+    // Bilgisayar adı: /etc/hostname. (`hostnamectl` alt komutları sürümden
+    // sürüme değişiyor; geçersiz çağrı boş çıktı verip geri dönüşü devre dışı bırakıyordu.)
+    let computer_name = read_file_lossy("/etc/hostname")
+        .map(|s| computer_name(&s))
         .unwrap_or_default();
 
     // Son açılış: uptime -s ("YYYY-MM-DD HH:MM:SS")
@@ -96,5 +107,12 @@ VERSION_ID="22.04"
     #[test]
     fn handles_missing_field() {
         assert_eq!(os_release_field("FOO=bar\n", "PRETTY_NAME"), "");
+    }
+
+    #[test]
+    fn computer_name_reads_first_nonempty_line() {
+        assert_eq!(computer_name("gokay-laptop\n"), "gokay-laptop");
+        assert_eq!(computer_name("\n  gokay-laptop  \nalias\n"), "gokay-laptop");
+        assert_eq!(computer_name(""), "");
     }
 }

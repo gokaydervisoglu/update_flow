@@ -59,16 +59,17 @@ export interface SnapPackage {
   available: string;
 }
 
-export interface NpmPackage {
-  name: string;
-  current: string;
-  wanted: string;
-  latest: string;
-}
-
 export interface SecurityCount {
   total: number;
   security: number;
+}
+
+/** Yetkili Linux güncellemesinin sonucu. */
+export type UpgradeStatus = "success" | "failed" | "cancelled";
+
+export interface UpgradeOutcome {
+  status: UpgradeStatus;
+  message?: string;
 }
 
 // ─── Ortak ─────────────────────────────────────────────────────────────────
@@ -136,8 +137,7 @@ export type ViewId =
   // Linux
   | "linux-apps"
   | "apt"
-  | "snap"
-  | "npm";
+  | "snap";
 
 /** Kalıcı atlama listesinde bir paket. */
 export interface SkipEntry {

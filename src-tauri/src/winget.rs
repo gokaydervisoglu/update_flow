@@ -270,6 +270,26 @@ pub fn parse_pin_list(output: &str) -> Vec<String> {
     ids
 }
 
+/// winget paket kimliğinin komut satırı argümanı olarak güvenli olduğunu doğrular.
+///
+/// Kimlik boş olamaz, `-` ile başlayamaz (yoksa winget onu seçenek sanır),
+/// boşluk ya da kontrol karakteri içeremez ve en fazla 200 karakterdir.
+pub fn is_valid_winget_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 200
+        && !id.starts_with('-')
+        && !id.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+/// Liste taramasının başarısız sayılıp sayılmayacağı.
+///
+/// winget "güncelleme yok" durumunda sürümüne göre sıfır olmayan çıkış kodu
+/// verebilir. Bu yüzden tarama yalnız stderr'e hata yazılmış ve hiç paket
+/// çözümlenememişse başarısız sayılır; kısmi sonuç varsa elde olan kullanılır.
+pub fn is_failed_scan(success: bool, stderr: &str, parsed_count: usize) -> bool {
+    !success && parsed_count == 0 && !stderr.trim().is_empty()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -401,5 +421,44 @@ Microsoft.Edge            120.0.2210.91
 2 pinned packages.";
         let ids = parse_pin_list(sample);
         assert_eq!(ids, vec!["Microsoft.Edge"]);
+    }
+
+    #[test]
+    fn winget_id_accepts_normal_ids() {
+        assert!(is_valid_winget_id("Microsoft.Edge"));
+        assert!(is_valid_winget_id("Git.Git"));
+        assert!(is_valid_winget_id("Nvidia.App"));
+        assert!(is_valid_winget_id("X"));
+    }
+
+    #[test]
+    fn winget_id_rejects_option_like_or_malformed_ids() {
+        assert!(!is_valid_winget_id(""));
+        assert!(!is_valid_winget_id("-uninstall-previous"));
+        assert!(!is_valid_winget_id("--id"));
+        assert!(!is_valid_winget_id("a b"));
+        assert!(!is_valid_winget_id("satir\nsonu"));
+        assert!(!is_valid_winget_id(&"x".repeat(201)));
+    }
+
+    #[test]
+    fn scan_is_not_failed_when_process_succeeded() {
+        assert!(!is_failed_scan(true, "uyarı", 0));
+    }
+
+    #[test]
+    fn scan_is_not_failed_without_stderr_even_on_nonzero_exit() {
+        // "Güncelleme yok" durumu: çıkış kodu sıfır olmayabilir, stderr boş.
+        assert!(!is_failed_scan(false, "  \n", 0));
+    }
+
+    #[test]
+    fn scan_is_failed_on_nonzero_exit_with_stderr_and_no_packages() {
+        assert!(is_failed_scan(false, "winget: kaynak açılamadı", 0));
+    }
+
+    #[test]
+    fn partial_results_are_kept() {
+        assert!(!is_failed_scan(false, "bir kaynak açılamadı", 3));
     }
 }

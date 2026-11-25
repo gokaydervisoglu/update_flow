@@ -11,6 +11,7 @@ import {
 import { localIconSrc } from "../lib/api";
 import { useStore } from "../store";
 import { Badge, Button, Card, EmptyState } from "./ui";
+import { CopyCommandIcon, ManualCommandButton } from "./ManualCommandButton";
 
 function AppIcon({ path, name }: { path: string; name: string }) {
   const src = localIconSrc(path);
@@ -104,6 +105,7 @@ export function LinuxApplicationsView() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <ManualCommandButton source="apt" selection={[...selected]} />
           <Button
             variant="ghost"
             onClick={() => refreshLinuxApps()}
@@ -175,6 +177,13 @@ export function LinuxApplicationsView() {
             title="Taranıyor…"
             description="Masaüstü uygulamaları apt güncellemeleriyle eşleştiriliyor."
           />
+        ) : linuxAppsError ? (
+          // Başarısız tarama "güncel" gibi gösterilmez (D5.1).
+          <EmptyState
+            icon={<AlertTriangle size={22} />}
+            title="Taranamadı"
+            description="Tarama tamamlanamadı. Yeniden Tara ile tekrar deneyin."
+          />
         ) : !linuxApps || linuxApps.length === 0 ? (
           <EmptyState
             icon={linuxApps ? <CheckCircle2 size={22} /> : <Package size={22} />}
@@ -194,7 +203,7 @@ export function LinuxApplicationsView() {
                 <th className="px-2 py-3 font-medium">Mevcut</th>
                 <th className="px-2 py-3 font-medium">Yeni</th>
                 <th className="px-2 py-3 font-medium">Kaynak</th>
-                <th className="w-32 px-4 py-3" />
+                <th className="w-44 px-4 py-3" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60">
@@ -235,15 +244,18 @@ export function LinuxApplicationsView() {
                       </div>
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <Button
-                        variant="subtle"
-                        className="!px-3 !py-1.5 text-xs"
-                        busy={busy}
-                        disabled={upgrading}
-                        onClick={() => upgradeLinux("apt", [app.packageName], "root")}
-                      >
-                        Güncelle
-                      </Button>
+                      <div className="flex items-center justify-end gap-2">
+                        <CopyCommandIcon source="apt" name={app.packageName} />
+                        <Button
+                          variant="subtle"
+                          className="!px-3 !py-1.5 text-xs"
+                          busy={busy}
+                          disabled={upgrading}
+                          onClick={() => upgradeLinux("apt", [app.packageName], "root")}
+                        >
+                          Güncelle
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 );
