@@ -45,8 +45,25 @@ function WingetMissingBanner() {
   );
 }
 
+/** Platform algılanana kadar ana alanı dolduran nötr yükleme iskeleti (D4.2):
+ *  platforma özgü hiçbir görünüm çizilmez. */
+function StartupSkeleton() {
+  return (
+    <div role="status" aria-label="Platform algılanıyor" className="space-y-4">
+      <div className="h-7 w-48 animate-pulse rounded-lg bg-slate-800/60" />
+      <div className="h-4 w-72 animate-pulse rounded-lg bg-slate-800/40" />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="h-32 animate-pulse rounded-2xl bg-slate-800/40" />
+        <div className="h-32 animate-pulse rounded-2xl bg-slate-800/40" />
+        <div className="h-32 animate-pulse rounded-2xl bg-slate-800/40" />
+      </div>
+    </div>
+  );
+}
+
 function AppShell() {
   const [view, setView] = useState<ViewId>("dashboard");
+  const { platform } = useStore();
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">
@@ -55,18 +72,24 @@ function AppShell() {
         <Sidebar view={view} onSelect={setView} />
         <main className="flex-1 overflow-y-auto p-6">
           <div className="mx-auto max-w-5xl">
-            {view === "dashboard" && <Dashboard onNavigate={setView} />}
-            {/* Windows */}
-            {view === "winget" && <WingetView />}
-            {view === "windows-update" && <WindowsUpdateView />}
-            {view === "drivers" && <DriversView />}
-            {/* Linux */}
-            {view === "linux-apps" && <LinuxApplicationsView />}
-            {view === "apt" && <AptView />}
-            {view === "snap" && <SnapView />}
-            {view === "npm" && <NpmView />}
-            {/* Ortak */}
-            {view === "log" && <LogView />}
+            {platform === "unknown" ? (
+              <StartupSkeleton />
+            ) : (
+              <>
+                {view === "dashboard" && <Dashboard onNavigate={setView} />}
+                {/* Windows — yalnız Windows'ta çizilir */}
+                {platform === "windows" && view === "winget" && <WingetView />}
+                {platform === "windows" && view === "windows-update" && <WindowsUpdateView />}
+                {platform === "windows" && view === "drivers" && <DriversView />}
+                {/* Linux — yalnız Linux'ta çizilir */}
+                {platform === "linux" && view === "linux-apps" && <LinuxApplicationsView />}
+                {platform === "linux" && view === "apt" && <AptView />}
+                {platform === "linux" && view === "snap" && <SnapView />}
+                {platform === "linux" && view === "npm" && <NpmView />}
+                {/* Ortak */}
+                {view === "log" && <LogView />}
+              </>
+            )}
           </div>
         </main>
       </div>

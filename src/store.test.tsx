@@ -87,6 +87,44 @@ function listenWith(un: {
   mocks.onCloseRequested.mockReturnValue(Promise.resolve(un.close));
 }
 
+const APT: AptPackage[] = [
+  { name: "curl", current: "7.81", available: "8.5", origin: "jammy", security: false },
+];
+const SNAP: SnapPackage[] = [
+  { name: "firefox", publisher: "mozilla", current: "", available: "1" },
+];
+const NPM: NpmPackage[] = [
+  { name: "typescript", current: "5.5.0", wanted: "5.6.3", latest: "5.6.3" },
+];
+
+/** Linux "Tümünü Güncelle" zincirini tetikleyen ve `upgrading`'i yazan ölçüm bileşeni. */
+function ChainProbe() {
+  const { upgrading, upgradeAllLinux } = useStore();
+  return (
+    <div>
+      <span>upgrading: {String(upgrading)}</span>
+      <button onClick={() => void upgradeAllLinux()}>Zinciri başlat</button>
+    </div>
+  );
+}
+
+/** Linux platformunda mağazayı açar ve açılış taramalarının bitmesini bekler:
+ *  apt ve snap listelerine birer paket, npm listesine `npmOutdated` konur. */
+async function mountLinuxChain(npmOutdated: NpmPackage[] = []) {
+  mocks.detectPlatform.mockResolvedValue("linux");
+  mocks.api.aptListUpgrades.mockResolvedValue(APT);
+  mocks.api.snapList.mockResolvedValue(SNAP);
+  mocks.api.npmListOutdated.mockResolvedValue(npmOutdated);
+  render(
+    <StoreProvider>
+      <ChainProbe />
+    </StoreProvider>,
+  );
+  await act(async () => {});
+}
+
+const clickStart = () => fireEvent.click(screen.getByRole("button", { name: "Zinciri başlat" }));
+
 describe("StoreProvider", () => {
   afterEach(() => {
     // Her test kendi mock kurulumunu yapar; geçersiz kılmalar sonraki teste taşınmaz.
@@ -155,5 +193,58 @@ describe("StoreProvider", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Bekleyeceğim" }));
     expect(screen.getByText("KAPALI")).toBeInTheDocument();
+  });
+});
+
+describe("StoreProvider — Linux güncelleme zinciri (D4.3)", () => {
+  afterEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("upgrading zincir boyunca açık kalır ve zincir bitince kapanır", async () => {
+    const aptRun = deferred<UpgradeOutcome>();
+    mocks.api.aptUpgrade.mockReturnValue(aptRun.promise);
+    mocks.api.snapRefresh.mockResolvedValue({ status: "success" });
+    await mountLinuxChain();
+    expect(screen.getByText("upgrading: false")).toBeInTheDocument();
+
+    clickStart();
+    // apt adımı askıda: zincir sürüyor, snap'e geçilmedi.
+    expect(screen.getByText("upgrading: true")).toBeInTheDocument();
+    expect(mocks.api.snapRefresh).not.toHaveBeenCalled();
+
+    await act(async () => {
+      aptRun.resolve({ status: "success" });
+    });
+    // apt başarılı → snap koştu → zincir bitti.
+    expect(mocks.api.snapRefresh).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("upgrading: false")).toBeInTheDocument();
+  });
+
+  it("zincirin ilk adımı (npm) hata ile bitince zincir durur; apt ve snap başlatılmaz", async () => {
+    mocks.api.npmUpgrade.mockResolvedValue(false);
+    await mountLinuxChain(NPM);
+    clickStart();
+    await act(async () => {});
+
+    expect(mocks.api.npmUpgrade).toHaveBeenCalledTimes(1);
+    expect(mocks.api.aptUpgrade).not.toHaveBeenCalled();
+    expect(mocks.api.snapRefresh).not.toHaveBeenCalled();
+    expect(screen.getByText("upgrading: false")).toBeInTheDocument();
+  });
+
+  it("iptal edilen adımdan sonra zincir durur; snap başlatılmaz", async () => {
+    mocks.api.aptUpgrade.mockResolvedValue({
+      status: "cancelled",
+      message: "Şifre diyaloğu kapatıldı; güncelleme başlatılmadı.",
+    });
+    await mountLinuxChain(NPM);
+    clickStart();
+    await act(async () => {});
+
+    expect(mocks.api.npmUpgrade).toHaveBeenCalledTimes(1);
+    expect(mocks.api.aptUpgrade).toHaveBeenCalledTimes(1);
+    expect(mocks.api.snapRefresh).not.toHaveBeenCalled();
+    expect(screen.getByText("upgrading: false")).toBeInTheDocument();
   });
 });

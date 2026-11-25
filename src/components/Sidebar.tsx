@@ -16,7 +16,9 @@ import { cx } from "./ui";
 
 type NavItem = { id: ViewId; label: string; icon: typeof Package };
 
-/** Platform'a göre nav öğelerini döndürür. */
+/** Platform'a göre nav öğelerini döndürür. Platform henüz bilinmiyorsa
+ *  (açılış) yalnız ortak öğeler gösterilir: Windows menüsü bir Linux
+ *  makinesinde açılışta yanıp sönmez (D4.2). */
 function navItems(platform: string): NavItem[] {
   const common: NavItem[] = [
     { id: "dashboard", label: "Genel Bakış", icon: LayoutDashboard },
@@ -34,14 +36,18 @@ function navItems(platform: string): NavItem[] {
     ];
   }
 
-  // Windows (varsayılan)
-  return [
-    common[0],
-    { id: "winget", label: "Uygulamalar", icon: Package },
-    { id: "windows-update", label: "Windows Update", icon: MonitorCog },
-    { id: "drivers", label: "Sürücüler / GPU", icon: Cpu },
-    common[1],
-  ];
+  if (platform === "windows") {
+    return [
+      common[0],
+      { id: "winget", label: "Uygulamalar", icon: Package },
+      { id: "windows-update", label: "Windows Update", icon: MonitorCog },
+      { id: "drivers", label: "Sürücüler / GPU", icon: Cpu },
+      common[1],
+    ];
+  }
+
+  // Bilinmeyen platform (açılış) ve diğerleri: yalnız ortak öğeler.
+  return common;
 }
 
 export function Sidebar({

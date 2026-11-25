@@ -603,6 +603,52 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  /** Zincirin tek adımı (iç): başlangıç satırını yazar, kaynağı çalıştırır,
+   *  sonucu olduğu gibi günlüğe yazar ve o kaynağı yeniden tarar. `upgrading`'e
+   *  dokunmaz; komut başlatılamadıysa (fırlatılan hata) sonuç "failed" olur. */
+  const runLinuxStep = useCallback(
+    async (
+      source: "apt" | "snap" | "npm",
+      pkgs: string[],
+      privilege: LinuxPrivilege,
+    ): Promise<UpgradeOutcome> => {
+      pushLog(
+        pkgs.length === 0
+          ? `▶ ${source}: tüm paketler güncelleniyor${privilege === "root" ? " (şifre gerekli)…" : "…"}`
+          : `▶ ${source}: ${pkgs.join(", ")}${privilege === "root" ? " (şifre gerekli)" : ""}`,
+        "info",
+      );
+      let outcome: UpgradeOutcome;
+      try {
+        outcome =
+          source === "apt"
+            ? await api.aptUpgrade(pkgs)
+            : source === "snap"
+              ? await api.snapRefresh(pkgs)
+              : { status: (await api.npmUpgrade(pkgs)) ? "success" : "failed" };
+      } catch (e) {
+        // Komut hiç başlatılamadı (ör. helper kurulu değil): sonuç "failed".
+        outcome = { status: "failed", message: errText(e) };
+      }
+      // Günlük gerçeği yazar: iptal "tamamlandı" diye gösterilmez.
+      if (outcome.status === "success") {
+        pushLog(`✔ ${source} güncelleme tamamlandı.`, "done");
+      } else if (outcome.status === "cancelled") {
+        pushLog(`⏹ ${source}: ${outcome.message ?? "güncelleme iptal edildi."}`, "info");
+      } else {
+        pushLog(`✖ ${source}: ${outcome.message ?? "güncelleme hata ile sonlandı."}`, "error");
+      }
+      // İlgili kaynağı yeniden tara.
+      if (source === "apt") {
+        refreshApt().catch(() => {});
+        refreshLinuxApps().catch(() => {});
+      } else if (source === "snap") refreshSnap().catch(() => {});
+      else refreshNpm().catch(() => {});
+      return outcome;
+    },
+    [pushLog, refreshApt, refreshLinuxApps, refreshSnap, refreshNpm],
+  );
+
   const upgradeLinux = useCallback(
     async (
       source: "apt" | "snap" | "npm",
@@ -613,63 +659,43 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       upgradingRef.current = true;
       setUpgrading(true);
       setBusyIds(new Set(pkgs.length ? pkgs : ["__all__"]));
-      const label = source;
-      pushLog(
-        pkgs.length === 0
-          ? `▶ ${label}: tüm paketler güncelleniyor${privilege === "root" ? " (şifre gerekli)…" : "…"}`
-          : `▶ ${label}: ${pkgs.join(", ")}${privilege === "root" ? " (şifre gerekli)" : ""}`,
-        "info",
-      );
-      let result: UpgradeOutcome | null = null;
       try {
-        const outcome: UpgradeOutcome =
-          source === "apt"
-            ? await api.aptUpgrade(pkgs)
-            : source === "snap"
-              ? await api.snapRefresh(pkgs)
-              : { status: (await api.npmUpgrade(pkgs)) ? "success" : "failed" };
-        // Günlük gerçeği yazar: iptal "tamamlandı" diye gösterilmez.
-        if (outcome.status === "success") {
-          pushLog(`✔ ${label} güncelleme tamamlandı.`, "done");
-        } else if (outcome.status === "cancelled") {
-          pushLog(`⏹ ${label}: ${outcome.message ?? "güncelleme iptal edildi."}`, "info");
-        } else {
-          pushLog(`✖ ${label}: ${outcome.message ?? "güncelleme hata ile sonlandı."}`, "error");
-        }
-        result = outcome;
-      } catch (e) {
-        pushLog(`✖ ${label} hatası: ${errText(e)}`, "error");
+        return await runLinuxStep(source, pkgs, privilege);
       } finally {
         upgradingRef.current = false;
         setUpgrading(false);
         setBusyIds(new Set());
-        // İlgili kaynağı yeniden tara.
-        if (source === "apt") {
-          refreshApt().catch(() => {});
-          refreshLinuxApps().catch(() => {});
-        } else if (source === "snap") refreshSnap().catch(() => {});
-        else refreshNpm().catch(() => {});
       }
-      return result;
     },
-    [pushLog, refreshApt, refreshLinuxApps, refreshSnap, refreshNpm],
+    [runLinuxStep],
   );
 
+  /** Linux "Tümünü Güncelle": önce kullanıcı yetkisindeki (npm), sonra root
+   *  gerektiren (apt, snap) kaynaklar sıralı koşar. `upgrading` zincir boyunca
+   *  bir kez açılır (adımlar arasında yanıp sönmez, D4.3). `success` dışı ilk
+   *  adımda zincir durur: sonraki kaynak için yeniden şifre sorulmaz. */
   const upgradeAllLinux = useCallback(async () => {
     if (upgradingRef.current) return;
-    const doNpm = npm && npm.length > 0;
-    const doApt = apt && apt.length > 0;
-    const doSnap = snap && snap.length > 0;
+    const steps: Array<["apt" | "snap" | "npm", LinuxPrivilege]> = [];
+    if (npm && npm.length > 0) steps.push(["npm", "user"]);
+    if (apt && apt.length > 0) steps.push(["apt", "root"]);
+    if (snap && snap.length > 0) steps.push(["snap", "root"]);
+    if (steps.length === 0) return;
 
-    if (doNpm) await upgradeLinux("npm", [], "user");
-    // Bir adım hata ile bittiğinde ya da şifre diyaloğu kapatıldığında zincir
-    // durur: sonraki kaynak için yeniden şifre sorulmaz.
-    if (doApt) {
-      const r = await upgradeLinux("apt", [], "root");
-      if (r && r.status !== "success") return;
+    upgradingRef.current = true;
+    setUpgrading(true);
+    try {
+      for (const [source, privilege] of steps) {
+        // busyIds her adımın başında konur, zincirin sonunda bir kez temizlenir.
+        setBusyIds(new Set(["__all__"]));
+        if ((await runLinuxStep(source, [], privilege)).status !== "success") break;
+      }
+    } finally {
+      upgradingRef.current = false;
+      setUpgrading(false);
+      setBusyIds(new Set());
     }
-    if (doSnap) await upgradeLinux("snap", [], "root");
-  }, [npm, apt, snap, upgradeLinux]);
+  }, [npm, apt, snap, runLinuxStep]);
 
   const clearLogs = useCallback(() => setLogs([]), []);
 
