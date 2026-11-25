@@ -1210,8 +1210,8 @@ Not (denetleyici, 25.11.2026): Görev 2 bu dalda iki düzeltme turuyla uyguland�
 2. `scan_times_out_and_kills_slow_command`: zaman aşımı `Duration::from_millis(300)` yerine `Duration::from_secs(2)`, tavan `from_secs(5)` yerine `from_secs(6)` (betiğin PID dosyasını yazması zamana bağlı).
 3. `run_scan` içindeki iki özdeş okuma hatası kolu (`Ok((_, Err(e))) => { let _ = child.kill(); reap(&mut child); return Err(format!("{label} çıktısı okunamadı: {e}")); }`) `return Err(fail_after_read_error(&mut child, label, e))` olur; yardımcı fonksiyon `reap`'ten önce durur.
 
-Run: `cargo test process 2>&1 | tail -4` ve `cargo build 2>&1 | tail -4`
-Expected: `15 passed; 0 failed`; derlemede uyarı yok.
+Run: `cargo test process 2>&1 | grep -E "test result|^warning|^error"` ve `cargo build 2>&1 | tail -4`
+Expected: lib hedefinde `15 passed; 0 failed` (ikinci `test result` satırı bin hedefine aittir: `0 passed`); derlemede uyarı yok.
 
 ```bash
 git add src-tauri/src/process.rs
@@ -1432,19 +1432,20 @@ git commit -m "fix(linux): basarisiz tarama hata dondurur, zaman asimi, bilgisay
 ### Task 4: Linux akışı — tamponlu okuma, eşzamanlı stderr, süreç temizliği
 
 **Files:**
+- Modify: `src-tauri/src/process.rs` (`reap` işlevi paket içinde kullanıma açılır; `stderr_kind` eklenir)
 - Modify: `src-tauri/src/linux/stream.rs` (dosyanın başı yeniden yazılır; 1. adımda eklenen test modu dosyanın sonunda kalır)
-- Modify: `src-tauri/src/process.rs` (`reap` işlevi paket içinde kullanıma açılır)
 - Modify: `src-tauri/src/linux/mod.rs` (`use crate::process` satırı, yerel `emit` fonksiyonu silinir, `npm_upgrade` içindeki `run_and_stream` çağrısı)
 - Modify: `src-tauri/src/linux/polkit.rs:79`, `:111` (`run_and_stream` çağrıları)
 
 **Interfaces:**
 - Consumes: `crate::process::{emit, OpGuard, reap}` (Görev 2).
 - Produces:
+  - `pub fn stderr_kind(line: &str) -> &'static str` (`process.rs`'te; "error" ya da "info". Görev 7'de Windows akışı da kullanır.)
   - `pub struct StreamOutcome { pub success: bool, pub code: Option<i32> }`
   - `pub fn run_and_stream(app: &AppHandle, program: &str, args: &[&str]) -> Result<StreamOutcome, String>` (eski dönüş `bool` idi)
   - `pub struct LineSplitter` + `pub fn new() -> Self`, `pub fn push(&mut self, chunk: &[u8]) -> Vec<(String, &'static str)>`, `pub fn finish(&mut self) -> Option<(String, &'static str)>`
 
-**Tasarım notu (denetleyici, 25.11.2026):** İlk taslakta ayırıcı yalnız `\r`'de bölünüyor, `\n`'yi kontrol karakteri olarak ayıklayıp satırları birleştiriyordu (planın kendi testlerinden ikisi geçmiyordu); süreç bittikten sonra stderr iş parçacığı sınırsız bekleniyordu (Görev 2'de düzeltilen sınıf) ve `\r` ile yazılan ilerleme kareleri satır sonuna kadar bekliyordu. Bu sürümde okuma parçalar göredir (ilerleme kareleri canlı akar), yarım satır parçalar arasında saklanır, tek satır `MAX_LINE_BYTES` ile sınırlıdır, süreç bittikten sonra çıktı en fazla `DRAIN_GRACE` beklenir ve süreç mantığı `stream_to` içinde arayüzden bağımsızdır (bu yüzden test edilir). Aşağıdaki kod depo dışı geçici bir projede derlenip 13 testle doğrulandı.
+**Tasarım notu (denetleyici, 25.11.2026):** İlk taslakta ayırıcı yalnız `\r`'de bölünüyor, `\n`'yi kontrol karakteri olarak ayıklayıp satırları birleştiriyordu (planın kendi testlerinden ikisi geçmiyordu); süreç bittikten sonra stderr iş parçacığı sınırsız bekleniyordu (Görev 2'de düzeltilen sınıf) ve `\r` ile yazılan ilerleme kareleri satır sonuna kadar bekliyordu. Bu sürümde okuma parçalar göredir (ilerleme kareleri canlı akar), yarım satır parçalar arasında saklanır, tek satır `MAX_LINE_BYTES` ile sınırlıdır, süreç bittikten sonra çıktı en fazla `DRAIN_GRACE` beklenir, akış kapandıktan sonra gelen stderr satırları günlüğe düşmez ve süreç mantığı `stream_with` içinde arayüzden bağımsızdır (bu yüzden gerçek süreçlerle test edilir). stderr satırları hata gibi görünmüyorsa "info" sayılır; yoksa başarılı bir `npm install`ın uyarıları kırmızı görünürdü. Aşağıdaki kod depo dışı geçici bir projede derlenip 15 + 2 testle doğrulandı; yeni testlerin yanlış kodda düştüğü bozma denemesiyle görüldü.
 
 - [ ] **Step 1: Başarısız testleri yaz**
 
@@ -1549,16 +1550,32 @@ mod tests {
     /// Betiği `sh -c` ile çalıştırır: (sonuç, stdout satırları, stderr satırları).
     #[cfg(unix)]
     fn stream(script: &str) -> (Result<StreamOutcome, String>, Vec<String>, Vec<String>) {
+        let (result, out, stderr) = stream_with_grace(script, Duration::from_secs(5));
+        let stderr = stderr.lock().unwrap().clone();
+        (result, out, stderr)
+    }
+
+    /// [`stream`] ile aynı; `grace` üretimdeki 2 saniye yerine testte kısadır.
+    /// stderr listesi paylaşımlıdır: okuyucusu ayrı iş parçacığıdır.
+    #[cfg(unix)]
+    fn stream_with_grace(
+        script: &str,
+        grace: Duration,
+    ) -> (
+        Result<StreamOutcome, String>,
+        Vec<String>,
+        Arc<Mutex<Vec<String>>>,
+    ) {
         let stdout = Mutex::new(Vec::new());
         let stderr = Arc::new(Mutex::new(Vec::new()));
         let stderr_sink = Arc::clone(&stderr);
-        let result = stream_to(
+        let result = stream_with(
+            grace,
             "sh",
             &["-c", script],
             |line, _| stdout.lock().unwrap().push(line),
             move |line| stderr_sink.lock().unwrap().push(line),
         );
-        let stderr = stderr.lock().unwrap().clone();
         (result, stdout.into_inner().unwrap(), stderr)
     }
 
@@ -1604,7 +1621,14 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn stream_reports_spawn_error() {
-        let err = stream_to("bu-program-yok-updateflow", &[], |_, _| {}, |_| {}).unwrap_err();
+        let err = stream_with(
+            Duration::from_secs(1),
+            "bu-program-yok-updateflow",
+            &[],
+            |_, _| {},
+            |_| {},
+        )
+        .unwrap_err();
         assert!(err.contains("başlatılamadı"), "{err}");
     }
 
@@ -1612,30 +1636,85 @@ mod tests {
     #[test]
     fn stream_does_not_deadlock_on_large_output() {
         // 200 KB stderr ve 20.000 satır stdout (108 KB): boru tamponları (64 KB)
-        // ve satır kuyruğu aşılır; süreç yine kilitlenmeden biter.
-        let started = Instant::now();
-        let (result, out, err) = stream(
-            "head -c 200000 /dev/zero | tr '\\0' 'x' >&2; seq 1 20000",
-        );
+        // ve satır kuyruğu aşılır; süreç yine kilitlenmeden biter. Kilitlenirse
+        // test takılıp susmaz: akış başka iş parçacığında koşar, 20 saniyede
+        // bitmezse düşer.
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(stream(
+                "head -c 200000 /dev/zero | tr '\\0' 'x' >&2; seq 1 20000",
+            ));
+        });
+        let (result, out, err) = rx
+            .recv_timeout(Duration::from_secs(20))
+            .expect("akış 20 saniyede bitmedi: kilitlenme olabilir");
         assert!(result.unwrap().success);
         assert_eq!(out.len(), 20000);
         assert_eq!(out[0], "1");
         assert_eq!(out[19999], "20000");
         assert_eq!(err.len(), 1);
-        assert!(started.elapsed() < Duration::from_secs(20), "akış gecikti");
     }
 
     #[cfg(unix)]
     #[test]
     fn stream_does_not_wait_for_grandchild_holding_pipes() {
-        // Arka plana alınan süreç boruları açık tutar; sh hemen biter.
+        // Arka plana alınan süreç boruları açık tutar; sh hemen biter. stdout
+        // ve stderr için tek bir süre tanınır: toplam bekleme onun iki katını aşmaz.
+        let grace = Duration::from_secs(1);
         let started = Instant::now();
-        let (result, out, _) = stream("echo basladi; sleep 10 &");
+        let (result, out, _) = stream_with_grace("echo basladi; sleep 10 &", grace);
         assert!(result.unwrap().success);
-        assert_eq!(out, ["basladi"]);
+        assert_eq!(*out, ["basladi"]);
+        let elapsed = started.elapsed();
         assert!(
-            started.elapsed() < DRAIN_GRACE + Duration::from_secs(5),
-            "boruyu tutan torun süreç beklendi"
+            grace <= elapsed && elapsed < grace * 2,
+            "bekleme: {elapsed:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stream_drops_stderr_written_after_it_returned() {
+        // Boruyu tutan torun süreç, akış bittikten sonra stderr'e yazar.
+        let flag = std::env::temp_dir().join(format!(
+            "updateflow-stream-late-{}.flag",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&flag);
+        let script = format!(
+            "echo erken >&2; (while [ ! -f '{}' ]; do sleep 0.05; done; echo gec >&2) &",
+            flag.display()
+        );
+        let (result, _, stderr) = stream_with_grace(&script, Duration::from_millis(300));
+        assert!(result.unwrap().success);
+        // Akış bitti; torun şimdi yazıyor. Yazdığı satır günlüğe düşmemeli.
+        std::fs::write(&flag, "").unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        let _ = std::fs::remove_file(&flag);
+        assert_eq!(*stderr.lock().unwrap(), ["erken"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_error_stops_the_child() {
+        // stdout okunamadı (burada okuma hatasının yerine kanala konan olay):
+        // süreç sonlandırılır ve hata döner.
+        let mut child = Command::new("sh")
+            .args(["-c", "sleep 30"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let (tx, rx) = mpsc::sync_channel(1);
+        tx.send(StdoutEvent::Failed(
+            "sh çıktısı okunamadı: deneme".to_string(),
+        ))
+        .unwrap();
+        let err = drain_stdout(&mut child, "sh", &rx, |_, _| {}, Duration::from_secs(1))
+            .unwrap_err();
+        assert_eq!(err, "sh çıktısı okunamadı: deneme");
+        assert!(
+            child.try_wait().unwrap().is_some(),
+            "süreç sonlandırılmalıydı"
         );
     }
 }
@@ -1643,10 +1722,68 @@ mod tests {
 
 - [ ] **Step 2: Derleme hatasını gör**
 
-Run: `cargo test stream:: 2>&1 | tail -12`
-Expected: derleme hatası — `cannot find type LineSplitter in this scope`, `cannot find function stream_to in this scope`.
+Run: `cargo test stream:: 2>&1 | grep -E 'cannot find (type|function)' | sort -u`
+Expected: derleme hatası; çıktıda şu iki satır vardır (eksik başka adlar da listelenir): ``cannot find type `LineSplitter` in this scope`` ve ``cannot find function `stream_with` in this scope``.
 
-- [ ] **Step 3: Akışı yeniden yaz**
+- [ ] **Step 3: `stderr_kind`'i `process.rs`'e ekle**
+
+`process.rs` — belge yorumundaki `- [`active_ops`] / [`OpGuard`]:` satırından önce ekle:
+
+```rust
+//! - [`stderr_kind`]: stderr'e yazılan bir satırın günlük türü ("error" ya da "info").
+```
+
+`static ACTIVE_OPS: AtomicUsize = AtomicUsize::new(0);` satırından önce ekle:
+
+```rust
+/// stderr'e yazılan bir satırın günlük türü. Satır geldiğinde komutun başarılı
+/// olup olmayacağı bilinmez: hata gibi görünenler "error", uyarı ve bildirimler
+/// "info" sayılır. Kesin kararı süreç bitince çağıran verir.
+pub fn stderr_kind(line: &str) -> &'static str {
+    let lower = line.to_lowercase();
+    let looks_like_error = lower.starts_with("e:")
+        || lower.starts_with("err")
+        || lower.contains("error")
+        || lower.contains("err!")
+        || lower.contains("fatal")
+        || line.starts_with('✖');
+    if looks_like_error {
+        "error"
+    } else {
+        "info"
+    }
+}
+```
+
+Test modunda `failure_message_truncates_long_line_to_300_chars` testinden önce ekle:
+
+```rust
+    #[test]
+    fn stderr_kind_marks_error_looking_lines() {
+        assert_eq!(stderr_kind("E: Unable to fetch some archives"), "error");
+        assert_eq!(stderr_kind("dpkg: error processing package foo (--install):"), "error");
+        assert_eq!(stderr_kind("npm error code EACCES"), "error");
+        assert_eq!(stderr_kind("npm ERR! command failed"), "error");
+        assert_eq!(stderr_kind("Error executing command as another user: Not authorized"), "error");
+        assert_eq!(stderr_kind("error: no snaps refreshed"), "error");
+        assert_eq!(stderr_kind("✖ snap kurulu değil."), "error");
+    }
+
+    #[test]
+    fn stderr_kind_keeps_warnings_and_notices_info() {
+        assert_eq!(stderr_kind("debconf: unable to initialize frontend: Dialog"), "info");
+        assert_eq!(stderr_kind("npm warn deprecated Package: subname@1.0.0"), "info");
+        assert_eq!(stderr_kind("npm notice"), "info");
+        assert_eq!(stderr_kind("npm notice new major version of npm available! 10 -> 11"), "info");
+        assert_eq!(stderr_kind("update-alternatives: warning: skip creation"), "info");
+        assert_eq!(stderr_kind(""), "info");
+    }
+```
+
+Run: `cargo test stderr_kind 2>&1 | grep -E "test result|^warning|^error"`
+Expected: `test result: ok. 2 passed; 0 failed`.
+
+- [ ] **Step 4: Akışı yeniden yaz**
 
 `linux/stream.rs`'te ilk satırdan (`//!` belge yorumları dahil) `#[cfg(test)]` satırına kadar olan bölümü sil (eski `LogLine`, `emit`, `run_and_stream` ve `flush_line` kalkar) ve şunu dosyanın başına koy. 1. adımdaki test modu dosyanın sonunda aynen kalır. Kodu değiştirme: adım adım yaz, sonra `cargo test stream::` ile gör.
 
@@ -1661,14 +1798,16 @@ Expected: derleme hatası — `cannot find type LineSplitter in this scope`, `ca
 //!
 //! [`run_and_stream`] engelleyicidir: `spawn_blocking` içinde çağrılmalıdır.
 
-use std::io::{BufReader, ErrorKind, Read};
+use std::io::{ErrorKind, Read};
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tauri::AppHandle;
 
-use crate::process;
+use crate::process::{self, stderr_kind};
 
 /// Sürecin sonucu: başarı bayrağı ve çıkış kodu (sinyalle bittiyse `None`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1767,11 +1906,13 @@ enum StdoutEvent {
 
 /// Bir komutu çalıştırır, stdout'unu satır satır `"update-log"` olayıyla akıtır
 /// ve sürecin bitmesini bekler. stderr eşzamanlı okunur ve her durumda günlüğe
-/// düşer. Okuma hatasında süreç yetim bırakılmaz.
+/// düşer: hata gibi görünen satırlar "error", uyarı ve bildirimler "info"
+/// (bkz. [`stderr_kind`]). Okuma hatasında süreç yetim bırakılmaz.
 ///
 /// Güncelleme komutları zaman aşımına tabi değildir: süreç yaşadığı sürece
 /// beklenir. Süreç bittikten sonra çıktı borularını açık tutan bir torun süreç
-/// varsa çıktı en fazla `DRAIN_GRACE` beklenir; okunamayan kısım günlüğe düşmez.
+/// varsa çıktı en fazla `DRAIN_GRACE` beklenir; ondan sonra gelen satırlar
+/// günlüğe düşmez.
 pub fn run_and_stream(
     app: &AppHandle,
     program: &str,
@@ -1781,18 +1922,24 @@ pub fn run_and_stream(
     let _guard = process::OpGuard::enter();
 
     let stderr_app = app.clone();
-    stream_to(
+    stream_with(
+        DRAIN_GRACE,
         program,
         args,
         |line, kind| process::emit(app, line, kind),
-        move |line| process::emit(&stderr_app, line, "error"),
+        move |line| {
+            let kind = stderr_kind(&line);
+            process::emit(&stderr_app, line, kind)
+        },
     )
 }
 
 /// [`run_and_stream`]'in arayüzden bağımsız çekirdeği: tamamlanan stdout
 /// satırlarını çağıran iş parçacığında `on_stdout`'a, stderr satırlarını ayrı bir
-/// iş parçacığında `on_stderr`'a verir.
-fn stream_to(
+/// iş parçacığında `on_stderr`'a verir. `drain_grace`: sürecin bitmesinden sonra
+/// çıktı için tanınan süre (üretimde `DRAIN_GRACE`).
+fn stream_with(
+    drain_grace: Duration,
     program: &str,
     args: &[&str],
     on_stdout: impl FnMut(String, &'static str),
@@ -1800,6 +1947,7 @@ fn stream_to(
 ) -> Result<StreamOutcome, String> {
     let mut child = Command::new(program)
         .args(args)
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -1829,16 +1977,32 @@ fn stream_to(
     });
 
     // stderr eşzamanlı okunur ve her durumda günlüğe düşer. Bitişini bildirir:
-    // boruyu açık tutan bir süreç varsa akış onu beklemeden biter.
+    // boruyu açık tutan bir süreç varsa akış onu beklemeden biter ve o andan
+    // sonra okuduğu satırları yayımlamaz (`live`).
+    let live = Arc::new(AtomicBool::new(true));
+    let stderr_live = Arc::clone(&live);
     let (stderr_done_tx, stderr_done_rx) = mpsc::channel::<()>();
     std::thread::spawn(move || {
-        let _ = read_lines(stderr, |line, _| on_stderr(line));
+        let _ = read_lines(stderr, |line, _| {
+            if stderr_live.load(Ordering::SeqCst) {
+                on_stderr(line);
+            }
+        });
         let _ = stderr_done_tx.send(());
     });
 
-    let (status, exit_at) = drain_stdout(&mut child, program, &rx, on_stdout)?;
-    // stderr'in kalanı günlüğe düşsün.
-    let _ = stderr_done_rx.recv_timeout(DRAIN_GRACE.saturating_sub(exit_at.elapsed()));
+    let drained = drain_stdout(&mut child, program, &rx, on_stdout, drain_grace);
+    // stderr'in kalanı günlüğe düşsün; boruyu açık tutan bir süreç varsa
+    // tanınan süre kadarı.
+    let wait = match &drained {
+        Ok((_, exit_at)) => drain_grace.saturating_sub(exit_at.elapsed()),
+        Err(_) => drain_grace,
+    };
+    let _ = stderr_done_rx.recv_timeout(wait);
+    // Akış kapandı: boruyu hâlâ açık tutan bir süreçten sonradan gelen stderr
+    // satırları günlüğe düşmez.
+    live.store(false, Ordering::SeqCst);
+    let (status, _) = drained?;
     Ok(StreamOutcome {
         success: status.success(),
         code: status.code(),
@@ -1854,26 +2018,27 @@ fn stop(child: &mut Child) {
 /// Süreç bitene ve stdout tükenene kadar `rx`'ten gelen satırları `on_stdout`'a
 /// verir; sürecin durumunu ve bitişin görüldüğü anı döner.
 ///
-/// Süreç bittiği hâlde stdout'u açık tutan bir süreç varsa `DRAIN_GRACE`
-/// beklenir ve vazgeçer. stdout okunamazsa ya da süreç beklenirken hata
-/// çıkarsa süreç sonlandırılır (yalnız doğrudan alt süreç) ve hata döner.
+/// Süreç bittiği hâlde stdout'u açık tutan bir süreç varsa `grace` beklenir
+/// ve vazgeçer. stdout okunamazsa ya da süreç beklenirken hata çıkarsa süreç
+/// sonlandırılır (yalnız doğrudan alt süreç) ve hata döner.
 fn drain_stdout(
     child: &mut Child,
     program: &str,
     rx: &Receiver<StdoutEvent>,
     mut on_stdout: impl FnMut(String, &'static str),
+    grace: Duration,
 ) -> Result<(ExitStatus, Instant), String> {
     // Süreç bittiğinde (durum, bitişin görüldüğü an).
     let mut exit: Option<(ExitStatus, Instant)> = None;
     loop {
         // Süreç bitti, boruyu tutan bir süreç yüzünden stdout hâlâ açık.
         if let Some((status, at)) = exit {
-            if at.elapsed() >= DRAIN_GRACE {
+            if at.elapsed() >= grace {
                 return Ok((status, at));
             }
         }
         let wait = match exit {
-            Some((_, at)) => DRAIN_GRACE.saturating_sub(at.elapsed()),
+            Some((_, at)) => grace.saturating_sub(at.elapsed()),
             None => POLL_INTERVAL,
         };
         match rx.recv_timeout(wait) {
@@ -1911,10 +2076,9 @@ fn drain_stdout(
 /// `reader`'ı tamponlu okur; tamamlanan her satırı `on_line`'a verir. Dosya
 /// sonunda satır sonuna kavuşmamış son satır da verilir.
 fn read_lines(
-    reader: impl Read,
+    mut reader: impl Read,
     mut on_line: impl FnMut(String, &'static str),
 ) -> std::io::Result<()> {
-    let mut reader = BufReader::new(reader);
     let mut splitter = LineSplitter::new();
     let mut buf = [0u8; READ_CHUNK_BYTES];
     loop {
@@ -1938,7 +2102,7 @@ fn read_lines(
 }
 ```
 
-- [ ] **Step 4: `reap`'i paket içinde kullanıma aç**
+- [ ] **Step 5: `reap`'i paket içinde kullanıma aç**
 
 `process.rs` — şu satırı:
 
@@ -1952,7 +2116,7 @@ fn reap(child: &mut Child) {
 pub(crate) fn reap(child: &mut Child) {
 ```
 
-- [ ] **Step 5: Linux modülündeki yerel `emit`'i kaldır**
+- [ ] **Step 6: Linux modülündeki yerel `emit`'i kaldır**
 
 Günlük olayı tek yerde, `process.rs`'te olmalı (Görev 7'nin 9. adımı bunu `grep` ile denetler).
 
@@ -1986,9 +2150,9 @@ fn emit(app: &AppHandle, line: String, kind: &str) {
 Run (`src-tauri/` içinde): `grep -rn 'fn emit(\|struct LogLine' src`
 Expected: yalnız `process.rs` (iki satır) ve `commands.rs` (iki satır: Windows kopyası, Görev 7'nin 6. adımı kaldırır). `linux/` altında tanım kalmaz.
 
-- [ ] **Step 6: Çağırıcıları yeni dönüş türüne uyarla**
+- [ ] **Step 7: Çağırıcıları yeni dönüş türüne uyarla**
 
-`linux/mod.rs` — `npm_upgrade` içinde (5. adımdan önce satır 306):
+`linux/mod.rs` — `npm_upgrade` içinde (6. adımdan önce satır 306):
 
 ```rust
             let args: Vec<&str> = vec!["install", "-g", &pkg];
@@ -2026,17 +2190,17 @@ Expected: yalnız `process.rs` (iki satır) ve `commands.rs` (iki satır: Window
     Ok(stream::run_and_stream(app, "pkexec", &pkexec_args)?.success)
 ```
 
-- [ ] **Step 7: Testlerin geçtiğini gör**
+- [ ] **Step 8: Testlerin geçtiğini gör**
 
-Run: `cargo test stream:: 2>&1 | tail -20`
-Expected: `test result: ok. 13 passed; 0 failed` — `drops_empty_and_consecutive_duplicate_lines`, `finish_flushes_line_without_terminator`, `joins_line_split_across_chunks`, `joins_utf8_sequence_split_across_chunks`, `marks_progress_lines`, `splits_on_newline_and_carriage_return`, `stream_does_not_deadlock_on_large_output`, `stream_does_not_wait_for_grandchild_holding_pipes`, `stream_reports_failure`, `stream_reports_spawn_error`, `stream_returns_lines_and_exit_status`, `strips_control_characters_and_is_lossy_on_invalid_utf8`, `truncates_overlong_lines`. Toplam süre yaklaşık 2 saniyedir (`stream_does_not_wait_for_grandchild_holding_pipes` `DRAIN_GRACE` kadar bekler).
+Run: `cargo test stream:: 2>&1 | grep -E "test result|^warning|^error"`
+Expected: `test result: ok. 15 passed; 0 failed` — `drops_empty_and_consecutive_duplicate_lines`, `finish_flushes_line_without_terminator`, `joins_line_split_across_chunks`, `joins_utf8_sequence_split_across_chunks`, `marks_progress_lines`, `read_error_stops_the_child`, `splits_on_newline_and_carriage_return`, `stream_does_not_deadlock_on_large_output`, `stream_does_not_wait_for_grandchild_holding_pipes`, `stream_drops_stderr_written_after_it_returned`, `stream_reports_failure`, `stream_reports_spawn_error`, `stream_returns_lines_and_exit_status`, `strips_control_characters_and_is_lossy_on_invalid_utf8`, `truncates_overlong_lines`. Toplam süre yaklaşık 1 saniyedir (zamanlama testleri üretimdeki 2 saniyelik süreyi kısaltır).
 
-- [ ] **Step 8: Tam suite**
+- [ ] **Step 9: Tam suite**
 
 Run: `cargo test 2>&1 | grep -E "test result|^warning|^error"`
-Expected: `test result: ok. 75 passed; 0 failed` (62 + 13); ayrıca bin hedefinde `3 passed` ve doc-test `0 passed`; `warning` ya da `error` satırı yok.
+Expected: `test result: ok. 79 passed; 0 failed` (62 + 15 + 2); ayrıca bin hedefinde `3 passed` ve doc-test `0 passed`; `warning` ya da `error` satırı yok.
 
-- [ ] **Step 9: Commit**
+- [ ] **Step 10: Commit**
 
 ```bash
 git add src-tauri/src/linux/stream.rs src-tauri/src/linux/mod.rs src-tauri/src/linux/polkit.rs src-tauri/src/process.rs
@@ -2320,7 +2484,7 @@ pub async fn snap_refresh(app: AppHandle, pkgs: Vec<String>) -> Result<UpgradeOu
 ```
 
 Run: `cargo test 2>&1 | grep -E "test result|^warning|^error"`
-Expected: `test result: ok. 80 passed; 0 failed` (75 + 5).
+Expected: `test result: ok. 84 passed; 0 failed` (79 + 5).
 
 - [ ] **Step 7: Frontend tiplerini ve API'yi uyarla**
 
@@ -2686,7 +2850,7 @@ pub fn is_valid_winget_id(id: &str) -> bool {
 - [ ] **Step 6: Testleri çalıştır**
 
 Run: `bash -n src-tauri/resources/updateflow-helper && cargo test 2>&1 | grep -E "test result|^warning|^error"`
-Expected: `bash -n` çıktı vermez; `test result: ok. 84 passed; 0 failed` (80 + `leading_dash_is_rejected`, `helper_passes_packages_after_separator`, `winget_id_accepts_normal_ids`, `winget_id_rejects_option_like_or_malformed_ids`).
+Expected: `bash -n` çıktı vermez; `test result: ok. 88 passed; 0 failed` (84 + `leading_dash_is_rejected`, `helper_passes_packages_after_separator`, `winget_id_accepts_normal_ids`, `winget_id_rejects_option_like_or_malformed_ids`).
 
 - [ ] **Step 7: Windows komutlarında kimlik doğrulamasını kullan**
 
@@ -2742,7 +2906,7 @@ git commit -m "security: helper -- ayirici, tire ile baslayan arguman reddi, win
 - Modify: `src-tauri/Cargo.toml:15-21`
 
 **Interfaces:**
-- Consumes: `process::{emit, failure_message, hidden_command, run_scan, active_ops, OpGuard, SCAN_TIMEOUT}` (Görev 2), `is_valid_winget_id` (Görev 6).
+- Consumes: `process::{emit, failure_message, hidden_command, run_scan, active_ops, OpGuard, SCAN_TIMEOUT}` (Görev 2), `stderr_kind` (Görev 4), `is_valid_winget_id` (Görev 6).
 - Produces:
   - `pub fn is_failed_scan(success: bool, stderr: &str, parsed_count: usize) -> bool` (`winget` modülünde).
   - `hidden_command` artık `crate::process` içinde; `crate::powershell::hidden_command` kaldırılır.
@@ -2867,7 +3031,9 @@ use std::io::{BufRead, BufReader, Read};
 `use crate::powershell::{hidden_command, json_as_array, run_powershell};` satırını şununla değiştir:
 
 ```rust
-use crate::process::{emit, failure_message, hidden_command, run_scan, OpGuard, SCAN_TIMEOUT};
+use crate::process::{
+    emit, failure_message, hidden_command, run_scan, stderr_kind, OpGuard, SCAN_TIMEOUT,
+};
 use crate::powershell::{json_as_array, run_powershell};
 ```
 
@@ -2981,7 +3147,7 @@ pub async fn winget_pin_list() -> Result<Vec<String>, String> {
             for line in BufReader::new(stderr).lines().map_while(Result::ok) {
                 let line = line.trim();
                 if !line.is_empty() {
-                    emit(&stderr_app, line, "error");
+                    emit(&stderr_app, line, stderr_kind(&line));
                 }
             }
         });
@@ -3265,7 +3431,7 @@ Tauri API'lerinden emin olmadığın bir şey olursa yerel kaynağı oku: `~/.ca
 - [ ] **Step 9: Derle ve tüm testleri koş**
 
 Run: `cargo build 2>&1 | tail -8 && cargo test 2>&1 | grep -E "test result|^warning|^error"`
-Expected: `Finished` ve uyarı yok; `test result: ok. 88 passed; 0 failed` (84 + 4).
+Expected: `Finished` ve uyarı yok; `test result: ok. 92 passed; 0 failed` (88 + 4).
 
 Ardından kilidi denetle:
 
@@ -3400,7 +3566,7 @@ git commit -m "security: CSP politikasi (uretim ve gelistirme)"
 |---|---|---|
 | Atlama listesi testleri gerçek dosyaya dokunmuyor | Görev 1 Step 6 | yerelde |
 | stderr kilitlenmesi, zaman aşımı | `process` testleri | yerelde, CI'da |
-| Linux akışı: büyük çıktı kilitlenmez, boruyu tutan torun süreç beklenmez, `\r` ilerleme kareleri canlı akar | `stream` testleri | yerelde, Linux CI'da |
+| Linux akışı: büyük çıktı kilitlenmez, boruyu tutan torun süreç beklenmez, akıştan sonra gelen stderr düşmez, okuma hatasında süreç sonlanır, stderr satır türü | `stream` testleri, `stderr_kind` testleri | yerelde, Linux CI'da |
 | Windows tarama zaman aşımı (`winget` liste, `winget --version`, pin listesi, PowerShell) | `run_scan` testleri; Windows kodu yerelde yalnız derlenir (Görev 7 Step 6b) | yerelde (derleme), CI (Windows) |
 | Geçici `dead_code` izni kalktı; derleme uyarısız | Görev 7 Step 9: `grep -n 'allow(dead_code)' src-tauri/src/lib.rs` → yalnız üç `cfg_attr` satırı | yerelde |
 | Günlük olayı ve gizli komut yardımcıları tek yerde | Görev 7 Step 9: `grep -rn 'fn emit(\\|struct LogLine\\|fn hidden_command(' src-tauri/src` → yalnız `process.rs` | yerelde |
