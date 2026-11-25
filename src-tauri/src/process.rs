@@ -5,6 +5,7 @@
 //!   stdout ve stderr eşzamanlı toplanır, boru kilitlenmesi olmaz. Sürecin
 //!   bitmesi de çıktının okunması da aynı son tarihe bağlıdır; akış başına en
 //!   fazla `MAX_CAPTURE_BYTES` bayt tutulur.
+//! - [`stderr_kind`]: stderr'e yazılan bir satırın günlük türü ("error" ya da "info").
 //! - [`active_ops`] / [`OpGuard`]: sürmekte olan güncelleme sayacı. Sıfırdan
 //!   büyükken pencere kapatma onaya bağlanır (bkz. `lib.rs`).
 
@@ -292,6 +293,24 @@ pub(crate) fn reap(child: &mut Child) {
     }
 }
 
+/// stderr'e yazılan bir satırın günlük türü. Satır geldiğinde komutun başarılı
+/// olup olmayacağı bilinmez: hata gibi görünenler "error", uyarı ve bildirimler
+/// "info" sayılır. Kesin kararı süreç bitince çağıran verir.
+pub fn stderr_kind(line: &str) -> &'static str {
+    let lower = line.to_lowercase();
+    let looks_like_error = lower.starts_with("e:")
+        || lower.starts_with("err")
+        || lower.contains("error")
+        || lower.contains("err!")
+        || lower.contains("fatal")
+        || line.starts_with('✖');
+    if looks_like_error {
+        "error"
+    } else {
+        "info"
+    }
+}
+
 static ACTIVE_OPS: AtomicUsize = AtomicUsize::new(0);
 
 /// Sürmekte olan güncelleme sayısı.
@@ -524,6 +543,27 @@ mod tests {
             failure_message("apt", &out),
             "apt başarısız oldu (çıkış kodu 100): E: paket bozuk"
         );
+    }
+
+    #[test]
+    fn stderr_kind_marks_error_looking_lines() {
+        assert_eq!(stderr_kind("E: Unable to fetch some archives"), "error");
+        assert_eq!(stderr_kind("dpkg: error processing package foo (--install):"), "error");
+        assert_eq!(stderr_kind("npm error code EACCES"), "error");
+        assert_eq!(stderr_kind("npm ERR! command failed"), "error");
+        assert_eq!(stderr_kind("Error executing command as another user: Not authorized"), "error");
+        assert_eq!(stderr_kind("error: no snaps refreshed"), "error");
+        assert_eq!(stderr_kind("✖ snap kurulu değil."), "error");
+    }
+
+    #[test]
+    fn stderr_kind_keeps_warnings_and_notices_info() {
+        assert_eq!(stderr_kind("debconf: unable to initialize frontend: Dialog"), "info");
+        assert_eq!(stderr_kind("npm warn deprecated Package: subname@1.0.0"), "info");
+        assert_eq!(stderr_kind("npm notice"), "info");
+        assert_eq!(stderr_kind("npm notice new major version of npm available! 10 -> 11"), "info");
+        assert_eq!(stderr_kind("update-alternatives: warning: skip creation"), "info");
+        assert_eq!(stderr_kind(""), "info");
     }
 
     #[test]

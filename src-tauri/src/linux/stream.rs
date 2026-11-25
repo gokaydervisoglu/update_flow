@@ -8,14 +8,16 @@
 //!
 //! [`run_and_stream`] engelleyicidir: `spawn_blocking` içinde çağrılmalıdır.
 
-use std::io::{BufReader, ErrorKind, Read};
+use std::io::{ErrorKind, Read};
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tauri::AppHandle;
 
-use crate::process;
+use crate::process::{self, stderr_kind};
 
 /// Sürecin sonucu: başarı bayrağı ve çıkış kodu (sinyalle bittiyse `None`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,11 +116,13 @@ enum StdoutEvent {
 
 /// Bir komutu çalıştırır, stdout'unu satır satır `"update-log"` olayıyla akıtır
 /// ve sürecin bitmesini bekler. stderr eşzamanlı okunur ve her durumda günlüğe
-/// düşer. Okuma hatasında süreç yetim bırakılmaz.
+/// düşer: hata gibi görünen satırlar "error", uyarı ve bildirimler "info"
+/// (bkz. [`stderr_kind`]). Okuma hatasında süreç yetim bırakılmaz.
 ///
 /// Güncelleme komutları zaman aşımına tabi değildir: süreç yaşadığı sürece
 /// beklenir. Süreç bittikten sonra çıktı borularını açık tutan bir torun süreç
-/// varsa çıktı en fazla `DRAIN_GRACE` beklenir; okunamayan kısım günlüğe düşmez.
+/// varsa çıktı en fazla `DRAIN_GRACE` beklenir; ondan sonra gelen satırlar
+/// günlüğe düşmez.
 pub fn run_and_stream(
     app: &AppHandle,
     program: &str,
@@ -128,18 +132,24 @@ pub fn run_and_stream(
     let _guard = process::OpGuard::enter();
 
     let stderr_app = app.clone();
-    stream_to(
+    stream_with(
+        DRAIN_GRACE,
         program,
         args,
         |line, kind| process::emit(app, line, kind),
-        move |line| process::emit(&stderr_app, line, "error"),
+        move |line| {
+            let kind = stderr_kind(&line);
+            process::emit(&stderr_app, line, kind)
+        },
     )
 }
 
 /// [`run_and_stream`]'in arayüzden bağımsız çekirdeği: tamamlanan stdout
 /// satırlarını çağıran iş parçacığında `on_stdout`'a, stderr satırlarını ayrı bir
-/// iş parçacığında `on_stderr`'a verir.
-fn stream_to(
+/// iş parçacığında `on_stderr`'a verir. `drain_grace`: sürecin bitmesinden sonra
+/// çıktı için tanınan süre (üretimde `DRAIN_GRACE`).
+fn stream_with(
+    drain_grace: Duration,
     program: &str,
     args: &[&str],
     on_stdout: impl FnMut(String, &'static str),
@@ -147,6 +157,7 @@ fn stream_to(
 ) -> Result<StreamOutcome, String> {
     let mut child = Command::new(program)
         .args(args)
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -176,16 +187,32 @@ fn stream_to(
     });
 
     // stderr eşzamanlı okunur ve her durumda günlüğe düşer. Bitişini bildirir:
-    // boruyu açık tutan bir süreç varsa akış onu beklemeden biter.
+    // boruyu açık tutan bir süreç varsa akış onu beklemeden biter ve o andan
+    // sonra okuduğu satırları yayımlamaz (`live`).
+    let live = Arc::new(AtomicBool::new(true));
+    let stderr_live = Arc::clone(&live);
     let (stderr_done_tx, stderr_done_rx) = mpsc::channel::<()>();
     std::thread::spawn(move || {
-        let _ = read_lines(stderr, |line, _| on_stderr(line));
+        let _ = read_lines(stderr, |line, _| {
+            if stderr_live.load(Ordering::SeqCst) {
+                on_stderr(line);
+            }
+        });
         let _ = stderr_done_tx.send(());
     });
 
-    let (status, exit_at) = drain_stdout(&mut child, program, &rx, on_stdout)?;
-    // stderr'in kalanı günlüğe düşsün.
-    let _ = stderr_done_rx.recv_timeout(DRAIN_GRACE.saturating_sub(exit_at.elapsed()));
+    let drained = drain_stdout(&mut child, program, &rx, on_stdout, drain_grace);
+    // stderr'in kalanı günlüğe düşsün; boruyu açık tutan bir süreç varsa
+    // tanınan süre kadarı.
+    let wait = match &drained {
+        Ok((_, exit_at)) => drain_grace.saturating_sub(exit_at.elapsed()),
+        Err(_) => drain_grace,
+    };
+    let _ = stderr_done_rx.recv_timeout(wait);
+    // Akış kapandı: boruyu hâlâ açık tutan bir süreçten sonradan gelen stderr
+    // satırları günlüğe düşmez.
+    live.store(false, Ordering::SeqCst);
+    let (status, _) = drained?;
     Ok(StreamOutcome {
         success: status.success(),
         code: status.code(),
@@ -201,26 +228,27 @@ fn stop(child: &mut Child) {
 /// Süreç bitene ve stdout tükenene kadar `rx`'ten gelen satırları `on_stdout`'a
 /// verir; sürecin durumunu ve bitişin görüldüğü anı döner.
 ///
-/// Süreç bittiği hâlde stdout'u açık tutan bir süreç varsa `DRAIN_GRACE`
-/// beklenir ve vazgeçer. stdout okunamazsa ya da süreç beklenirken hata
-/// çıkarsa süreç sonlandırılır (yalnız doğrudan alt süreç) ve hata döner.
+/// Süreç bittiği hâlde stdout'u açık tutan bir süreç varsa `grace` beklenir
+/// ve vazgeçer. stdout okunamazsa ya da süreç beklenirken hata çıkarsa süreç
+/// sonlandırılır (yalnız doğrudan alt süreç) ve hata döner.
 fn drain_stdout(
     child: &mut Child,
     program: &str,
     rx: &Receiver<StdoutEvent>,
     mut on_stdout: impl FnMut(String, &'static str),
+    grace: Duration,
 ) -> Result<(ExitStatus, Instant), String> {
     // Süreç bittiğinde (durum, bitişin görüldüğü an).
     let mut exit: Option<(ExitStatus, Instant)> = None;
     loop {
         // Süreç bitti, boruyu tutan bir süreç yüzünden stdout hâlâ açık.
         if let Some((status, at)) = exit {
-            if at.elapsed() >= DRAIN_GRACE {
+            if at.elapsed() >= grace {
                 return Ok((status, at));
             }
         }
         let wait = match exit {
-            Some((_, at)) => DRAIN_GRACE.saturating_sub(at.elapsed()),
+            Some((_, at)) => grace.saturating_sub(at.elapsed()),
             None => POLL_INTERVAL,
         };
         match rx.recv_timeout(wait) {
@@ -258,10 +286,9 @@ fn drain_stdout(
 /// `reader`'ı tamponlu okur; tamamlanan her satırı `on_line`'a verir. Dosya
 /// sonunda satır sonuna kavuşmamış son satır da verilir.
 fn read_lines(
-    reader: impl Read,
+    mut reader: impl Read,
     mut on_line: impl FnMut(String, &'static str),
 ) -> std::io::Result<()> {
-    let mut reader = BufReader::new(reader);
     let mut splitter = LineSplitter::new();
     let mut buf = [0u8; READ_CHUNK_BYTES];
     loop {
@@ -382,16 +409,32 @@ mod tests {
     /// Betiği `sh -c` ile çalıştırır: (sonuç, stdout satırları, stderr satırları).
     #[cfg(unix)]
     fn stream(script: &str) -> (Result<StreamOutcome, String>, Vec<String>, Vec<String>) {
+        let (result, out, stderr) = stream_with_grace(script, Duration::from_secs(5));
+        let stderr = stderr.lock().unwrap().clone();
+        (result, out, stderr)
+    }
+
+    /// [`stream`] ile aynı; `grace` üretimdeki 2 saniye yerine testte kısadır.
+    /// stderr listesi paylaşımlıdır: okuyucusu ayrı iş parçacığıdır.
+    #[cfg(unix)]
+    fn stream_with_grace(
+        script: &str,
+        grace: Duration,
+    ) -> (
+        Result<StreamOutcome, String>,
+        Vec<String>,
+        Arc<Mutex<Vec<String>>>,
+    ) {
         let stdout = Mutex::new(Vec::new());
         let stderr = Arc::new(Mutex::new(Vec::new()));
         let stderr_sink = Arc::clone(&stderr);
-        let result = stream_to(
+        let result = stream_with(
+            grace,
             "sh",
             &["-c", script],
             |line, _| stdout.lock().unwrap().push(line),
             move |line| stderr_sink.lock().unwrap().push(line),
         );
-        let stderr = stderr.lock().unwrap().clone();
         (result, stdout.into_inner().unwrap(), stderr)
     }
 
@@ -437,7 +480,14 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn stream_reports_spawn_error() {
-        let err = stream_to("bu-program-yok-updateflow", &[], |_, _| {}, |_| {}).unwrap_err();
+        let err = stream_with(
+            Duration::from_secs(1),
+            "bu-program-yok-updateflow",
+            &[],
+            |_, _| {},
+            |_| {},
+        )
+        .unwrap_err();
         assert!(err.contains("başlatılamadı"), "{err}");
     }
 
@@ -445,30 +495,85 @@ mod tests {
     #[test]
     fn stream_does_not_deadlock_on_large_output() {
         // 200 KB stderr ve 20.000 satır stdout (108 KB): boru tamponları (64 KB)
-        // ve satır kuyruğu aşılır; süreç yine kilitlenmeden biter.
-        let started = Instant::now();
-        let (result, out, err) = stream(
-            "head -c 200000 /dev/zero | tr '\\0' 'x' >&2; seq 1 20000",
-        );
+        // ve satır kuyruğu aşılır; süreç yine kilitlenmeden biter. Kilitlenirse
+        // test takılıp susmaz: akış başka iş parçacığında koşar, 20 saniyede
+        // bitmezse düşer.
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(stream(
+                "head -c 200000 /dev/zero | tr '\\0' 'x' >&2; seq 1 20000",
+            ));
+        });
+        let (result, out, err) = rx
+            .recv_timeout(Duration::from_secs(20))
+            .expect("akış 20 saniyede bitmedi: kilitlenme olabilir");
         assert!(result.unwrap().success);
         assert_eq!(out.len(), 20000);
         assert_eq!(out[0], "1");
         assert_eq!(out[19999], "20000");
         assert_eq!(err.len(), 1);
-        assert!(started.elapsed() < Duration::from_secs(20), "akış gecikti");
     }
 
     #[cfg(unix)]
     #[test]
     fn stream_does_not_wait_for_grandchild_holding_pipes() {
-        // Arka plana alınan süreç boruları açık tutar; sh hemen biter.
+        // Arka plana alınan süreç boruları açık tutar; sh hemen biter. stdout
+        // ve stderr için tek bir süre tanınır: toplam bekleme onun iki katını aşmaz.
+        let grace = Duration::from_secs(1);
         let started = Instant::now();
-        let (result, out, _) = stream("echo basladi; sleep 10 &");
+        let (result, out, _) = stream_with_grace("echo basladi; sleep 10 &", grace);
         assert!(result.unwrap().success);
-        assert_eq!(out, ["basladi"]);
+        assert_eq!(*out, ["basladi"]);
+        let elapsed = started.elapsed();
         assert!(
-            started.elapsed() < DRAIN_GRACE + Duration::from_secs(5),
-            "boruyu tutan torun süreç beklendi"
+            grace <= elapsed && elapsed < grace * 2,
+            "bekleme: {elapsed:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stream_drops_stderr_written_after_it_returned() {
+        // Boruyu tutan torun süreç, akış bittikten sonra stderr'e yazar.
+        let flag = std::env::temp_dir().join(format!(
+            "updateflow-stream-late-{}.flag",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&flag);
+        let script = format!(
+            "echo erken >&2; (while [ ! -f '{}' ]; do sleep 0.05; done; echo gec >&2) &",
+            flag.display()
+        );
+        let (result, _, stderr) = stream_with_grace(&script, Duration::from_millis(300));
+        assert!(result.unwrap().success);
+        // Akış bitti; torun şimdi yazıyor. Yazdığı satır günlüğe düşmemeli.
+        std::fs::write(&flag, "").unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        let _ = std::fs::remove_file(&flag);
+        assert_eq!(*stderr.lock().unwrap(), ["erken"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_error_stops_the_child() {
+        // stdout okunamadı (burada okuma hatasının yerine kanala konan olay):
+        // süreç sonlandırılır ve hata döner.
+        let mut child = Command::new("sh")
+            .args(["-c", "sleep 30"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let (tx, rx) = mpsc::sync_channel(1);
+        tx.send(StdoutEvent::Failed(
+            "sh çıktısı okunamadı: deneme".to_string(),
+        ))
+        .unwrap();
+        let err = drain_stdout(&mut child, "sh", &rx, |_, _| {}, Duration::from_secs(1))
+            .unwrap_err();
+        assert_eq!(err, "sh çıktısı okunamadı: deneme");
+        assert!(
+            child.try_wait().unwrap().is_some(),
+            "süreç sonlandırılmalıydı"
         );
     }
 }
