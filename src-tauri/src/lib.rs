@@ -67,7 +67,9 @@ pub fn run() {
         // Platform tespiti (frontend @tauri-apps/plugin-os).
         .plugin(tauri_plugin_os::init())
         // v0.5.0: sistem bildirimleri (güncelleme bitince, pencere gizliyse).
-        .plugin(tauri_plugin_notification::init());
+        .plugin(tauri_plugin_notification::init())
+        // D7: İşlem Günlüğü'ndeki "Tümünü Kopyala" panoya yazar.
+        .plugin(tauri_plugin_clipboard_manager::init());
 
     // v0.2.0: winget güncelleme durumu — iptal/süreç yönetimi için paylaşılan state.
     #[cfg(windows)]
