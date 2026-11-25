@@ -2603,7 +2603,7 @@ fn helper_path() -> Result<String, String> {
 }
 ```
 
-`run_helper` fonksiyonunun tamamını şununla değiştir:
+`run_helper` fonksiyonunun tamamını şununla değiştir (işlevin üstündeki belge yorumu aynen kalır; blok `pub fn` satırından başlar):
 
 ```rust
 pub fn run_helper(
