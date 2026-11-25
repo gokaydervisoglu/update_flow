@@ -1,10 +1,13 @@
 import { Ban, RotateCcw, X } from "lucide-react";
 import { useStore } from "../store";
+import { useEscape } from "../lib/useEscape";
 import { Badge, Button } from "./ui";
 
 /** Kalıcı atlama listesini gösteren ve geri getirme sağlayan modal. */
 export function SkipModal({ onClose }: { onClose: () => void }) {
   const { skipped, unskipPackage, unskipAll } = useStore();
+  // D5.6: Esc kapatır. Bileşen yalnız açıkken mount edilir.
+  useEscape(true, onClose);
 
   return (
     <div
@@ -12,6 +15,9 @@ export function SkipModal({ onClose }: { onClose: () => void }) {
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="skip-modal-title"
         className="w-full max-w-lg rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
@@ -19,7 +25,9 @@ export function SkipModal({ onClose }: { onClose: () => void }) {
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
           <div className="flex items-center gap-2">
             <Ban size={18} className="text-amber-400" />
-            <h2 className="text-base font-semibold text-white">Atlanan Paketler</h2>
+            <h2 id="skip-modal-title" className="text-base font-semibold text-white">
+              Atlanan Paketler
+            </h2>
             {skipped.length > 0 && <Badge tone="amber">{skipped.length}</Badge>}
           </div>
           <button
