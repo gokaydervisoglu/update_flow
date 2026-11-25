@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { StoreProvider, useStore } from "./store";
 import { Sidebar } from "./components/Sidebar";
+import { CloseRequestDialog } from "./components/CloseRequestDialog";
 import { Dashboard } from "./components/Dashboard";
 // Windows view'ları
 import { WingetView } from "./components/WingetView";
@@ -69,6 +70,8 @@ function AppShell() {
           </div>
         </main>
       </div>
+      {/* Güncelleme sürerken kapatma isteği gelirse onay sorar (D2). */}
+      <CloseRequestDialog />
     </div>
   );
 }

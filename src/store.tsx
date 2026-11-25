@@ -7,7 +7,14 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api, detectPlatform, onUpdateLog, onUpdateProgress, onUpdateStatus } from "./lib/api";
+import {
+  api,
+  detectPlatform,
+  onCloseRequested,
+  onUpdateLog,
+  onUpdateProgress,
+  onUpdateStatus,
+} from "./lib/api";
 import type {
   AptPackage,
   CompletedPackage,
@@ -92,6 +99,13 @@ interface Store {
   logs: LogLine[];
   clearLogs: () => void;
 
+  /** Güncelleme sürerken pencere kapatılmak istendi (arka uç `close-requested`). */
+  closeRequested: boolean;
+  /** "Bekleyeceğim": diyalogu kapatır, güncelleme sürer. */
+  dismissCloseRequest: () => void;
+  /** "Yine de çık": `exit_app` çağırır. Başarısızsa diyalog kapatılır ve sebep günlüğe yazılır. */
+  confirmCloseRequest: () => Promise<void>;
+
   upgrading: boolean;
   busyIds: Set<string>;
   /** Windows: winget güncelleme (paket bazlı canlı durum). */
@@ -172,6 +186,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // Ortak state
   const [logs, setLogs] = useState<LogLine[]>([]);
   const [upgrading, setUpgrading] = useState(false);
+  // Güncelleme sürerken kapatma isteği geldi mi (onay diyaloğu açık mı).
+  const [closeRequested, setCloseRequested] = useState(false);
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
   const [pkgRun, setPkgRun] = useState<Record<string, PkgRunState>>({});
   const [completed, setCompleted] = useState<CompletedPackage[]>([]);
@@ -200,70 +216,100 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setLogs((prev) => [...prev, { line, kind }]);
   }, []);
 
+  const dismissCloseRequest = useCallback(() => setCloseRequested(false), []);
+
+  const confirmCloseRequest = useCallback(async () => {
+    try {
+      await api.exitApp();
+    } catch (e) {
+      // Uygulama kapatılamadı: diyalog kapanır, sebep günlükte kalır.
+      setCloseRequested(false);
+      pushLog(`Uygulama kapatılamadı: ${errText(e)}`, "error");
+    }
+  }, [pushLog]);
+
   // update-log + update-status + update-progress dinleyicileri. Log her iki
   // platformda ortak; status/progress yalnızca Windows winget güncellemesinde
-  // (paket bazlı canlı durum) backend tarafından yayınlanır.
+  // (paket bazlı canlı durum) backend tarafından yayınlanır. close-requested:
+  // güncelleme sürerken kapatma isteği (onay diyaloğu, D2).
   useEffect(() => {
     const unlisteners: Array<() => void> = [];
+    // D4.1: temizlik koştuysa sonra çözülen kayıt hemen kaldırılır; önce
+    // çözülenler dizide bekler ve temizlikte kaldırılır. StrictMode'un çift
+    // kurulumunda ilk kopyanın dinleyicisi böylece geride kalmaz.
+    let cancelled = false;
+    const track = (registration: Promise<() => void>) => {
+      registration
+        .then((fn) => {
+          if (cancelled) fn();
+          else unlisteners.push(fn);
+        })
+        .catch(() => {});
+    };
 
-    onUpdateLog((line) => {
-      setLogs((prev) => {
-        // Ardışık ilerleme satırlarını (% / indirme çubuğu) tek satırda güncelle
-        const last = prev[prev.length - 1];
-        if (last && PROGRESS_RE.test(last.line) && PROGRESS_RE.test(line.line)) {
-          return [...prev.slice(0, -1), line];
-        }
-        return prev.length > 800 ? [...prev.slice(-600), line] : [...prev, line];
-      });
-    })
-      .then((fn) => unlisteners.push(fn))
-      .catch(() => {});
+    track(
+      onUpdateLog((line) => {
+        setLogs((prev) => {
+          // Ardışık ilerleme satırlarını (% / indirme çubuğu) tek satırda güncelle
+          const last = prev[prev.length - 1];
+          if (last && PROGRESS_RE.test(last.line) && PROGRESS_RE.test(line.line)) {
+            return [...prev.slice(0, -1), line];
+          }
+          return prev.length > 800 ? [...prev.slice(-600), line] : [...prev, line];
+        });
+      }),
+    );
 
-    onUpdateStatus((ev) => {
-      setPkgRun((prev) => ({
-        ...prev,
-        [ev.id]: { status: ev.status, message: ev.message, percent: prev[ev.id]?.percent },
-      }));
-      if (ev.status === "success") {
-        countsRef.current.success += 1;
-        const pkg = wingetRef.current?.find((p) => p.id === ev.id);
-        setCompleted((prev) => [
+    track(
+      onUpdateStatus((ev) => {
+        setPkgRun((prev) => ({
           ...prev,
-          {
-            id: ev.id,
-            name: pkg?.name ?? ev.id,
-            from: pkg?.version ?? "",
-            to: pkg?.available ?? "",
-            at: Date.now(),
-          },
-        ]);
-        if (/nvidia/i.test(ev.id) && nvidiaOpenRef.current) {
-          api
-            .launchNvidiaApp()
-            .then(() => pushLog("🚀 NVIDIA App açıldı.", "info"))
-            .catch((e) => pushLog(`NVIDIA App açılamadı: ${errText(e)}`, "error"));
+          [ev.id]: { status: ev.status, message: ev.message, percent: prev[ev.id]?.percent },
+        }));
+        if (ev.status === "success") {
+          countsRef.current.success += 1;
+          const pkg = wingetRef.current?.find((p) => p.id === ev.id);
+          setCompleted((prev) => [
+            ...prev,
+            {
+              id: ev.id,
+              name: pkg?.name ?? ev.id,
+              from: pkg?.version ?? "",
+              to: pkg?.available ?? "",
+              at: Date.now(),
+            },
+          ]);
+          if (/nvidia/i.test(ev.id) && nvidiaOpenRef.current) {
+            api
+              .launchNvidiaApp()
+              .then(() => pushLog("🚀 NVIDIA App açıldı.", "info"))
+              .catch((e) => pushLog(`NVIDIA App açılamadı: ${errText(e)}`, "error"));
+          }
+        } else if (ev.status === "failed") {
+          countsRef.current.failed += 1;
+        } else if (ev.status === "cancelled") {
+          countsRef.current.cancelled += 1;
+        } else if (ev.status === "skipped") {
+          countsRef.current.skipped += 1;
         }
-      } else if (ev.status === "failed") {
-        countsRef.current.failed += 1;
-      } else if (ev.status === "cancelled") {
-        countsRef.current.cancelled += 1;
-      } else if (ev.status === "skipped") {
-        countsRef.current.skipped += 1;
-      }
-    })
-      .then((fn) => unlisteners.push(fn))
-      .catch(() => {});
+      }),
+    );
 
-    onUpdateProgress((ev) => {
-      setPkgRun((prev) => {
-        const cur = prev[ev.id] ?? { status: "running" as const };
-        return { ...prev, [ev.id]: { ...cur, percent: ev.percent } };
-      });
-    })
-      .then((fn) => unlisteners.push(fn))
-      .catch(() => {});
+    track(
+      onUpdateProgress((ev) => {
+        setPkgRun((prev) => {
+          const cur = prev[ev.id] ?? { status: "running" as const };
+          return { ...prev, [ev.id]: { ...cur, percent: ev.percent } };
+        });
+      }),
+    );
 
-    return () => unlisteners.forEach((fn) => fn());
+    track(onCloseRequested(() => setCloseRequested(true)));
+
+    return () => {
+      cancelled = true;
+      unlisteners.forEach((fn) => fn());
+    };
   }, [pushLog]);
 
   // Platform tespiti — uygulama açılışında bir kez.
@@ -682,6 +728,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         refreshNpm,
         logs,
         clearLogs,
+        closeRequested,
+        dismissCloseRequest,
+        confirmCloseRequest,
         upgrading,
         busyIds,
         upgrade,

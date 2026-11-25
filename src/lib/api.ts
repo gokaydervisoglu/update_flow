@@ -82,6 +82,10 @@ export const api = {
    *  aitse (apt npm, /usr) pkexec şifre diyaloğu ile günceller. */
   npmUpgrade: (pkgs: string[]) => invoke<boolean>("npm_upgrade", { pkgs }),
   systemInfoLinux: () => invoke<SystemInfo>("system_info_linux"),
+
+  // ─── Ortak ───────────────────────────────────────────────────────────────
+  /** Kapatma onay diyaloğunun "Yine de çık" düğmesi; uygulamayı kapatır. */
+  exitApp: () => invoke<void>("exit_app"),
 };
 
 export function localIconSrc(path: string): string | null {
@@ -107,6 +111,12 @@ export function onUpdateProgress(
   handler: (ev: UpdateProgressEvent) => void,
 ): Promise<UnlistenFn> {
   return listen<UpdateProgressEvent>("update-progress", (e) => handler(e.payload));
+}
+
+/** Arka uç, güncelleme sürerken pencere kapatılmak istenince yollar (yüksüz
+ *  olay). Arayüz onay diyaloğunu açar (D2). */
+export function onCloseRequested(handler: () => void): Promise<UnlistenFn> {
+  return listen("close-requested", () => handler());
 }
 
 /** NVIDIA WDDM sürümünü (ör. 32.0.15.6094) bilinen "560.94" biçimine çevirir. */
