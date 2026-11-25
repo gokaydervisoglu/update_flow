@@ -81,7 +81,7 @@ pub fn run() {
     // çağrıyı birincinin yerine koyduğu için listeler dallara ayrıldı; ortak
     // komutlar iki dalda da açıkça listelenir.
     #[cfg(windows)]
-    let builder = builder.invoke_handler(tauri::generate_handler![
+    let mut builder = builder.invoke_handler(tauri::generate_handler![
         // ── Ortak ──
         exit_app,
         skip_list::skip_list_add,
