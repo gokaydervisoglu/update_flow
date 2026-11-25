@@ -2824,6 +2824,168 @@ git add src-tauri/src/linux/polkit.rs src-tauri/src/linux/mod.rs src/types.ts sr
 git commit -m "feat(linux): yapilandirilmis guncelleme sonucu (success/failed/cancelled)"
 ```
 
+Not (denetleyici, 25.11.2026): Görev 5 bu dalda `8fd7b81` ile uygulandı (Görev 4 kalıntıları ayrı commit'te: `96edd13`); `run_helper`'ın belge yorumu yerinde bırakıldı. 11–12. adımlar incelemenin (Onaylandı; Critical/Important yok) Minor bulgularından alınan kalıntılardır.
+
+- [ ] **Step 11: İnceleme kalıntıları**
+
+İnceleme üç küçük nokta bildirdi: (1) `PKEXEC_*` eşlemesi, helper betiğinin 126 ya da 127 ile hiç çıkmadığı varsayımına dayanıyor ama bu yazılı değil; (2) `UPDATEFLOW_HELPER` kılma yolu (yalnız debug derlemelerinde) varlık denetimi olmadan pkexec'e veriliyordu — eski kod burada net bir "bulunamadı" hatası veriyordu; (3) `run_helper`'ın belge yorumu dönüş değerini anlatmıyor, `helper_path`'in yorumunda plandan kopyalanmış bir talimat cümlesi kalmış. İkincisini test edilebilir kılmak için `helper_path` saf bir eke ayrılır; böylece "helper kurulu değil" hatasının da testi olur. Hepsi depo dışı bir kopyada sınandı (lib 92 → 94; bozma denemelerinde iki yeni test de düşüyor; release profili uyarısız derleniyor). Bu adımlar Görev 7'den sonra uygulanır: `polkit.rs`'in ilgili bölümlerine Görev 6 ve 7 dokunmaz.
+
+`linux/polkit.rs` — `helper_path` fonksiyonunu belge yorumuyla birlikte:
+
+```rust
+/// Helper script'in yolunu döner. Kurulu değilse (.deb ile kurulmamışsa,
+/// ör. AppImage) yetkili güncelleme yapılamaz — bunu açıkça söyle.
+///
+/// Geliştirme modunda (cargo run / tauri dev) helper /usr/share altında
+/// olmayabilir; `UPDATEFLOW_HELPER` ortam değişkeni kaynak ağaçtaki betiğe
+/// yönlendirme yapar. Bu anahtar yalnız debug derlemelerinde okunur.
+fn helper_path() -> Result<String, String> {
+    #[cfg(debug_assertions)]
+    if let Ok(path) = std::env::var("UPDATEFLOW_HELPER") {
+        if !path.is_empty() {
+            return Ok(path);
+        }
+    }
+    if std::path::Path::new(HELPER_PATH).exists() {
+        return Ok(HELPER_PATH.to_string());
+    }
+    Err(
+        "Bu kurulum yetkili güncelleme yapamaz: updateflow-helper kurulu değil. \
+         Sistem paketlerini güncellemek için UpdateFlow'u .deb paketiyle kurun."
+            .to_string(),
+    )
+}
+```
+
+şununla değiştir:
+
+```rust
+/// Helper script'in yolunu döner. Kurulu değilse (.deb ile kurulmamışsa,
+/// ör. AppImage) yetkili güncelleme yapılamaz; dönen hata bunu açıkça söyler.
+///
+/// Geliştirme modunda (cargo run / tauri dev) helper /usr/share altında
+/// olmayabilir; `UPDATEFLOW_HELPER` ortam değişkeni kaynak ağaçtaki betiğe
+/// yönlendirme yapar. Bu anahtar yalnız debug derlemelerinde okunur ve yalnız
+/// varolan bir yolu kabul eder: yanlış yol pkexec'e iletilmez, hata döner.
+fn helper_path() -> Result<String, String> {
+    #[cfg(debug_assertions)]
+    let override_path = std::env::var("UPDATEFLOW_HELPER").ok();
+    #[cfg(not(debug_assertions))]
+    let override_path: Option<String> = None;
+    resolve_helper_path(
+        override_path.as_deref(),
+        std::path::Path::new(HELPER_PATH).exists(),
+    )
+}
+
+/// [`helper_path`]'in saf eki: `override_path` boş değilse ve dosya varsa o
+/// yol döner; kılma yoksa (ya da boşsa) kurulu helper; o da yoksa hata.
+/// Yanlış kılma yolu sessizce kurulu helpere düşmez, hatası açık söylenir.
+fn resolve_helper_path(override_path: Option<&str>, installed: bool) -> Result<String, String> {
+    if let Some(path) = override_path.filter(|path| !path.is_empty()) {
+        if std::path::Path::new(path).exists() {
+            return Ok(path.to_string());
+        }
+        return Err(format!(
+            "UPDATEFLOW_HELPER ile verilen helper betiği bulunamadı: {path}"
+        ));
+    }
+    if installed {
+        return Ok(HELPER_PATH.to_string());
+    }
+    Err(
+        "Bu kurulum yetkili güncelleme yapamaz: updateflow-helper kurulu değil. \
+         Sistem paketlerini güncellemek için UpdateFlow'u .deb paketiyle kurun."
+            .to_string(),
+    )
+}
+```
+
+`linux/polkit.rs` — şu iki yorum satırını:
+
+```rust
+// pkexec çıkış kodları (man pkexec): 126 = kimlik doğrulama diyaloğu
+// kapatıldı, 127 = yetki verilmedi ya da kimlik doğrulama yapılamadı.
+```
+
+şununla değiştir:
+
+```rust
+// pkexec çıkış kodları (man pkexec): 126 = kimlik doğrulama diyaloğu
+// kapatıldı, 127 = yetki verilmedi ya da kimlik doğrulama yapılamadı.
+// Not: pkexec, çalıştırdığı programın çıkış kodunu olduğu gibi döndürür.
+// Bu eşleme, helper betiğinin 126 ya da 127 ile hiç çıkmadığı varsayımına
+// dayanır; betiğe böyle bir çıkış kodu eklenirse burası da değişmelidir.
+```
+
+`linux/polkit.rs` — `run_helper` üzerindeki belge yorumunu:
+
+```rust
+/// Helper script'i pkexec ile root olarak çalıştırır ve çıktıyı arayüze akıtır.
+///
+/// - `action`: helper alt komutu (`"apt-upgrade"` veya `"snap-refresh"`)
+/// - `pkgs`: güncellenecek paket adları; boşsa "tümü" anlamına gelir
+///
+/// Paket adları doğrulanır; güvenli olmayan bir ad varsa işlem reddedilir.
+```
+
+şununla değiştir:
+
+```rust
+/// Helper script'i pkexec ile root olarak çalıştırır ve çıktıyı arayüze akıtır.
+///
+/// - `action`: helper alt komutu (`"apt-upgrade"` veya `"snap-refresh"`)
+/// - `pkgs`: güncellenecek paket adları; boşsa "tümü" anlamına gelir
+///
+/// Paket adları doğrulanır; güvenli olmayan bir ad varsa işlem reddedilir.
+///
+/// `Ok` dönmesi başarı anlamına gelmez: sonucu `status` alanı söyler
+/// (`Success`, `Failed` ya da `Cancelled`). `Err` yalnız güncellemenin hiç
+/// başlatılamadığı durumlardır (geçersiz paket adı, helper kurulu değil,
+/// pkexec başlatılamadı).
+```
+
+`linux/polkit.rs` — test modunun kapanış küme parantezinden önce ekle:
+
+```rust
+    #[test]
+    fn helper_path_reports_missing_installed_helper() {
+        // AppImage durumu: helper kurulu değil, kılma yok.
+        let err = resolve_helper_path(None, false).unwrap_err();
+        assert!(err.contains("kurulu değil"), "{err}");
+        // Kuruluysa bilinen yol döner.
+        assert_eq!(resolve_helper_path(None, true).unwrap(), HELPER_PATH);
+    }
+
+    #[test]
+    fn helper_path_rejects_missing_override() {
+        // Yanlış ya da eski UPDATEFLOW_HELPER yolu pkexec'e iletilmez.
+        let err = resolve_helper_path(Some("/olmayan-dizin/updateflow-helper"), true)
+            .unwrap_err();
+        assert!(err.contains("bulunamadı"), "{err}");
+        // Boş kılma yok sayılır: kurulu helper kullanılır.
+        assert_eq!(resolve_helper_path(Some(""), true).unwrap(), HELPER_PATH);
+        // Varolan kılma yolu kurulu helpere yeğlenir.
+        let existing = std::env::temp_dir().join(format!(
+            "updateflow-helper-path-{}.sh",
+            std::process::id()
+        ));
+        std::fs::write(&existing, "#!/bin/bash\n").unwrap();
+        let got = resolve_helper_path(existing.to_str(), true);
+        let _ = std::fs::remove_file(&existing);
+        assert_eq!(got.unwrap(), existing.to_str().unwrap());
+    }
+```
+Run: `cargo test polkit:: 2>&1 | grep -E "test result|^warning|^error"` ve `cargo test 2>&1 | grep -E "test result|^warning|^error"`
+Expected: `test result: ok. 11 passed; 0 failed` (9 + 2) ve lib hedefinde `test result: ok. 94 passed; 0 failed` (Görev 7 sonrası 92 + 2); bin hedefinde `3 passed`; `warning` ya da `error` satırı yok.
+
+- [ ] **Step 12: Commit (kalıntılar)**
+
+```bash
+git add src-tauri/src/linux/polkit.rs
+git commit -m "fix(linux): gecersiz UPDATEFLOW_HELPER yolunda acik hata; pkexec eslestirme notu; belge yorumlari"
+```
+
 ---
 
 ### Task 6: Güvenlik sertleştirmesi — argümanlar ve helper
@@ -3767,6 +3929,7 @@ git commit -m "security: CSP politikasi (uretim ve gelistirme)"
 | stderr kilitlenmesi, zaman aşımı | `process` testleri | yerelde, CI'da |
 | Linux akışı: büyük çıktı kilitlenmez, boruyu tutan torun süreç beklenmez, akıştan sonra gelen stderr düşmez, okuma hatasında süreç sonlanır, stderr satır türü | `stream` testleri, `stderr_kind` testleri | yerelde, Linux CI'da |
 | Windows tarama zaman aşımı (`winget` liste, `winget --version`, pin listesi, PowerShell) | `run_scan` testleri; Windows kodu yerelde yalnız derlenir (Görev 7 Step 6b) | yerelde (derleme), CI (Windows) |
+| Release profili derleniyor (yalnız debug kodu — `UPDATEFLOW_HELPER` kılma yolu — kapalıyken) | Görev 7 sonrası `cargo check --release` uyarısız (denetleyici depo dışı kopyada doğruladı) | yerelde |
 | Geçici `dead_code` izni kalktı; derleme uyarısız | Görev 7 Step 9: `grep -n 'allow(dead_code)' src-tauri/src/lib.rs` → yalnız üç `cfg_attr` satırı | yerelde |
 | Günlük olayı ve gizli komut yardımcıları tek yerde | Görev 7 Step 9: `grep -rn 'fn emit(\\|struct LogLine\\|fn hidden_command(' src-tauri/src` → yalnız `process.rs` | yerelde |
 | Başarısız tarama hata döner | `require_success`, `is_failed_scan` testleri; elle smoke | yerelde, CI'da |
