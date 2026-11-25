@@ -20,19 +20,36 @@ use super::stream::{self, StreamOutcome};
 const HELPER_PATH: &str = "/usr/share/updateflow/updateflow-helper";
 
 /// Helper script'in yolunu döner. Kurulu değilse (.deb ile kurulmamışsa,
-/// ör. AppImage) yetkili güncelleme yapılamaz — bunu açıkça söyle.
+/// ör. AppImage) yetkili güncelleme yapılamaz; dönen hata bunu açıkça söyler.
 ///
 /// Geliştirme modunda (cargo run / tauri dev) helper /usr/share altında
 /// olmayabilir; `UPDATEFLOW_HELPER` ortam değişkeni kaynak ağaçtaki betiğe
-/// yönlendirme yapar. Bu anahtar yalnız debug derlemelerinde okunur.
+/// yönlendirme yapar. Bu anahtar yalnız debug derlemelerinde okunur ve yalnız
+/// varolan bir yolu kabul eder: yanlış yol pkexec'e iletilmez, hata döner.
 fn helper_path() -> Result<String, String> {
     #[cfg(debug_assertions)]
-    if let Ok(path) = std::env::var("UPDATEFLOW_HELPER") {
-        if !path.is_empty() {
-            return Ok(path);
+    let override_path = std::env::var("UPDATEFLOW_HELPER").ok();
+    #[cfg(not(debug_assertions))]
+    let override_path: Option<String> = None;
+    resolve_helper_path(
+        override_path.as_deref(),
+        std::path::Path::new(HELPER_PATH).exists(),
+    )
+}
+
+/// [`helper_path`]'in saf eki: `override_path` boş değilse ve dosya varsa o
+/// yol döner; kılma yoksa (ya da boşsa) kurulu helper; o da yoksa hata.
+/// Yanlış kılma yolu sessizce kurulu helpere düşmez, hatası açık söylenir.
+fn resolve_helper_path(override_path: Option<&str>, installed: bool) -> Result<String, String> {
+    if let Some(path) = override_path.filter(|path| !path.is_empty()) {
+        if std::path::Path::new(path).exists() {
+            return Ok(path.to_string());
         }
+        return Err(format!(
+            "UPDATEFLOW_HELPER ile verilen helper betiği bulunamadı: {path}"
+        ));
     }
-    if std::path::Path::new(HELPER_PATH).exists() {
+    if installed {
         return Ok(HELPER_PATH.to_string());
     }
     Err(
@@ -84,6 +101,9 @@ pub enum UpgradeStatus {
 
 // pkexec çıkış kodları (man pkexec): 126 = kimlik doğrulama diyaloğu
 // kapatıldı, 127 = yetki verilmedi ya da kimlik doğrulama yapılamadı.
+// Not: pkexec, çalıştırdığı programın çıkış kodunu olduğu gibi döndürür.
+// Bu eşleme, helper betiğinin 126 ya da 127 ile hiç çıkmadığı varsayımına
+// dayanır; betiğe böyle bir çıkış kodu eklenirse burası da değişmelidir.
 const PKEXEC_DISMISSED: i32 = 126;
 const PKEXEC_NOT_AUTHORIZED: i32 = 127;
 
@@ -125,6 +145,11 @@ pub fn outcome_from_exit(outcome: StreamOutcome) -> UpgradeOutcome {
 /// - `pkgs`: güncellenecek paket adları; boşsa "tümü" anlamına gelir
 ///
 /// Paket adları doğrulanır; güvenli olmayan bir ad varsa işlem reddedilir.
+///
+/// `Ok` dönmesi başarı anlamına gelmez: sonucu `status` alanı söyler
+/// (`Success`, `Failed` ya da `Cancelled`). `Err` yalnız güncellemenin hiç
+/// başlatılamadığı durumlardır (geçersiz paket adı, helper kurulu değil,
+/// pkexec başlatılamadı).
 pub fn run_helper(
     app: &AppHandle,
     action: &str,
@@ -339,5 +364,33 @@ mod tests {
         assert!(!log.exists(), "reddedilen paket apt-get'e iletilmemeli");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn helper_path_reports_missing_installed_helper() {
+        // AppImage durumu: helper kurulu değil, kılma yok.
+        let err = resolve_helper_path(None, false).unwrap_err();
+        assert!(err.contains("kurulu değil"), "{err}");
+        // Kuruluysa bilinen yol döner.
+        assert_eq!(resolve_helper_path(None, true).unwrap(), HELPER_PATH);
+    }
+
+    #[test]
+    fn helper_path_rejects_missing_override() {
+        // Yanlış ya da eski UPDATEFLOW_HELPER yolu pkexec'e iletilmez.
+        let err = resolve_helper_path(Some("/olmayan-dizin/updateflow-helper"), true)
+            .unwrap_err();
+        assert!(err.contains("bulunamadı"), "{err}");
+        // Boş kılma yok sayılır: kurulu helper kullanılır.
+        assert_eq!(resolve_helper_path(Some(""), true).unwrap(), HELPER_PATH);
+        // Varolan kılma yolu kurulu helpere yeğlenir.
+        let existing = std::env::temp_dir().join(format!(
+            "updateflow-helper-path-{}.sh",
+            std::process::id()
+        ));
+        std::fs::write(&existing, "#!/bin/bash\n").unwrap();
+        let got = resolve_helper_path(existing.to_str(), true);
+        let _ = std::fs::remove_file(&existing);
+        assert_eq!(got.unwrap(), existing.to_str().unwrap());
     }
 }
