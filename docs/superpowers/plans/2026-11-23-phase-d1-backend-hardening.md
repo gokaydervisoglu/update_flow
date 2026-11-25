@@ -23,7 +23,7 @@
 - Tüm Rust komutları `src-tauri/` dizininden koşar; tüm npm komutları depo kökünden.
 - Commit mesajları mevcut geçmiş gibi ASCII Türkçe ve önekli (`test:`, `fix:`, `feat:`, `refactor:`, `security:`).
 - Not (24.11.2026): arayüz planının Görev 3'ü (`src-tauri/src/main.rs`) tam suite'e bin hedefinde 3 test ekledi. Tam suite çıktısında artık üç `test result` satırı vardır: lib hedefi (bu plandaki beklenen sayı), bin hedefi (`3 passed`) ve doc-test (`0 passed`). Beklenen satırda adı geçmeyen `3 passed` / `0 passed` satırları normaldir; `warning` ya da `error` satırı olmamalı.
-- `#[allow]` yalnız tek yerde ve geçicidir: `src-tauri/src/lib.rs`'te `mod process;` üzerindeki `#[allow(dead_code)]` (Görev 2). Görev 7'nin 8. adımında `lib.rs` yeniden yazılırken kalkar; oradan sonra hiçbir `allow(dead_code)` kalmaz (yalnız `icons`, `skip_list`, `winget` için Windows dışını kapsayan üç `cfg_attr`). Bunların dışında uyarı bastırma yoktur; tek istisna, `#[cfg]`'e bağlı değişiklik için gereken iki dar `#[allow(unused_mut)]` (`powershell.rs`'teki mevcut olan ve Görev 2'nin `process.rs` kodundaki): `dead_code` ile ilgileri yoktur, yalnız Windows dışı derlemede gereklidir.
+- `#[allow]` yalnız tek yerde ve geçicidir: `src-tauri/src/lib.rs`'te `mod process;` üzerindeki `#[allow(dead_code)]` (Görev 2). Görev 7'nin 8. adımında `lib.rs` yeniden yazılırken kalkar; oradan sonra hiçbir `allow(dead_code)` kalmaz (yalnız `icons`, `skip_list`, `winget` için Windows dışını kapsayan üç `cfg_attr`). Bunların dışında uyarı bastırma yoktur; tek istisna, `#[cfg]`'e bağlı değişiklik için gereken iki dar `#[allow(unused_mut)]` (`powershell.rs`'teki mevcut olan ve Görev 2'nin `process.rs` kodundaki): `dead_code` ile ilgileri yoktur, yalnız Windows dışı derlemede gereklidir. Görev 7'nin 6c adımından sonra bir de `process.rs`'te `require_success` üzerinde `#[cfg_attr(windows, allow(dead_code))]` vardır (Linux'ta kullanılır, Windows'ta yalnız testlerde); aynı gerekçeyi taşır.
 
 ## Dosya Yapısı
 
@@ -722,10 +722,30 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn scan_times_out_and_kills_slow_command() {
+        // Betik kendi PID'ini dosyaya yazar; Err'den sonra `kill -0` ile sürecin
+        // gerçekten öldüğü denetlenir.
+        let pid_file = std::env::temp_dir().join(format!(
+            "updateflow-scan-timeout-{}.pid",
+            std::process::id()
+        ));
+        let script = format!("echo $$ > '{}'; sleep 30", pid_file.display());
         let started = Instant::now();
-        let err = scan("sleep 30", Duration::from_millis(300)).unwrap_err();
+        let err = scan(&script, Duration::from_secs(2)).unwrap_err();
         assert!(err.contains("yanıt vermedi"), "{err}");
-        assert!(started.elapsed() < Duration::from_secs(5), "zaman aşımı gecikti");
+        assert!(started.elapsed() < Duration::from_secs(6), "zaman aşımı gecikti");
+
+        let pid: u32 = std::fs::read_to_string(&pid_file)
+            .expect("PID dosyası yazılmalıydı")
+            .trim()
+            .parse()
+            .expect("PID dosyasında bir sayı olmalı");
+        let probe = format!("kill -0 {pid} 2>/dev/null");
+        let status = hidden_command("sh")
+            .args(["-c", probe.as_str()])
+            .status()
+            .expect("kill -0 süreci başlatılamadı");
+        assert!(!status.success(), "süreç {pid} hâlâ çalışıyor");
+        let _ = std::fs::remove_file(&pid_file);
     }
 
     #[cfg(unix)]
@@ -739,6 +759,88 @@ mod tests {
         .unwrap();
         assert_eq!(out.stdout.trim(), "tamam");
         assert_eq!(out.stderr.len(), 200000);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_times_out_when_grandchild_holds_pipe() {
+        // `sh` hemen biter ama torunu (`sleep 5`) stderr'i açık tutar: okuma da
+        // aynı son tarihe bağlı olmalı, yoksa `run_scan` boru kapanana kadar bekler.
+        let started = Instant::now();
+        let err = scan("sleep 5 >&2 & echo tamam", Duration::from_millis(300)).unwrap_err();
+        assert!(err.contains("yanıt vermedi"), "{err}");
+        assert!(started.elapsed() < Duration::from_secs(5), "son tarih aşıldı");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_reports_nonzero_exit_code() {
+        let out = scan("exit 3", SCAN_TIMEOUT).unwrap();
+        assert_eq!(out.code, Some(3));
+        assert!(!out.success());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_reports_signal_death() {
+        let out = scan("kill -9 $$", SCAN_TIMEOUT).unwrap();
+        assert_eq!(out.code, None);
+        assert!(failure_message("x", &out).contains("çıkış kodu sinyal"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_rejects_output_over_capture_limit() {
+        // Sınırın bir bayt fazlası: okuma durur, çıktı "tamamlandı" sayılmaz.
+        let over = MAX_CAPTURE_BYTES + 1;
+        let started = Instant::now();
+        let err = scan(
+            &format!("head -c {over} /dev/zero | tr '\\0' 'x'"),
+            SCAN_TIMEOUT,
+        )
+        .err()
+        .expect("sınır aşılınca Err dönmeli");
+        assert!(err.contains("çok büyük"), "{err}");
+        assert!(started.elapsed() < Duration::from_secs(20), "sınır denetimi gecikti");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_does_not_deadlock_on_large_stdout() {
+        // 200 KB stdout, küçük stderr: boru tamponu (64 KB) aşılır ama kilitlenme olmaz.
+        let out = scan(
+            "head -c 200000 /dev/zero | tr '\\0' 'x'; echo tamam >&2",
+            Duration::from_secs(20),
+        )
+        .unwrap();
+        assert_eq!(out.stderr.trim(), "tamam");
+        assert_eq!(out.stdout.len(), 200000);
+    }
+
+    #[test]
+    fn failure_message_splits_carriage_return_progress_frames() {
+        // İlerleme çerçeveleri satır besleme ile ayrılır; ayrıntı yalnız son çerçevedir.
+        let out = ScanOutput {
+            stdout: String::new(),
+            stderr: "0%\r50%\rE: paket bozuk\n".into(),
+            code: Some(100),
+        };
+        assert_eq!(
+            failure_message("apt", &out),
+            "apt başarısız oldu (çıkış kodu 100): E: paket bozuk"
+        );
+    }
+
+    #[test]
+    fn failure_message_truncates_long_line_to_300_chars() {
+        let out = ScanOutput {
+            stdout: String::new(),
+            stderr: "x".repeat(1000),
+            code: Some(100),
+        };
+        let message = failure_message("apt", &out);
+        let detail = message.split_once("): ").expect("ayraç olmalı").1;
+        assert_eq!(detail.chars().count(), 300);
     }
 }
 ```
@@ -766,13 +868,16 @@ Expected: derleme hatası — `cannot find function run_scan in this scope`, `ca
 //!
 //! - [`emit`]: `"update-log"` olayıyla arayüze günlük satırı yollar.
 //! - [`run_scan`]: salt-okunur tarama komutlarını zaman aşımıyla çalıştırır;
-//!   stdout ve stderr eşzamanlı toplanır, boru kilitlenmesi olmaz.
+//!   stdout ve stderr eşzamanlı toplanır, boru kilitlenmesi olmaz. Sürecin
+//!   bitmesi de çıktının okunması da aynı son tarihe bağlıdır; akış başına en
+//!   fazla `MAX_CAPTURE_BYTES` bayt tutulur.
 //! - [`active_ops`] / [`OpGuard`]: sürmekte olan güncelleme sayacı. Sıfırdan
 //!   büyükken pencere kapatma onaya bağlanır (bkz. `lib.rs`).
 
-use std::io::Read;
-use std::process::{Command, Stdio};
+use std::io::{self, Read};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError, TryRecvError};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -813,6 +918,18 @@ pub fn hidden_command(program: &str) -> Command {
 /// Salt-okunur tarama komutlarının zaman aşımı.
 pub const SCAN_TIMEOUT: Duration = Duration::from_secs(180);
 
+/// Bir akıştan (stdout ya da stderr) tutulan en fazla bayt.
+const MAX_CAPTURE_BYTES: usize = 16 * 1024 * 1024;
+
+/// Sürecin ve okuyucu sonuçlarının yoklanma aralığı.
+const POLL_INTERVAL: Duration = Duration::from_millis(50);
+
+/// `kill()`'dan sonra sürecin çekilmesi için verilen en fazla süre.
+const REAP_GRACE: Duration = Duration::from_secs(2);
+
+/// [`reap`] içindeki yoklama adımı.
+const REAP_STEP: Duration = Duration::from_millis(20);
+
 /// Tarama komutunun sonucu. Çıkış kodu süreç sinyalle bittiyse `None`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScanOutput {
@@ -832,6 +949,13 @@ impl ScanOutput {
 /// `label` hata mesajlarında program adı olarak kullanılır. Süreç `timeout`
 /// süresinde bitmezse sonlandırılır ve hata döner. Çıkış kodu burada
 /// değerlendirilmez; karar çağırana aittir (bkz. [`require_success`]).
+///
+/// Çağrıldığı iş parçacığını en fazla `timeout` kadar bloklar (bir yoklama
+/// adımı kadar sapma ve süreç kesmesi için en fazla `REAP_GRACE` hariç); bu
+/// yüzden Tauri komutlarında yalnız `spawn_blocking` içinden çağrılmalıdır.
+/// Torunlarından biri boruyu açık tutan bir taramanın okuyucu iş parçacıkları,
+/// o boru kapanana kadar arka planda kalır (kabul edilmiş; tarama başına en
+/// fazla iki).
 pub fn run_scan(mut cmd: Command, label: &str, timeout: Duration) -> Result<ScanOutput, String> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -842,40 +966,87 @@ pub fn run_scan(mut cmd: Command, label: &str, timeout: Duration) -> Result<Scan
 
     let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
         let _ = child.kill();
-        let _ = child.wait();
+        reap(&mut child);
         return Err(format!("{label} çıktısı okunamadı"));
     };
 
-    // İki boru da arka planda boşaltılır: stderr tamponu dolsa da süreç bloke olmaz.
-    let out_thread = std::thread::spawn(move || read_all(stdout));
-    let err_thread = std::thread::spawn(move || read_all(stderr));
+    // Okuyucular hiç `join` edilmez, sonuçları kanaldan gelir: torunlarından
+    // biri boruyu açık tutsa bile sonsuz bekleme olmaz.
+    let (tx, rx) = mpsc::channel();
+    spawn_reader(tx.clone(), Stream::Stdout, stdout);
+    spawn_reader(tx, Stream::Stderr, stderr);
 
+    // Sürecin bitmesi de çıktının okunması da aynı son tarihe bağlıdır.
     let deadline = Instant::now() + timeout;
+    // Okunan çıktılar; indeks `Stream` sırası (0: stdout, 1: stderr).
+    let mut captured: [Option<String>; 2] = [None, None];
     let status = loop {
+        // 1) Hazır olan okuyucu sonuçları toplanır.
+        loop {
+            match rx.try_recv() {
+                Ok((stream, Ok(text))) => captured[stream as usize] = Some(text),
+                Ok((_, Err(e))) => return Err(fail_after_read_error(&mut child, label, e)),
+                Err(TryRecvError::Empty) | Err(TryRecvError::Disconnected) => break,
+            }
+        }
+
+        // 2) Süreç bitti mi?
         match child.try_wait() {
             Ok(Some(status)) => break status,
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(format!(
-                        "{label} yanıt vermedi: komut {} saniye içinde bitmedi. Tekrar deneyin.",
-                        timeout.as_secs()
-                    ));
-                }
-                std::thread::sleep(Duration::from_millis(50));
-            }
             Err(e) => {
                 let _ = child.kill();
-                let _ = child.wait();
+                reap(&mut child);
                 return Err(format!("{label} beklenirken hata: {e}"));
             }
+            Ok(None) => {}
+        }
+
+        // 3) Son tarih geçti mi?
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            reap(&mut child);
+            // Kısmi çıktı verilmez: borular hâlâ açık olabilir, tamamlanmış satır yok.
+            return Err(format!(
+                "{label} yanıt vermedi: komut {} saniye içinde bitmedi. Tekrar deneyin.",
+                timeout.as_secs()
+            ));
+        }
+
+        // 4) Kısa bir bekleme; okuyucu sonucu bekleniyorsa mesaj gelince erken uyanır.
+        if captured.iter().any(Option::is_none) {
+            match rx.recv_timeout(POLL_INTERVAL) {
+                Ok((stream, Ok(text))) => captured[stream as usize] = Some(text),
+                Ok((_, Err(e))) => return Err(fail_after_read_error(&mut child, label, e)),
+                Err(RecvTimeoutError::Timeout) => {}
+                // Kanal kapandı ama bir sonuç hâlâ eksik: sıkı döngüye düşmemek için uyku.
+                Err(RecvTimeoutError::Disconnected) => std::thread::sleep(POLL_INTERVAL),
+            }
+        } else {
+            std::thread::sleep(POLL_INTERVAL);
         }
     };
 
-    // Süreç bitti; borular kapanınca okuyucular da biter.
-    let stdout_text = out_thread.join().unwrap_or_default();
-    let stderr_text = err_thread.join().unwrap_or_default();
+    // Süreç bitti; kalan okuyucu sonuçları da aynı son tarihe kadar beklenir.
+    while captured.iter().any(Option::is_none) {
+        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok((stream, Ok(text))) => captured[stream as usize] = Some(text),
+            Ok((_, Err(e))) => return Err(format!("{label} çıktısı okunamadı: {e}")),
+            Err(RecvTimeoutError::Timeout) => {
+                return Err(format!(
+                    "{label} yanıt vermedi: süreç bitti ama çıktısı {} saniye içinde okunamadı (arka planda kalan bir süreç boruyu açık tutuyor olabilir).",
+                    timeout.as_secs()
+                ));
+            }
+            // Bir sonuç hâlâ eksik ama okuyuculardan artık veri gelmeyecek.
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err(format!("{label} çıktısı okunamadı"));
+            }
+        }
+    }
+
+    let (Some(stdout_text), Some(stderr_text)) = (captured[0].take(), captured[1].take()) else {
+        return Err(format!("{label} çıktısı okunamadı"));
+    };
     Ok(ScanOutput {
         stdout: stdout_text,
         stderr: stderr_text,
@@ -905,20 +1076,86 @@ pub fn failure_message(label: &str, out: &ScanOutput) -> String {
     }
 }
 
-/// Metnin boş olmayan son satırı, en fazla 300 karakter.
+/// Metnin boş olmayan son satırı, en fazla 300 karakter. Satırlar `\n` ve `\r`
+/// ile ayrılır (ilerleme çerçeveleri tek satırda birleşmez).
 fn last_line(text: &str) -> Option<String> {
     let line = text
-        .lines()
+        .split(['\n', '\r'])
         .map(str::trim)
         .filter(|l| !l.is_empty())
         .last()?;
     Some(line.chars().take(300).collect())
 }
 
-fn read_all(mut reader: impl Read) -> String {
+/// Bir okuyucunun hangi boruyu okuduğu. Sırası (`Stdout` = 0) `run_scan`'deki
+/// sonuç dizisinin indeksidir.
+#[derive(Clone, Copy)]
+enum Stream {
+    Stdout,
+    Stderr,
+}
+
+/// Boruyu arka planda okuyan iş parçacığını başlatır; sonucu tek bir mesajla kanala gelir.
+fn spawn_reader(
+    tx: mpsc::Sender<(Stream, io::Result<String>)>,
+    stream: Stream,
+    reader: impl Read + Send + 'static,
+) {
+    std::thread::spawn(move || {
+        let _ = tx.send((stream, read_capped(reader)));
+    });
+}
+
+/// Bir boruyu sonuna kadar 8 KiB'lik parçalarla okur; en fazla `MAX_CAPTURE_BYTES`
+/// bayt tutar.
+///
+/// Akış sınırı aşarsa okuma bırakılır ve "çok büyük" içeren bir hata döner. Okuma
+/// hatası da hata olarak döner: yarım çıktı tamamlanmış sayılmaz.
+fn read_capped(mut reader: impl Read) -> io::Result<String> {
+    const CHUNK: usize = 8 * 1024;
     let mut bytes = Vec::new();
-    let _ = reader.read_to_end(&mut bytes);
-    String::from_utf8_lossy(&bytes).into_owned()
+    let mut buf = [0u8; CHUNK];
+    loop {
+        let read = match reader.read(&mut buf) {
+            Ok(read) => read,
+            // Sinyalle bölünen okuma yeniden denenir; diğer hatalar döner.
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        if read == 0 {
+            return Ok(String::from_utf8_lossy(&bytes).into_owned());
+        }
+        if bytes.len() + read > MAX_CAPTURE_BYTES {
+            return Err(io::Error::other(format!(
+                "çıktı çok büyük (akış başına en fazla {MAX_CAPTURE_BYTES} bayt)"
+            )));
+        }
+        bytes.extend_from_slice(&buf[..read]);
+    }
+}
+
+/// Sürecin okunan akışında hata çıkınca çağrılır: süreç sonlandırılır (bitmesi
+/// beklenir) ve kullanıcıya gösterilecek hata döner. Yarım çıktı tamamlanmış
+/// sayılmaz.
+fn fail_after_read_error(child: &mut Child, label: &str, e: io::Error) -> String {
+    let _ = child.kill();
+    reap(child);
+    format!("{label} çıktısı okunamadı: {e}")
+}
+
+/// `kill()`'dan sonra sürecin çekilmesini (`try_wait()`) en fazla `REAP_GRACE` bekler.
+///
+/// Kesilemeyen uykuda kalmış bir süreç bu süre içinde ölmezse vazgeçilir; böyle bir
+/// süreç uygulama çıkana kadar zombi olarak kalabilir (kabul edilmiş, ender görülür).
+fn reap(child: &mut Child) {
+    let give_up = Instant::now() + REAP_GRACE;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) | Err(_) => return,
+            Ok(None) if Instant::now() >= give_up => return,
+            Ok(None) => std::thread::sleep(REAP_STEP),
+        }
+    }
 }
 
 static ACTIVE_OPS: AtomicUsize = AtomicUsize::new(0);
@@ -929,14 +1166,15 @@ pub fn active_ops() -> usize {
 }
 
 /// Oluşturulduğunda [`active_ops`]'i 1 artıran, düşürülünce azaltan koruma.
-/// Güncelleme süresince canlı tutulur.
+/// Güncelleme süresince canlı tutulur. Alanı gizlidir: örnek yalnız
+/// [`OpGuard::enter`] ile kurulabilir, yani sayaç artmadan örnek oluşmaz.
 #[derive(Debug)]
-pub struct OpGuard;
+pub struct OpGuard(());
 
 impl OpGuard {
     pub fn enter() -> Self {
         ACTIVE_OPS.fetch_add(1, Ordering::SeqCst);
-        Self
+        Self(())
     }
 }
 
@@ -950,7 +1188,7 @@ impl Drop for OpGuard {
 - [ ] **Step 4: Testlerin geçtiğini gör**
 
 Run: `cargo test process 2>&1 | tail -20`
-Expected: `test result: ok. 8 passed; 0 failed` — `failure_message_falls_back_to_stdout_then_code`, `failure_message_uses_last_stderr_line`, `op_guard_counts_active_operations`, `require_success_passes_only_on_zero_exit`, `scan_captures_stdout`, `scan_does_not_deadlock_on_large_stderr`, `scan_reports_spawn_error`, `scan_times_out_and_kills_slow_command`.
+Expected: `test result: ok. 15 passed; 0 failed` — `failure_message_falls_back_to_stdout_then_code`, `failure_message_splits_carriage_return_progress_frames`, `failure_message_truncates_long_line_to_300_chars`, `failure_message_uses_last_stderr_line`, `op_guard_counts_active_operations`, `require_success_passes_only_on_zero_exit`, `scan_captures_stdout`, `scan_does_not_deadlock_on_large_stderr`, `scan_does_not_deadlock_on_large_stdout`, `scan_rejects_output_over_capture_limit`, `scan_reports_nonzero_exit_code`, `scan_reports_signal_death`, `scan_reports_spawn_error`, `scan_times_out_and_kills_slow_command`, `scan_times_out_when_grandchild_holds_pipe`.
 
 - [ ] **Step 5: Kütüphaneyi derle**
 
@@ -962,6 +1200,22 @@ Expected: `Finished`, uyarı yok. `process.rs` öğeleri bu aşamada henüz üre
 ```bash
 git add src-tauri/src/process.rs src-tauri/src/lib.rs
 git commit -m "feat(process): zaman asimli tarama, eszamanli stderr, aktif islem sayaci"
+```
+
+- [ ] **Step 7: İnceleme kalıntıları (yalnız bu dalda, bir kez)**
+
+Not (denetleyici, 25.11.2026): Görev 2 bu dalda iki düzeltme turuyla uygulandı (`70d125b`, `41d2e78`, `3732df8`). Yeniden incelemede kalan üç küçük bulgu yukarıdaki 1. ve 3. adım bloklarına işlenmiştir. Dosyayı o bloklarla birebir eş hale getirmek yalnız şu üç değişikliği gerektirir:
+
+1. `failure_message_splits_carriage_return_progress_frames` testinde `assert!(message.ends_with("E: paket bozuk"), "{message:?}");` yerine tam eşitlik denetimi var (eski kodda da düşsün diye). Bu testle `failure_message_truncates_long_line_to_300_chars` testinin `#[cfg(unix)]` satırı kalkar: ikisi de kabuk gerektirmez.
+2. `scan_times_out_and_kills_slow_command`: zaman aşımı `Duration::from_millis(300)` yerine `Duration::from_secs(2)`, tavan `from_secs(5)` yerine `from_secs(6)` (betiğin PID dosyasını yazması zamana bağlı).
+3. `run_scan` içindeki iki özdeş okuma hatası kolu (`Ok((_, Err(e))) => { let _ = child.kill(); reap(&mut child); return Err(format!("{label} çıktısı okunamadı: {e}")); }`) `return Err(fail_after_read_error(&mut child, label, e))` olur; yardımcı fonksiyon `reap`'ten önce durur.
+
+Run: `cargo test process 2>&1 | tail -4` ve `cargo build 2>&1 | tail -4`
+Expected: `15 passed; 0 failed`; derlemede uyarı yok.
+
+```bash
+git add src-tauri/src/process.rs
+git commit -m "test(process): satir beslemesi testi eski kodda da dusuyor; zaman asimi testinde daha uzun sure"
 ```
 
 ---
@@ -1164,7 +1418,7 @@ Expected: `test result: ok. 1 passed; 0 failed` — `security_count_parses_total
 - [ ] **Step 6: Derle ve test et**
 
 Run: `cargo test 2>&1 | grep -E "test result|^warning|^error"`
-Expected: `test result: ok. 55 passed; 0 failed` (Görev 2 sonundaki 53 + `computer_name_reads_first_nonempty_line` + `security_count_parses_total_and_security`).
+Expected: `test result: ok. 62 passed; 0 failed` (Görev 2 sonundaki 60 + `computer_name_reads_first_nonempty_line` + `security_count_parses_total_and_security`).
 
 - [ ] **Step 7: Commit**
 
@@ -1178,15 +1432,19 @@ git commit -m "fix(linux): basarisiz tarama hata dondurur, zaman asimi, bilgisay
 ### Task 4: Linux akışı — tamponlu okuma, eşzamanlı stderr, süreç temizliği
 
 **Files:**
-- Modify: `src-tauri/src/linux/stream.rs` (dosyanın tamamı yeniden yazılır)
-- Modify: `src-tauri/src/linux/mod.rs:293` (`npm_upgrade` içindeki çağrı), `src-tauri/src/linux/polkit.rs:79`, `:111` (`run_and_stream` çağrıları)
+- Modify: `src-tauri/src/linux/stream.rs` (dosyanın başı yeniden yazılır; 1. adımda eklenen test modu dosyanın sonunda kalır)
+- Modify: `src-tauri/src/process.rs` (`reap` işlevi paket içinde kullanıma açılır)
+- Modify: `src-tauri/src/linux/mod.rs` (`use crate::process` satırı, yerel `emit` fonksiyonu silinir, `npm_upgrade` içindeki `run_and_stream` çağrısı)
+- Modify: `src-tauri/src/linux/polkit.rs:79`, `:111` (`run_and_stream` çağrıları)
 
 **Interfaces:**
-- Consumes: `crate::process::{emit, OpGuard}` (Görev 2).
+- Consumes: `crate::process::{emit, OpGuard, reap}` (Görev 2).
 - Produces:
   - `pub struct StreamOutcome { pub success: bool, pub code: Option<i32> }`
   - `pub fn run_and_stream(app: &AppHandle, program: &str, args: &[&str]) -> Result<StreamOutcome, String>` (eski dönüş `bool` idi)
-  - `pub struct LineSplitter` + `pub fn new() -> Self`, `pub fn push(&mut self, chunk: &[u8]) -> Vec<(String, &'static str)>`
+  - `pub struct LineSplitter` + `pub fn new() -> Self`, `pub fn push(&mut self, chunk: &[u8]) -> Vec<(String, &'static str)>`, `pub fn finish(&mut self) -> Option<(String, &'static str)>`
+
+**Tasarım notu (denetleyici, 25.11.2026):** İlk taslakta ayırıcı yalnız `\r`'de bölünüyor, `\n`'yi kontrol karakteri olarak ayıklayıp satırları birleştiriyordu (planın kendi testlerinden ikisi geçmiyordu); süreç bittikten sonra stderr iş parçacığı sınırsız bekleniyordu (Görev 2'de düzeltilen sınıf) ve `\r` ile yazılan ilerleme kareleri satır sonuna kadar bekliyordu. Bu sürümde okuma parçalar göredir (ilerleme kareleri canlı akar), yarım satır parçalar arasında saklanır, tek satır `MAX_LINE_BYTES` ile sınırlıdır, süreç bittikten sonra çıktı en fazla `DRAIN_GRACE` beklenir ve süreç mantığı `stream_to` içinde arayüzden bağımsızdır (bu yüzden test edilir). Aşağıdaki kod depo dışı geçici bir projede derlenip 13 testle doğrulandı.
 
 - [ ] **Step 1: Başarısız testleri yaz**
 
@@ -1196,6 +1454,7 @@ git commit -m "fix(linux): basarisiz tarama hata dondurur, zaman asimi, bilgisay
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Arc, Mutex};
 
     fn lines(splitter: &mut LineSplitter, chunk: &str) -> Vec<(String, &'static str)> {
         splitter.push(chunk.as_bytes())
@@ -1246,28 +1505,166 @@ mod tests {
             vec![("bayt \u{fffd} ok".to_string(), "info")]
         );
     }
+
+    #[test]
+    fn joins_line_split_across_chunks() {
+        let mut s = LineSplitter::new();
+        assert!(lines(&mut s, "ab").is_empty());
+        assert_eq!(
+            lines(&mut s, "cd\n"),
+            vec![("abcd".to_string(), "info")]
+        );
+        // `\r\n` tek satır sonudur: ikinci bayt boş satır üretmez.
+        assert!(lines(&mut s, "ef\r").len() == 1);
+        assert!(lines(&mut s, "\n").is_empty());
+    }
+
+    #[test]
+    fn joins_utf8_sequence_split_across_chunks() {
+        let mut s = LineSplitter::new();
+        // "é" iki bayta bölünmüş geldi.
+        assert!(s.push(b"\xc3").is_empty());
+        assert_eq!(s.push(b"\xa9\n"), vec![("é".to_string(), "info")]);
+    }
+
+    #[test]
+    fn finish_flushes_line_without_terminator() {
+        let mut s = LineSplitter::new();
+        assert!(lines(&mut s, "kuyruk").is_empty());
+        assert_eq!(s.finish(), Some(("kuyruk".to_string(), "info")));
+        assert_eq!(s.finish(), None);
+    }
+
+    #[test]
+    fn truncates_overlong_lines() {
+        let mut s = LineSplitter::new();
+        let long = "x".repeat(MAX_LINE_BYTES + 500);
+        let out = lines(&mut s, &format!("{long}\nsonra\n"));
+        assert_eq!(out.len(), 2);
+        assert!(out[0].0.ends_with('…'));
+        assert_eq!(out[0].0.chars().count(), MAX_LINE_BYTES + 1);
+        assert_eq!(out[1].0, "sonra");
+    }
+
+    /// Betiği `sh -c` ile çalıştırır: (sonuç, stdout satırları, stderr satırları).
+    #[cfg(unix)]
+    fn stream(script: &str) -> (Result<StreamOutcome, String>, Vec<String>, Vec<String>) {
+        let stdout = Mutex::new(Vec::new());
+        let stderr = Arc::new(Mutex::new(Vec::new()));
+        let stderr_sink = Arc::clone(&stderr);
+        let result = stream_to(
+            "sh",
+            &["-c", script],
+            |line, _| stdout.lock().unwrap().push(line),
+            move |line| stderr_sink.lock().unwrap().push(line),
+        );
+        let stderr = stderr.lock().unwrap().clone();
+        (result, stdout.into_inner().unwrap(), stderr)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stream_returns_lines_and_exit_status() {
+        // Son satır satır sonusuz: o da günlüğe düşer.
+        let (result, out, err) = stream("printf 'bir\\niki'; echo uyari >&2");
+        assert_eq!(
+            result.unwrap(),
+            StreamOutcome {
+                success: true,
+                code: Some(0)
+            }
+        );
+        assert_eq!(out, ["bir", "iki"]);
+        assert_eq!(err, ["uyari"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stream_reports_failure() {
+        let (result, _, err) = stream("echo bozuk >&2; exit 3");
+        assert_eq!(
+            result.unwrap(),
+            StreamOutcome {
+                success: false,
+                code: Some(3)
+            }
+        );
+        assert_eq!(err, ["bozuk"]);
+        // Sinyalle ölen sürecin çıkış kodu olmaz.
+        let (killed, _, _) = stream("kill -9 $$");
+        assert_eq!(
+            killed.unwrap(),
+            StreamOutcome {
+                success: false,
+                code: None
+            }
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stream_reports_spawn_error() {
+        let err = stream_to("bu-program-yok-updateflow", &[], |_, _| {}, |_| {}).unwrap_err();
+        assert!(err.contains("başlatılamadı"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stream_does_not_deadlock_on_large_output() {
+        // 200 KB stderr ve 20.000 satır stdout (108 KB): boru tamponları (64 KB)
+        // ve satır kuyruğu aşılır; süreç yine kilitlenmeden biter.
+        let started = Instant::now();
+        let (result, out, err) = stream(
+            "head -c 200000 /dev/zero | tr '\\0' 'x' >&2; seq 1 20000",
+        );
+        assert!(result.unwrap().success);
+        assert_eq!(out.len(), 20000);
+        assert_eq!(out[0], "1");
+        assert_eq!(out[19999], "20000");
+        assert_eq!(err.len(), 1);
+        assert!(started.elapsed() < Duration::from_secs(20), "akış gecikti");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stream_does_not_wait_for_grandchild_holding_pipes() {
+        // Arka plana alınan süreç boruları açık tutar; sh hemen biter.
+        let started = Instant::now();
+        let (result, out, _) = stream("echo basladi; sleep 10 &");
+        assert!(result.unwrap().success);
+        assert_eq!(out, ["basladi"]);
+        assert!(
+            started.elapsed() < DRAIN_GRACE + Duration::from_secs(5),
+            "boruyu tutan torun süreç beklendi"
+        );
+    }
 }
 ```
 
 - [ ] **Step 2: Derleme hatasını gör**
 
 Run: `cargo test stream:: 2>&1 | tail -12`
-Expected: derleme hatası — `cannot find type LineSplitter in this scope`.
+Expected: derleme hatası — `cannot find type LineSplitter in this scope`, `cannot find function stream_to in this scope`.
 
 - [ ] **Step 3: Akışı yeniden yaz**
 
-`linux/stream.rs`'in test moduna kadar olan kısmını şununla değiştir:
+`linux/stream.rs`'te ilk satırdan (`//!` belge yorumları dahil) `#[cfg(test)]` satırına kadar olan bölümü sil (eski `LogLine`, `emit`, `run_and_stream` ve `flush_line` kalkar) ve şunu dosyanın başına koy. 1. adımdaki test modu dosyanın sonunda aynen kalır. Kodu değiştirme: adım adım yaz, sonra `cargo test stream::` ile gör.
 
 ```rust
 //! Komut çıktısını satır satır `"update-log"` olayıyla arayüze akıtır.
 //!
 //! `commands.rs`'teki winget akışının Linux karşılığıdır: hem kullanıcı
 //! yetkisindeki komutları (npm) hem pkexec ile çalışan helper çıktısını
-//! akıtabilir. stderr ayrı bir iş parçacığında eşzamanlı okunur; boru
-//! tamponu dolsa da süreç kilitlenmez ve stderr başarılı çıkışta da günlüğe düşer.
+//! akıtabilir. stdout ve stderr ayrı iş parçacıklarında eşzamanlı okunur;
+//! boru tamponu dolsa da süreç kilitlenmez ve stderr başarılı çıkışta da
+//! günlüğe düşer.
+//!
+//! [`run_and_stream`] engelleyicidir: `spawn_blocking` içinde çağrılmalıdır.
 
-use std::io::{BufRead, BufReader};
-use std::process::{Command, Stdio};
+use std::io::{BufReader, ErrorKind, Read};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
 
 use tauri::AppHandle;
 
@@ -1280,11 +1677,27 @@ pub struct StreamOutcome {
     pub code: Option<i32>,
 }
 
+/// Tek bir okuma çağrısının en çok baytı (bayt başına sistem çağrısı olmasın).
+const READ_CHUNK_BYTES: usize = 8 * 1024;
+/// Bir günlük satırı için saklanan en çok bayt; fazlası atılır.
+const MAX_LINE_BYTES: usize = 16 * 1024;
+/// Süreç yaşarken çıkışının yoklanma aralığı.
+const POLL_INTERVAL: Duration = Duration::from_millis(50);
+/// Süreç bittikten sonra çıktının tamamlanması için tanınan süre.
+const DRAIN_GRACE: Duration = Duration::from_secs(2);
+/// Okuyucudan akışı yönetene aynı anda bekleyebilecek satır sayısı.
+const LINE_QUEUE: usize = 256;
+
 /// Ham çıktı baytlarını günlük satırlarına çevirir. `\n` ve `\r` satır sonu
 /// sayılır (apt/winget ilerlemeyi `\r` ile aynı satıra yazar); kontrol
-/// karakterleri ayıklanır, boşlar ve ardışık tekrarlar atılır.
+/// karakterleri ayıklanır, boşlar ve ardışık tekrarlar atılır. Parçalar
+/// arasında yarım kalan satır saklanır ve sonraki parçayla birleşir.
 #[derive(Default)]
 pub struct LineSplitter {
+    /// Henüz satır sonuna kavuşmamış baytlar.
+    pending: Vec<u8>,
+    /// Satır sınırı aşıldı: satır sonuna kadar gelen baytlar atılır.
+    overflow: bool,
     last_emitted: Option<String>,
 }
 
@@ -1297,27 +1710,45 @@ impl LineSplitter {
     /// Tür: "progress" (yüzde ya da ilerleme çubuğu satırı) ya da "info".
     pub fn push(&mut self, chunk: &[u8]) -> Vec<(String, &'static str)> {
         let mut out = Vec::new();
-        for part in chunk.split(|b| *b == b'\r') {
-            let Some((line, kind)) = Self::clean(part) else {
-                continue;
-            };
-            if self.last_emitted.as_deref() == Some(line.as_str()) {
-                continue;
+        for &b in chunk {
+            if b == b'\n' || b == b'\r' {
+                out.extend(self.take_line());
+            } else if !self.overflow {
+                self.pending.push(b);
+                if self.pending.len() >= MAX_LINE_BYTES {
+                    // Satır çok uzadı: şimdiye kadar olanı "…" ile yolla, kalanını at.
+                    let bytes = std::mem::take(&mut self.pending);
+                    self.overflow = true;
+                    if let Some((line, kind)) = self.publish(&bytes) {
+                        out.push((format!("{line}…"), kind));
+                    }
+                }
             }
-            self.last_emitted = Some(line.clone());
-            out.push((line, kind));
         }
         out
     }
 
-    /// Kontrol karakterlerini ayıklar, kenar boşluklarını atar; boşsa `None`.
-    fn clean(part: &[u8]) -> Option<(String, &'static str)> {
-        let raw = String::from_utf8_lossy(part);
+    /// Akış bittiğinde satır sonuna kavuşmamış son satırı döner.
+    pub fn finish(&mut self) -> Option<(String, &'static str)> {
+        self.take_line()
+    }
+
+    /// Biriken baytları bir satır olarak yayar.
+    fn take_line(&mut self) -> Option<(String, &'static str)> {
+        let bytes = std::mem::take(&mut self.pending);
+        self.overflow = false;
+        self.publish(&bytes)
+    }
+
+    /// Baytları temizleyip yayımlanmaya değer ise döner.
+    fn publish(&mut self, bytes: &[u8]) -> Option<(String, &'static str)> {
+        let raw = String::from_utf8_lossy(bytes);
         let clean: String = raw.chars().filter(|c| !c.is_control()).collect();
         let clean = clean.trim();
-        if clean.is_empty() {
+        if clean.is_empty() || self.last_emitted.as_deref() == Some(clean) {
             return None;
         }
+        self.last_emitted = Some(clean.to_string());
         let kind = if clean.contains('%') || clean.contains('█') || clean.contains('▒') {
             "progress"
         } else {
@@ -1327,8 +1758,20 @@ impl LineSplitter {
     }
 }
 
-/// Bir komutu çalıştırır, stdout'u satır satır `"update-log"` olayıyla akıtır
-/// ve sürecin bitmesini bekler. Okuma hatasında süreç yetim bırakılmaz.
+/// stdout okuyucusundan akışı yönetene gelen olay.
+enum StdoutEvent {
+    Line(String, &'static str),
+    /// stdout okunamadı (hata metni).
+    Failed(String),
+}
+
+/// Bir komutu çalıştırır, stdout'unu satır satır `"update-log"` olayıyla akıtır
+/// ve sürecin bitmesini bekler. stderr eşzamanlı okunur ve her durumda günlüğe
+/// düşer. Okuma hatasında süreç yetim bırakılmaz.
+///
+/// Güncelleme komutları zaman aşımına tabi değildir: süreç yaşadığı sürece
+/// beklenir. Süreç bittikten sonra çıktı borularını açık tutan bir torun süreç
+/// varsa çıktı en fazla `DRAIN_GRACE` beklenir; okunamayan kısım günlüğe düşmez.
 pub fn run_and_stream(
     app: &AppHandle,
     program: &str,
@@ -1337,6 +1780,24 @@ pub fn run_and_stream(
     // Süreç bitene kadar bir güncelleme sürüyor sayılır (kapatma onayı için).
     let _guard = process::OpGuard::enter();
 
+    let stderr_app = app.clone();
+    stream_to(
+        program,
+        args,
+        |line, kind| process::emit(app, line, kind),
+        move |line| process::emit(&stderr_app, line, "error"),
+    )
+}
+
+/// [`run_and_stream`]'in arayüzden bağımsız çekirdeği: tamamlanan stdout
+/// satırlarını çağıran iş parçacığında `on_stdout`'a, stderr satırlarını ayrı bir
+/// iş parçacığında `on_stderr`'a verir.
+fn stream_to(
+    program: &str,
+    args: &[&str],
+    on_stdout: impl FnMut(String, &'static str),
+    mut on_stderr: impl FnMut(String) + Send + 'static,
+) -> Result<StreamOutcome, String> {
     let mut child = Command::new(program)
         .args(args)
         .stdout(Stdio::piped())
@@ -1344,61 +1805,190 @@ pub fn run_and_stream(
         .spawn()
         .map_err(|e| format!("{program} başlatılamadı: {e}"))?;
 
-    let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(format!("{program} çıktısı okunamadı"));
+    let (stdout, stderr) = match (child.stdout.take(), child.stderr.take()) {
+        (Some(stdout), Some(stderr)) => (stdout, stderr),
+        _ => {
+            stop(&mut child);
+            return Err(format!("{program} çıktısı okunamadı"));
+        }
     };
 
-    // stderr eşzamanlı okunur ve her durumda günlüğe düşer.
-    let stderr_app = app.clone();
-    let stderr_thread = std::thread::spawn(move || {
-        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-            let line = line.trim();
-            if !line.is_empty() {
-                process::emit(&stderr_app, line, "error");
-            }
+    // stdout okuyucusu satırları kanala bırakır. Alan taraf bittiğinde kanal
+    // kapanır; okuyucu bir sonraki satırda bunu görür ve çıkar.
+    let (tx, rx) = mpsc::sync_channel::<StdoutEvent>(LINE_QUEUE);
+    let stdout_name = program.to_string();
+    std::thread::spawn(move || {
+        let result = read_lines(stdout, |line, kind| {
+            let _ = tx.send(StdoutEvent::Line(line, kind));
+        });
+        if let Err(e) = result {
+            let _ = tx.send(StdoutEvent::Failed(format!(
+                "{stdout_name} çıktısı okunamadı: {e}"
+            )));
         }
     });
 
-    // stdout tamponlu okunur (bayt başına sistem çağrısı yok).
-    let mut reader = BufReader::new(stdout);
-    let mut splitter = LineSplitter::new();
-    let mut buf: Vec<u8> = Vec::new();
-    let read_result = loop {
-        buf.clear();
-        match reader.read_until(b'\n', &mut buf) {
-            // 0: stdout kapandı, süreç çıktısını bitirdi.
-            Ok(0) => break Ok(()),
-            Ok(_) => {
-                for (line, kind) in splitter.push(&buf) {
-                    process::emit(app, line, kind);
-                }
-            }
-            Err(e) => break Err(format!("{program} çıktısı okunamadı: {e}")),
-        }
-    };
-    if let Err(e) = read_result {
-        // Okuyamıyorsak süreci arkada bırakma: sonlandır ve bitmesini bekle.
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(e);
-    }
+    // stderr eşzamanlı okunur ve her durumda günlüğe düşer. Bitişini bildirir:
+    // boruyu açık tutan bir süreç varsa akış onu beklemeden biter.
+    let (stderr_done_tx, stderr_done_rx) = mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let _ = read_lines(stderr, |line, _| on_stderr(line));
+        let _ = stderr_done_tx.send(());
+    });
 
-    let status = child
-        .wait()
-        .map_err(|e| format!("{program} beklenirken hata: {e}"))?;
-    let _ = stderr_thread.join();
+    let (status, exit_at) = drain_stdout(&mut child, program, &rx, on_stdout)?;
+    // stderr'in kalanı günlüğe düşsün.
+    let _ = stderr_done_rx.recv_timeout(DRAIN_GRACE.saturating_sub(exit_at.elapsed()));
     Ok(StreamOutcome {
         success: status.success(),
         code: status.code(),
     })
 }
+
+/// Süreci sonlandırır (yalnız doğrudan alt süreci) ve bitmesini bekler.
+fn stop(child: &mut Child) {
+    let _ = child.kill();
+    process::reap(child);
+}
+
+/// Süreç bitene ve stdout tükenene kadar `rx`'ten gelen satırları `on_stdout`'a
+/// verir; sürecin durumunu ve bitişin görüldüğü anı döner.
+///
+/// Süreç bittiği hâlde stdout'u açık tutan bir süreç varsa `DRAIN_GRACE`
+/// beklenir ve vazgeçer. stdout okunamazsa ya da süreç beklenirken hata
+/// çıkarsa süreç sonlandırılır (yalnız doğrudan alt süreç) ve hata döner.
+fn drain_stdout(
+    child: &mut Child,
+    program: &str,
+    rx: &Receiver<StdoutEvent>,
+    mut on_stdout: impl FnMut(String, &'static str),
+) -> Result<(ExitStatus, Instant), String> {
+    // Süreç bittiğinde (durum, bitişin görüldüğü an).
+    let mut exit: Option<(ExitStatus, Instant)> = None;
+    loop {
+        // Süreç bitti, boruyu tutan bir süreç yüzünden stdout hâlâ açık.
+        if let Some((status, at)) = exit {
+            if at.elapsed() >= DRAIN_GRACE {
+                return Ok((status, at));
+            }
+        }
+        let wait = match exit {
+            Some((_, at)) => DRAIN_GRACE.saturating_sub(at.elapsed()),
+            None => POLL_INTERVAL,
+        };
+        match rx.recv_timeout(wait) {
+            Ok(StdoutEvent::Line(line, kind)) => on_stdout(line, kind),
+            // Okuyamıyoruz: süreci arkada bırakma — sonlandır ve bitmesini bekle.
+            Ok(StdoutEvent::Failed(e)) => {
+                stop(child);
+                return Err(e);
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            // stdout kapandı: beklenen tek şey sürecin bitmesi.
+            Err(RecvTimeoutError::Disconnected) => {
+                let status = match exit {
+                    Some((status, _)) => status,
+                    None => child
+                        .wait()
+                        .map_err(|e| format!("{program} beklenirken hata: {e}"))?,
+                };
+                return Ok((status, Instant::now()));
+            }
+        }
+        if exit.is_none() {
+            match child.try_wait() {
+                Ok(Some(status)) => exit = Some((status, Instant::now())),
+                Ok(None) => {}
+                Err(e) => {
+                    stop(child);
+                    return Err(format!("{program} beklenirken hata: {e}"));
+                }
+            }
+        }
+    }
+}
+
+/// `reader`'ı tamponlu okur; tamamlanan her satırı `on_line`'a verir. Dosya
+/// sonunda satır sonuna kavuşmamış son satır da verilir.
+fn read_lines(
+    reader: impl Read,
+    mut on_line: impl FnMut(String, &'static str),
+) -> std::io::Result<()> {
+    let mut reader = BufReader::new(reader);
+    let mut splitter = LineSplitter::new();
+    let mut buf = [0u8; READ_CHUNK_BYTES];
+    loop {
+        let n = match reader.read(&mut buf) {
+            Ok(n) => n,
+            // Bir sinyal okumayı böldüyse kaldığı yerden sürer.
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        if n == 0 {
+            break;
+        }
+        for (line, kind) in splitter.push(&buf[..n]) {
+            on_line(line, kind);
+        }
+    }
+    if let Some((line, kind)) = splitter.finish() {
+        on_line(line, kind);
+    }
+    Ok(())
+}
 ```
 
-- [ ] **Step 4: Çağırıcıları yeni dönüş türüne uyarla**
+- [ ] **Step 4: `reap`'i paket içinde kullanıma aç**
 
-`linux/mod.rs` — `npm_upgrade` içinde (satır 293 civarı):
+`process.rs` — şu satırı:
+
+```rust
+fn reap(child: &mut Child) {
+```
+
+şununla değiştir (yalnız görünürlük değişir; belge yorumu ve gövde aynı kalır):
+
+```rust
+pub(crate) fn reap(child: &mut Child) {
+```
+
+- [ ] **Step 5: Linux modülündeki yerel `emit`'i kaldır**
+
+Günlük olayı tek yerde, `process.rs`'te olmalı (Görev 7'nin 9. adımı bunu `grep` ile denetler).
+
+`linux/mod.rs` — şu satırı:
+
+```rust
+use crate::process;
+```
+
+şununla değiştir:
+
+```rust
+use crate::process::{self, emit};
+```
+
+Aynı dosyadaki yerel `emit` fonksiyonunu belge yorumuyla birlikte sil:
+
+```rust
+/// `update-log` olayıyla arayüze bir satır gönderir (mod.rs içi kullanım için).
+fn emit(app: &AppHandle, line: String, kind: &str) {
+    use tauri::Emitter;
+    let _ = app.emit(
+        "update-log",
+        serde_json::json!({ "line": line, "kind": kind }),
+    );
+}
+```
+
+Üç çağrısı (`npm_upgrade` içinde) artık `process::emit`'e gider; imza uyumludur (`String`, `impl Into<String>` kabul eder) ve yük aynıdır (`{"line", "kind"}`), çağrılar değişmez.
+
+Run (`src-tauri/` içinde): `grep -rn 'fn emit(\|struct LogLine' src`
+Expected: yalnız `process.rs` (iki satır) ve `commands.rs` (iki satır: Windows kopyası, Görev 7'nin 6. adımı kaldırır). `linux/` altında tanım kalmaz.
+
+- [ ] **Step 6: Çağırıcıları yeni dönüş türüne uyarla**
+
+`linux/mod.rs` — `npm_upgrade` içinde (5. adımdan önce satır 306):
 
 ```rust
             let args: Vec<&str> = vec!["install", "-g", &pkg];
@@ -1436,15 +2026,20 @@ pub fn run_and_stream(
     Ok(stream::run_and_stream(app, "pkexec", &pkexec_args)?.success)
 ```
 
-- [ ] **Step 5: Testlerin geçtiğini gör**
+- [ ] **Step 7: Testlerin geçtiğini gör**
 
-Run: `cargo test stream:: 2>&1 | tail -12`
-Expected: `test result: ok. 4 passed` — `drops_empty_and_consecutive_duplicate_lines`, `marks_progress_lines`, `splits_on_newline_and_carriage_return`, `strips_control_characters_and_is_lossy_on_invalid_utf8`.
+Run: `cargo test stream:: 2>&1 | tail -20`
+Expected: `test result: ok. 13 passed; 0 failed` — `drops_empty_and_consecutive_duplicate_lines`, `finish_flushes_line_without_terminator`, `joins_line_split_across_chunks`, `joins_utf8_sequence_split_across_chunks`, `marks_progress_lines`, `splits_on_newline_and_carriage_return`, `stream_does_not_deadlock_on_large_output`, `stream_does_not_wait_for_grandchild_holding_pipes`, `stream_reports_failure`, `stream_reports_spawn_error`, `stream_returns_lines_and_exit_status`, `strips_control_characters_and_is_lossy_on_invalid_utf8`, `truncates_overlong_lines`. Toplam süre yaklaşık 2 saniyedir (`stream_does_not_wait_for_grandchild_holding_pipes` `DRAIN_GRACE` kadar bekler).
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 8: Tam suite**
+
+Run: `cargo test 2>&1 | grep -E "test result|^warning|^error"`
+Expected: `test result: ok. 75 passed; 0 failed` (62 + 13); ayrıca bin hedefinde `3 passed` ve doc-test `0 passed`; `warning` ya da `error` satırı yok.
+
+- [ ] **Step 9: Commit**
 
 ```bash
-git add src-tauri/src/linux/stream.rs src-tauri/src/linux/mod.rs src-tauri/src/linux/polkit.rs
+git add src-tauri/src/linux/stream.rs src-tauri/src/linux/mod.rs src-tauri/src/linux/polkit.rs src-tauri/src/process.rs
 git commit -m "fix(linux): tamponlu akis, eszamanli stderr, surec temizligi"
 ```
 
@@ -1725,7 +2320,7 @@ pub async fn snap_refresh(app: AppHandle, pkgs: Vec<String>) -> Result<UpgradeOu
 ```
 
 Run: `cargo test 2>&1 | grep -E "test result|^warning|^error"`
-Expected: `test result: ok. 64 passed; 0 failed` (59 + 5).
+Expected: `test result: ok. 80 passed; 0 failed` (75 + 5).
 
 - [ ] **Step 7: Frontend tiplerini ve API'yi uyarla**
 
@@ -1747,7 +2342,7 @@ export interface UpgradeOutcome {
   UpgradeOutcome,
 ```
 
-`aptUpgrade` ve `snapRefresh` satırlarını şununla değiştir:
+`aptUpgrade` ve `snapRefresh` tanımlarını (birer belge yorumu satırıyla birlikte) şununla değiştir:
 
 ```ts
   /** Boş liste → `apt upgrade` (tümü). pkexec ile şifre diyaloğu açar. */
@@ -2032,7 +2627,7 @@ pub fn is_valid_winget_id(id: &str) -> bool {
 #     seçenek olarak okunamaz.
 ```
 
-`apt-upgrade)` dalını (echo "▶ Paket listesi güncelleniyor…" satırından `;;`'ye kadar) şununla değiştir:
+`apt-upgrade)` dalını (`  apt-upgrade)` satırından `;;` satırına kadar) şununla değiştir:
 
 ```bash
   apt-upgrade)
@@ -2064,7 +2659,7 @@ pub fn is_valid_winget_id(id: &str) -> bool {
     ;;
 ```
 
-`snap-refresh)` dalını şununla değiştir:
+`snap-refresh)` dalını (`  snap-refresh)` satırından `;;` satırına kadar) şununla değiştir:
 
 ```bash
   snap-refresh)
@@ -2091,7 +2686,7 @@ pub fn is_valid_winget_id(id: &str) -> bool {
 - [ ] **Step 6: Testleri çalıştır**
 
 Run: `bash -n src-tauri/resources/updateflow-helper && cargo test 2>&1 | grep -E "test result|^warning|^error"`
-Expected: `bash -n` çıktı vermez; `test result: ok. 68 passed; 0 failed` (64 + `leading_dash_is_rejected`, `helper_passes_packages_after_separator`, `winget_id_accepts_normal_ids`, `winget_id_rejects_option_like_or_malformed_ids`).
+Expected: `bash -n` çıktı vermez; `test result: ok. 84 passed; 0 failed` (80 + `leading_dash_is_rejected`, `helper_passes_packages_after_separator`, `winget_id_accepts_normal_ids`, `winget_id_rejects_option_like_or_malformed_ids`).
 
 - [ ] **Step 7: Windows komutlarında kimlik doğrulamasını kullan**
 
@@ -2141,8 +2736,9 @@ git commit -m "security: helper -- ayirici, tire ile baslayan arguman reddi, win
 **Files:**
 - Modify: `src-tauri/src/winget.rs` — `is_failed_scan` ve test modu
 - Modify: `src-tauri/src/powershell.rs` (dosyanın tamamı)
-- Modify: `src-tauri/src/commands.rs` — `use` blokları, `LogLine` tanımı, `emit` fonksiyonu, `list_upgrades_blocking`, `stream_winget`, `winget_upgrade`
+- Modify: `src-tauri/src/commands.rs` — `use` blokları, `LogLine` tanımı, `emit` fonksiyonu, `winget_version`, `winget_pin_list`, `list_upgrades_blocking`, `stream_winget`, `winget_upgrade`
 - Modify: `src-tauri/src/lib.rs` (dosyanın tamamı)
+- Modify: `src-tauri/src/process.rs` (`require_success` üzerine Windows'a özgü bir `cfg_attr`)
 - Modify: `src-tauri/Cargo.toml:15-21`
 
 **Interfaces:**
@@ -2153,6 +2749,7 @@ git commit -m "security: helper -- ayirici, tire ile baslayan arguman reddi, win
   - Tauri komutu `exit_app` (argümansız; uygulamayı kapatır).
   - `"close-requested"` olayı (yüksüz): bir güncelleme sürerken pencere kapatılmak istenince arka uçtan arayüze yollanır. Arayüz tarafı (onay diyaloğu) D2 planındadır.
   - `commands` ve `powershell` modülleri yalnız Windows'ta derlenir.
+  - `winget_version` ve `winget_pin_list` de zaman aşımılı taramaya geçer (`run_scan`, `SCAN_TIMEOUT`; spec D3.3 bunları sayar).
 
 - [ ] **Step 1: Başarısız testleri yaz**
 
@@ -2259,10 +2856,12 @@ pub fn json_as_array(value: serde_json::Value) -> Vec<serde_json::Value> {
 
 - [ ] **Step 6: `commands.rs`'i güncelle**
 
-`use std::io::Read;` satırını şununla değiştir:
+Bu dosyadaki düzenlemeler Windows'a özgü, ama `commands.rs` 8. adıma kadar Linux'ta da derlenir. 6b'deki derleme, Windows yolunu yerelde doğrulayabileceğin tek andır; bu yüzden 6, 6b ve 6c'yi 8'den önce yap ve 8'den sonra `commands.rs`'e dokunma.
+
+`use std::io::Read;` satırını şununla değiştir (`Read` kalır: `stream_winget` içindeki `reader.bytes()` onu kullanır):
 
 ```rust
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 ```
 
 `use crate::powershell::{hidden_command, json_as_array, run_powershell};` satırını şununla değiştir:
@@ -2272,7 +2871,7 @@ use crate::process::{emit, failure_message, hidden_command, run_scan, OpGuard, S
 use crate::powershell::{json_as_array, run_powershell};
 ```
 
-`use crate::winget::{ ... }` bloğuna `is_failed_scan,` ekle:
+`use crate::winget::{ ... }` bloğunu şununla değiştir:
 
 ```rust
 use crate::winget::{
@@ -2281,7 +2880,57 @@ use crate::winget::{
 };
 ```
 
-`LogLine` yapısını (`#[derive(Serialize, Clone)]` ile başlayan, `pub struct LogLine { pub line: String, pub kind: String }` içeren blok) ve yerel `fn emit(app: &AppHandle, line: String, kind: &str) { ... }` fonksiyonunu sil — ikisi de artık `crate::process`'ten geliyor.
+`LogLine` yapısını (`#[derive(Serialize, Clone)]` ile başlayan, `pub struct LogLine { pub line: String, pub kind: String }` içeren blok) ve yerel `fn emit(app: &AppHandle, line: String, kind: &str) { ... }` fonksiyonunu sil — ikisi de artık `crate::process`'ten geliyor. Var olan `emit(...)` çağrıları değişmez (`process::emit` `String` kabul eder).
+
+`winget_version` fonksiyonunu (`#[tauri::command]` satırından kapanış küme parantezine kadar) şununla değiştir. Spec D3.3: `winget --version` bir taramadır; `run_scan` engelleyici olduğu için `spawn_blocking` içine alınır:
+
+```rust
+#[tauri::command]
+pub async fn winget_version() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let mut cmd = hidden_command("winget");
+        cmd.arg("--version");
+        let out = run_scan(cmd, "winget --version", SCAN_TIMEOUT).map_err(|e| {
+            if e.contains("başlatılamadı") {
+                "winget (App Installer) bu bilgisayarda bulunamadı.\n\
+                 Windows 11'de yerleşik gelir. Windows 10 kullanıyorsanız\n\
+                 Microsoft Store'dan 'App Installer' uygulamasını yükleyin:\n\
+                 https://aka.ms/getwinget".to_string()
+            } else {
+                e
+            }
+        })?;
+        if !out.success() || out.stdout.is_empty() {
+            return Err(
+                "winget çalıştırılamadı — App Installer yüklü olduğundan emin olun.".to_string(),
+            );
+        }
+        Ok(out.stdout.trim().to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+```
+
+`winget_pin_list` fonksiyonunu (`#[tauri::command]` satırından kapanış küme parantezine kadar; üstündeki belge yorumu kalır) şununla değiştir (spec D3.3: pin listesi bir taramadır):
+
+```rust
+#[tauri::command]
+pub async fn winget_pin_list() -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let mut cmd = hidden_command("winget");
+        cmd.args(["pin", "list"]).args(WINGET_COMMON_ARGS);
+        let out = run_scan(cmd, "winget pin list", SCAN_TIMEOUT)?;
+        // Eski winget'te `pin` komutu yoktur: başarısızlık boş liste sayılır.
+        if !out.success() {
+            return Ok(Vec::new());
+        }
+        Ok(parse_pin_list(&out.stdout))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+```
 
 `list_upgrades_blocking` içindeki şu bloğu:
 
@@ -2359,6 +3008,20 @@ use crate::winget::{
 ```rust
         // Kuyruk boyunca bir güncelleme sürüyor sayılır (kapatma onayı için).
         let _guard = OpGuard::enter();
+```
+
+- [ ] **Step 6b: Windows kodu yerelde derlenirken gör**
+
+Run: `cargo build 2>&1 | tail -8`
+Expected: `Finished` ve uyarı yok. (`process::active_ops` henüz kullanımda değil; `mod process;` üzerindeki geçici izin onu kapatıyor.) Hata ya da uyarı varsa bu adımda düzelt: 8'den sonra `commands.rs` Linux'ta derlenmez ve hata yalnız CI'da görünür.
+
+- [ ] **Step 6c: `require_success` için Windows'a özgü uyarı**
+
+`process.rs` — `require_success` fonksiyonunun belge yorumundan önce şunu ekle:
+
+```rust
+// Windows'ta yalnız testlerde kullanılır (Linux taramaları her derlemede kullanır).
+#[cfg_attr(windows, allow(dead_code))]
 ```
 
 - [ ] **Step 7: Tek örnek eklentisini ekle**
@@ -2602,7 +3265,7 @@ Tauri API'lerinden emin olmadığın bir şey olursa yerel kaynağı oku: `~/.ca
 - [ ] **Step 9: Derle ve tüm testleri koş**
 
 Run: `cargo build 2>&1 | tail -8 && cargo test 2>&1 | grep -E "test result|^warning|^error"`
-Expected: `Finished` ve uyarı yok; `test result: ok. 72 passed; 0 failed` (68 + 4).
+Expected: `Finished` ve uyarı yok; `test result: ok. 88 passed; 0 failed` (84 + 4).
 
 Ardından kilidi denetle:
 
@@ -2611,8 +3274,8 @@ Expected: `version = "2.11.2"` (Tauri yükselmemiş); fark yalnız eklentinin ke
 
 Geçici iznin kalktığını denetle:
 
-Run: `grep -n 'allow(dead_code)' src-tauri/src/lib.rs`
-Expected: yalnız `mod icons;`, `mod skip_list;` ve `mod winget;` üzerindeki üç `#[cfg_attr(not(windows), allow(dead_code))]` satırı. `mod process;` için ayrı bir `#[allow(dead_code)]` satırı kalmışsa dur: 8. adımdaki `lib.rs` metni eksik uygulanmiştir; hiçbir şey bastırma.
+Run: `grep -rn 'allow(dead_code)' src-tauri/src`
+Expected: dört satır — `src-tauri/src/lib.rs`'te `mod icons;`, `mod skip_list;`, `mod winget;` üzerindeki üç `#[cfg_attr(not(windows), allow(dead_code))]` ve `src-tauri/src/process.rs`'te `require_success` üzerindeki `#[cfg_attr(windows, allow(dead_code))]`. `mod process;` için ayrı bir `#[allow(dead_code)]` satırı kalmışsa dur: 8. adımdaki `lib.rs` metni eksik uygulanmıştır; hiçbir şey bastırma.
 
 Yinelenen tanım kalmadığını denetle (günlük olayı ve gizli komut yardımcıları tek yerde, `process.rs`'te olmalı):
 
@@ -2621,26 +3284,35 @@ Expected: yalnız `src-tauri/src/process.rs` içinde üç satır (`struct LogLin
 
 - [ ] **Step 10: Linux smoke testi (uygulama açılıyor mu?)**
 
-```bash
-cd /home/gokay/Desktop/Update-flow && npm run build 2>&1 | tail -3
-cd src-tauri && (cargo run > /tmp/updateflow-smoke.log 2>&1 &)
-timeout 240 bash -c 'until xwininfo -root -tree 2>/dev/null | grep -q "UpdateFlow — Güncelleme Merkezi"; do sleep 3; done'
-import -window root /tmp/updateflow-smoke.png
-tail -5 /tmp/updateflow-smoke.log
-```
+Düz `cargo run` `devUrl`'i (çalışmayan geliştirme sunucusunu) yükler; bu yüzden arayüzü gömülü hata ayıklama derlemesi kullanılır.
 
-`/tmp/updateflow-smoke.png` dosyasını Read aracıyla aç. Expected: "UpdateFlow — Güncelleme Merkeği" başlıklı pencere; sol menüde yalnız Linux öğeleri (Genel Bakış, Uygulamalar, Sistem Paketleri, Snap, npm Global, İşlem Günlüğü); Dashboard'da bilgisayar adı görünüyor. Pencere hiç açılmadıysa ya da boşsa log'a bak ve düzelt.
-
-Temizlik:
+Run: (ilk blok tek bash çağrısında; çıktıyı not et)
 
 ```bash
-pkill -f 'target/debug/updateflow' || true
+cd /home/gokay/Desktop/Update-flow && npm run tauri build -- --debug --no-bundle 2>&1 | tail -3
+(src-tauri/target/debug/updateflow > /tmp/updateflow-smoke-task7.log 2>&1 &)
+timeout 60 bash -c 'until xwininfo -root -tree 2>/dev/null | grep -q "UpdateFlow — Güncelleme Merkezi"; do sleep 2; done'; echo "exit=$?"
+import -window root /tmp/updateflow-smoke-task7.png
+tail -5 /tmp/updateflow-smoke-task7.log
 ```
+
+Expected: derlemenin son satırlarında `Finished`; `exit=0` (124 değil); `tail -5` çıktısında `error` ya da `panicked` satırı yok. Ardından `/tmp/updateflow-smoke-task7.png` dosyasını Read aracıyla aç: "UpdateFlow — Güncelleme Merkezi" başlıklı pencere içerikle birlikte çizilmiş; sol menüde yalnız Linux öğeleri (Genel Bakış, Uygulamalar, Sistem Paketleri, Snap, npm Global, İşlem Günlüğü); Dashboard'da bilgisayar adı görünüyor. Pencere hiç açılmadıysa ya da boşsa log'a bak.
+
+Bu bloğun başlatma satırı ikilinin adını yazılı içerir; bu yüzden `pgrep`/`pkill` içeren temizlik ayrı bir çağrıdadır. Desendeki `[t]` bilerek vardır: kalıp kendi komut satırıyla eşleşmesin diye.
+
+Temizlik — Run: (kendi bash çağrısında; ikilinin adını yazılı içeren başka satır yok)
+
+```bash
+pkill -f '[t]arget/debug/updateflow' || true
+pgrep -f '[t]arget/debug/updateflow' || true
+```
+
+Expected: ikinci komut çıktı vermez (süreç kalmadı).
 
 - [ ] **Step 11: Commit**
 
 ```bash
-git add src-tauri/src/lib.rs src-tauri/src/commands.rs src-tauri/src/powershell.rs src-tauri/src/winget.rs src-tauri/Cargo.toml src-tauri/Cargo.lock
+git add src-tauri/src/lib.rs src-tauri/src/commands.rs src-tauri/src/powershell.rs src-tauri/src/winget.rs src-tauri/src/process.rs src-tauri/Cargo.toml src-tauri/Cargo.lock
 git commit -m "fix(lib): platform basina tek invoke_handler, tray yalniz Windows, tek ornek, kapatma onayi"
 ```
 
@@ -2666,31 +3338,52 @@ git commit -m "fix(lib): platform basina tek invoke_handler, tray yalniz Windows
 
 - [ ] **Step 2: Üretim CSP'si ile aç**
 
+Düz `cargo run` `devUrl`'i (çalışmayan geliştirme sunucusunu) yükler ve üretim CSP'sini hiç denetlemez. Üretim CSP'si derleme sırasında yerleşik dosyalara işlenir; bu yüzden gömülü arayüzlü hata ayıklama derlemesi kullanılır.
+
+Run: (tek bash çağrısında; çıktıyı not et)
+
 ```bash
-cd /home/gokay/Desktop/Update-flow && npm run build 2>&1 | tail -3
-cd src-tauri && (cargo run > /tmp/updateflow-csp-prod.log 2>&1 &)
-timeout 240 bash -c 'until xwininfo -root -tree 2>/dev/null | grep -q "UpdateFlow — Güncelleme Merkezi"; do sleep 3; done'
-sleep 5
+cd /home/gokay/Desktop/Update-flow && npm run tauri build -- --debug --no-bundle 2>&1 | tail -3
+(src-tauri/target/debug/updateflow > /tmp/updateflow-csp-prod.log 2>&1 &)
+timeout 60 bash -c 'until xwininfo -root -tree 2>/dev/null | grep -q "UpdateFlow — Güncelleme Merkezi"; do sleep 2; done'; echo "exit=$?"
 import -window root /tmp/updateflow-csp-prod.png
 tail -5 /tmp/updateflow-csp-prod.log
-pkill -f 'target/debug/updateflow' || true
 ```
 
-`/tmp/updateflow-csp-prod.png` dosyasını Read aracıyla aç. Expected: arayüz tam çizili (menü, kartlar, paket listeleri). Pencere boş ya da düğmesizse bir yönerge çok sıkı demektir: eksik olan kaynağı `csp`'ye ekle ve yinele.
+Expected: derlemenin son satırlarında `Finished`; `exit=0` (124 değil); `tail -5` çıktısında `error` ya da `panicked` satırı yok. Ardından `/tmp/updateflow-csp-prod.png` dosyasını Read aracıyla aç: arayüz tam çizili (menü, kartlar, paket listeleri, simgeler). Pencere boş ya da düğmesizse bir yönerge çok sıkı demektir: eksik olan kaynağı `csp`'ye ekle ve yinele. Bir şey çizilmiyorsa ve log boşsa önce pencerenin ekranda görünür olduğundan emin ol (başka bir pencerenin altında kalmış olabilir): uygulamayı kapat, yeniden başlat, 5 saniye bekle ve yeniden çek.
+
+Temizlik — Run: (kendi bash çağrısında; ikilinin adını yazılı içeren başka satır yok)
+
+```bash
+pkill -f '[t]arget/debug/updateflow' || true
+pgrep -f '[t]arget/debug/updateflow' || true
+```
+
+Expected: ikinci komut çıktı vermez (süreç kalmadı).
 
 - [ ] **Step 3: Geliştirme CSP'si ile aç**
 
+Run: (tek bash çağrısında; ilk derleme uzundur, çıktıyı not et)
+
 ```bash
 cd /home/gokay/Desktop/Update-flow && (npm run tauri dev > /tmp/updateflow-csp-dev.log 2>&1 &)
-timeout 300 bash -c 'until xwininfo -root -tree 2>/dev/null | grep -q "UpdateFlow — Güncelleme Merkezi"; do sleep 3; done'
+timeout 300 bash -c 'until xwininfo -root -tree 2>/dev/null | grep -q "UpdateFlow — Güncelleme Merkezi"; do sleep 3; done'; echo "exit=$?"
 sleep 8
 import -window root /tmp/updateflow-csp-dev.png
 tail -8 /tmp/updateflow-csp-dev.log
-pkill -f 'target/debug/updateflow' || true
-pkill -f 'vite' || true
 ```
 
-`/tmp/updateflow-csp-dev.png` dosyasını Read aracıyla aç. Expected: arayüz tam çizili. Boşsa eksik kaynağı `devCsp`'ye ekle ve yinele.
+Expected: `exit=0` (124 değil). `/tmp/updateflow-csp-dev.png` dosyasını Read aracıyla aç: arayüz tam çizili. Boşsa eksik kaynağı `devCsp`'ye ekle ve yinele (geliştirme modunda Vite, satır içi betik ve stil ekler; `ws://localhost:1420` canlı yenileme içindir).
+
+Temizlik — Run: (kendi bash çağrısında; ikilinin adını yazılı içeren başka satır yok)
+
+```bash
+pkill -f '[t]arget/debug/updateflow' || true
+sleep 6
+pgrep -af 'Update-flow/node_modules/.*[v]ite|[t]auri dev' || true
+```
+
+Expected: `pgrep` çıktı vermez (uygulama kapanınca `tauri dev` ve Vite kendiliğinden biter). Kalan süreç varsa yalnız onları durdur: `pkill -f 'Update-flow/node_modules/.*[v]ite'`. Genel `pkill -f vite` ya da `pkill -f node` koşma: bu makinedeki başka projelerin sunucularını öldürür.
 
 - [ ] **Step 4: Commit**
 
@@ -2707,6 +3400,8 @@ git commit -m "security: CSP politikasi (uretim ve gelistirme)"
 |---|---|---|
 | Atlama listesi testleri gerçek dosyaya dokunmuyor | Görev 1 Step 6 | yerelde |
 | stderr kilitlenmesi, zaman aşımı | `process` testleri | yerelde, CI'da |
+| Linux akışı: büyük çıktı kilitlenmez, boruyu tutan torun süreç beklenmez, `\r` ilerleme kareleri canlı akar | `stream` testleri | yerelde, Linux CI'da |
+| Windows tarama zaman aşımı (`winget` liste, `winget --version`, pin listesi, PowerShell) | `run_scan` testleri; Windows kodu yerelde yalnız derlenir (Görev 7 Step 6b) | yerelde (derleme), CI (Windows) |
 | Geçici `dead_code` izni kalktı; derleme uyarısız | Görev 7 Step 9: `grep -n 'allow(dead_code)' src-tauri/src/lib.rs` → yalnız üç `cfg_attr` satırı | yerelde |
 | Günlük olayı ve gizli komut yardımcıları tek yerde | Görev 7 Step 9: `grep -rn 'fn emit(\\|struct LogLine\\|fn hidden_command(' src-tauri/src` → yalnız `process.rs` | yerelde |
 | Başarısız tarama hata döner | `require_success`, `is_failed_scan` testleri; elle smoke | yerelde, CI'da |
