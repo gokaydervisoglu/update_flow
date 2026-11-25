@@ -251,3 +251,55 @@ describe("StoreProvider — Linux güncelleme zinciri (D4.3)", () => {
     expect(screen.getByText("upgrading: false")).toBeInTheDocument();
   });
 });
+
+/** Windows Update tarama alanlarını ekrana yazan ölçüm bileşeni. */
+function WuProbe() {
+  const { wu, wuLoading, wuError } = useStore();
+  return (
+    <div>
+      <span>wu: {wu === null ? "null" : `${wu.length}`}</span>
+      <span>wuLoading: {String(wuLoading)}</span>
+      <span>wuError: {wuError ?? "null"}</span>
+    </div>
+  );
+}
+
+/** Mağazayı verilen platformda açar ve açılış taramalarının başlamasını bekler. */
+async function mountOnPlatform(platform: "windows" | "linux") {
+  mocks.detectPlatform.mockResolvedValue(platform);
+  render(
+    <StoreProvider>
+      <WuProbe />
+    </StoreProvider>,
+  );
+  await act(async () => {});
+}
+
+describe("StoreProvider — açılışta Windows Update taraması (D5.2)", () => {
+  afterEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("Windows'ta açılış Windows Update taramasını bir kez başlatır", async () => {
+    await mountOnPlatform("windows");
+    expect(mocks.api.windowsUpdatesScan).toHaveBeenCalledTimes(1);
+    // Mevcut iki açılış taraması yerinde kalır; aynı zamanda etkinin koştuğunun kanıtıdır.
+    expect(mocks.api.wingetListUpgrades).toHaveBeenCalledTimes(1);
+    expect(mocks.api.skipListGet).toHaveBeenCalledTimes(1);
+  });
+
+  it("Linux'ta açılış Windows Update taramasını hiç başlatmaz", async () => {
+    await mountOnPlatform("linux");
+    // Linux taraması başladı (etkinin koştuğunun kanıtı); Windows taraması hiç çağrılmadı.
+    expect(mocks.api.aptListUpgrades).toHaveBeenCalledTimes(1);
+    expect(mocks.api.windowsUpdatesScan).not.toHaveBeenCalled();
+  });
+
+  it("Windows'ta başarısız açılış taraması wuError'ı doldurur (Taranamadı durumu)", async () => {
+    mocks.api.windowsUpdatesScan.mockRejectedValue("Windows Update hizmetine erişilemedi.");
+    await mountOnPlatform("windows");
+    expect(screen.getByText("wuError: Windows Update hizmetine erişilemedi.")).toBeInTheDocument();
+    expect(screen.getByText("wuLoading: false")).toBeInTheDocument();
+    expect(screen.getByText("wu: null")).toBeInTheDocument();
+  });
+});

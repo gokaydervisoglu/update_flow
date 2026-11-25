@@ -708,18 +708,31 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const clearLogs = useCallback(() => setLogs([]), []);
 
-  // İlk açılışta platform'a göre ilgili taramayı başlat.
+  // İlk açılışta platform'a göre ilgili taramayı başlat. Windows'ta Windows Update
+  // de açılışta taranır (D5.2): her kaynağın sonucu bilinmeden Genel Bakış
+  // "güncel" diyemez; tarama yalnız "Tara" düğmesine bağlı kalsaydı başlık Windows
+  // Update sayfası açılana kadar "1 kaynak henüz taranmadı" derdi.
   useEffect(() => {
     if (platform === "windows") {
       refreshWinget().catch(() => {});
       refreshSkipped().catch(() => {});
+      refreshWindowsUpdates().catch(() => {});
     } else if (platform === "linux") {
       refreshApt().catch(() => {});
       refreshLinuxApps().catch(() => {});
       refreshSnap().catch(() => {});
       refreshNpm().catch(() => {});
     }
-  }, [platform, refreshWinget, refreshSkipped, refreshApt, refreshLinuxApps, refreshSnap, refreshNpm]);
+  }, [
+    platform,
+    refreshWinget,
+    refreshSkipped,
+    refreshWindowsUpdates,
+    refreshApt,
+    refreshLinuxApps,
+    refreshSnap,
+    refreshNpm,
+  ]);
 
   return (
     <StoreContext.Provider
