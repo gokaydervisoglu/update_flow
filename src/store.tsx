@@ -22,7 +22,6 @@ import type {
   GpuInfo,
   LinuxApplicationUpdate,
   LogLine,
-  NpmPackage,
   PkgRunState,
   Platform,
   RunSummary,
@@ -35,9 +34,8 @@ import type {
   WingetPackage,
 } from "./types";
 
-/** Yetki kanadı: kullanıcı yetkisindeki güncellemeler (hemen) vs. root
- *  gerektirenler (pkexec). "Tümünü Güncelle" bunları sıralı işler. */
-type LinuxPrivilege = "user" | "root";
+/** Yetki kanadı: root gerektiren kaynaklar (pkexec). */
+type LinuxPrivilege = "root";
 
 interface Store {
   // Platform
@@ -93,11 +91,6 @@ interface Store {
   snapError: string | null;
   refreshSnap: () => Promise<void>;
 
-  npm: NpmPackage[] | null;
-  npmLoading: boolean;
-  npmError: string | null;
-  refreshNpm: () => Promise<void>;
-
   // ─── Ortak ───────────────────────────────────────────────────────────────
   logs: LogLine[];
   clearLogs: () => void;
@@ -113,14 +106,14 @@ interface Store {
   busyIds: Set<string>;
   /** Windows: winget güncelleme (paket bazlı canlı durum). */
   upgrade: (ids: string[]) => Promise<void>;
-  /** Linux tek kaynak güncelleme (apt/snap/npm). privilege root ise pkexec.
+  /** Linux tek kaynak güncelleme (apt/snap). privilege root ise pkexec.
    *  İşlem başlatılamadıysa null döner. */
   upgradeLinux: (
-    source: "apt" | "snap" | "npm",
+    source: "apt" | "snap",
     pkgs: string[],
     privilege: LinuxPrivilege,
   ) => Promise<UpgradeOutcome | null>;
-  /** Linux "Tümünü Güncelle": önce kullanıcı paketleri, sonra root paketleri. */
+  /** Linux "Tümünü Güncelle": apt ve snap paketlerini sırayla günceller. */
   upgradeAllLinux: () => Promise<void>;
 
   /** Paket kimliği → bu çalıştırmadaki durumu (sırada/güncelleniyor/bitti…) */
@@ -182,10 +175,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [snap, setSnap] = useState<SnapPackage[] | null>(null);
   const [snapLoading, setSnapLoading] = useState(false);
   const [snapError, setSnapError] = useState<string | null>(null);
-
-  const [npm, setNpm] = useState<NpmPackage[] | null>(null);
-  const [npmLoading, setNpmLoading] = useState(false);
-  const [npmError, setNpmError] = useState<string | null>(null);
 
   // Ortak state
   const [logs, setLogs] = useState<LogLine[]>([]);
@@ -600,24 +589,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const refreshNpm = useCallback(async () => {
-    setNpmLoading(true);
-    setNpmError(null);
-    try {
-      setNpm(await api.npmListOutdated());
-    } catch (e) {
-      setNpmError(errText(e));
-    } finally {
-      setNpmLoading(false);
-    }
-  }, []);
-
   /** Zincirin tek adımı (iç): başlangıç satırını yazar, kaynağı çalıştırır,
    *  sonucu olduğu gibi günlüğe yazar ve o kaynağı yeniden tarar. `upgrading`'e
    *  dokunmaz; komut başlatılamadıysa (fırlatılan hata) sonuç "failed" olur. */
   const runLinuxStep = useCallback(
     async (
-      source: "apt" | "snap" | "npm",
+      source: "apt" | "snap",
       pkgs: string[],
       privilege: LinuxPrivilege,
     ): Promise<UpgradeOutcome> => {
@@ -630,11 +607,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       let outcome: UpgradeOutcome;
       try {
         outcome =
-          source === "apt"
-            ? await api.aptUpgrade(pkgs)
-            : source === "snap"
-              ? await api.snapRefresh(pkgs)
-              : { status: (await api.npmUpgrade(pkgs)) ? "success" : "failed" };
+          source === "apt" ? await api.aptUpgrade(pkgs) : await api.snapRefresh(pkgs);
       } catch (e) {
         // Komut hiç başlatılamadı (ör. helper kurulu değil): sonuç "failed".
         outcome = { status: "failed", message: errText(e) };
@@ -651,16 +624,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (source === "apt") {
         refreshApt().catch(() => {});
         refreshLinuxApps().catch(() => {});
-      } else if (source === "snap") refreshSnap().catch(() => {});
-      else refreshNpm().catch(() => {});
+      } else {
+        refreshSnap().catch(() => {});
+      }
       return outcome;
     },
-    [pushLog, refreshApt, refreshLinuxApps, refreshSnap, refreshNpm],
+    [pushLog, refreshApt, refreshLinuxApps, refreshSnap],
   );
 
   const upgradeLinux = useCallback(
     async (
-      source: "apt" | "snap" | "npm",
+      source: "apt" | "snap",
       pkgs: string[],
       privilege: LinuxPrivilege,
     ): Promise<UpgradeOutcome | null> => {
@@ -679,14 +653,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [runLinuxStep],
   );
 
-  /** Linux "Tümünü Güncelle": önce kullanıcı yetkisindeki (npm), sonra root
-   *  gerektiren (apt, snap) kaynaklar sıralı koşar. `upgrading` zincir boyunca
-   *  bir kez açılır (adımlar arasında yanıp sönmez, D4.3). `success` dışı ilk
-   *  adımda zincir durur: sonraki kaynak için yeniden şifre sorulmaz. */
+  /** Linux "Tümünü Güncelle": root gerektiren (apt, snap) kaynaklar sıralı
+   *  koşar. `upgrading` zincir boyunca bir kez açılır (adımlar arasında yanıp
+   *  sönmez, D4.3). `success` dışı ilk adımda zincir durur: sonraki kaynak
+   *  için yeniden şifre sorulmaz. */
   const upgradeAllLinux = useCallback(async () => {
     if (upgradingRef.current) return;
-    const steps: Array<["apt" | "snap" | "npm", LinuxPrivilege]> = [];
-    if (npm && npm.length > 0) steps.push(["npm", "user"]);
+    const steps: Array<["apt" | "snap", LinuxPrivilege]> = [];
     if (apt && apt.length > 0) steps.push(["apt", "root"]);
     if (snap && snap.length > 0) steps.push(["snap", "root"]);
     if (steps.length === 0) return;
@@ -704,7 +677,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setUpgrading(false);
       setBusyIds(new Set());
     }
-  }, [npm, apt, snap, runLinuxStep]);
+  }, [apt, snap, runLinuxStep]);
 
   const clearLogs = useCallback(() => setLogs([]), []);
 
@@ -721,7 +694,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       refreshApt().catch(() => {});
       refreshLinuxApps().catch(() => {});
       refreshSnap().catch(() => {});
-      refreshNpm().catch(() => {});
     }
   }, [
     platform,
@@ -731,7 +703,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     refreshApt,
     refreshLinuxApps,
     refreshSnap,
-    refreshNpm,
   ]);
 
   return (
@@ -771,10 +742,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         snapLoading,
         snapError,
         refreshSnap,
-        npm,
-        npmLoading,
-        npmError,
-        refreshNpm,
         logs,
         clearLogs,
         closeRequested,

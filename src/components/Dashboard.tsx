@@ -8,7 +8,6 @@ import {
   RefreshCw,
   HardDrive,
   Boxes,
-  Globe,
   ShieldAlert,
   AppWindow,
 } from "lucide-react";
@@ -248,9 +247,6 @@ function LinuxDashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
     snap,
     snapLoading,
     snapError,
-    npm,
-    npmLoading,
-    npmError,
     sys,
     upgrading,
     upgradeAllLinux,
@@ -259,7 +255,6 @@ function LinuxDashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
   const appCount = linuxApps?.length ?? null;
   const aptCount = apt?.length ?? null;
   const snapCount = snap?.length ?? null;
-  const npmCount = npm?.length ?? null;
   const appsScan = scanState({
     count: appCount,
     loading: linuxAppsLoading,
@@ -267,13 +262,11 @@ function LinuxDashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
   });
   const aptScan = scanState({ count: aptCount, loading: aptLoading, error: aptError });
   const snapScan = scanState({ count: snapCount, loading: snapLoading, error: snapError });
-  const npmScan = scanState({ count: npmCount, loading: npmLoading, error: npmError });
   // Başlıktaki toplam yalnız "Tümünü Güncelle"nin kapsadığı paketleri sayar.
   // Uygulamalar, Sistem Paketleri'nin alt kümesidir; toplamda ayrı sayılmaz (D5.2).
-  const updatable = (aptCount ?? 0) + (snapCount ?? 0) + (npmCount ?? 0);
-  const coveredLoading =
-    aptScan === "loading" || snapScan === "loading" || npmScan === "loading";
-  const head = headline([appsScan, aptScan, snapScan, npmScan], updatable);
+  const updatable = (aptCount ?? 0) + (snapCount ?? 0);
+  const coveredLoading = aptScan === "loading" || snapScan === "loading";
+  const head = headline([appsScan, aptScan, snapScan], updatable);
   const secCount = aptSec?.security ?? apt?.filter((p) => p.security).length ?? 0;
 
   return (
@@ -289,7 +282,7 @@ function LinuxDashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
             {sys && <p className="mt-1 text-xs text-slate-500">{sys.osName}</p>}
           </div>
           <div className="flex items-center gap-3">
-            {/* "Güncel" yalnız dört kaynağın hepsi başarıyla tarandıysa ve boşsa. */}
+            {/* "Güncel" yalnız üç kaynağın hepsi başarıyla tarandıysa ve boşsa. */}
             {head.fresh && !upgrading && (
               <Badge tone="green">
                 <CheckCircle2 size={13} className="mr-1" /> Güncel
@@ -346,14 +339,6 @@ function LinuxDashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
           hint="snap refresh ile yenilenebilir"
           tone={cardTone(snapScan)}
           onClick={() => onNavigate("snap")}
-        />
-        <StatCard
-          icon={<Globe size={18} />}
-          title="npm global paketi"
-          value={countLabel(npmScan, npmCount)}
-          hint="kullanıcı yetkisiyle güncellenir"
-          tone={cardTone(npmScan)}
-          onClick={() => onNavigate("npm")}
         />
       </div>
 

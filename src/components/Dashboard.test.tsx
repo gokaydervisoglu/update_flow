@@ -60,8 +60,7 @@ const wuItem = (kb: string): WindowsUpdateItem => ({
  * Dashboard (Windows dalı): platform, winget, wingetLoading, wingetError, wu, wuLoading,
  *   wuError, gpus, sys, upgrading, upgrade, wingetVer, lastRun, pkgRun.
  * LinuxDashboard: apt, aptLoading, aptError, aptSec, linuxApps, linuxAppsLoading,
- *   linuxAppsError, snap, snapLoading, snapError, npm, npmLoading, npmError, sys,
- *   upgrading, upgradeAllLinux.
+ *   linuxAppsError, snap, snapLoading, snapError, sys, upgrading, upgradeAllLinux.
  * CancelButton (yalnız Windows dalında çizilir): upgrading, cancelling, cancel, killWinget.
  */
 function setState(patch: Record<string, unknown> = {}) {
@@ -95,9 +94,6 @@ function setState(patch: Record<string, unknown> = {}) {
     snap: [],
     snapLoading: false,
     snapError: null,
-    npm: [],
-    npmLoading: false,
-    npmError: null,
     upgradeAllLinux: vi.fn(),
     ...patch,
   };

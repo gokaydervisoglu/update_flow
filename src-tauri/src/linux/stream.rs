@@ -1,8 +1,7 @@
 //! Komut çıktısını satır satır `"update-log"` olayıyla arayüze akıtır.
 //!
-//! `commands.rs`'teki winget akışının Linux karşılığıdır: hem kullanıcı
-//! yetkisindeki komutları (npm) hem pkexec ile çalışan helper çıktısını
-//! akıtabilir. stdout ve stderr ayrı iş parçacıklarında eşzamanlı okunur;
+//! `commands.rs`'teki winget akışının Linux karşılığıdır: pkexec ile çalışan
+//! helper çıktısını akıtır. stdout ve stderr ayrı iş parçacıklarında eşzamanlı okunur;
 //! boru tamponu dolsa da süreç kilitlenmez ve stderr başarılı çıkışta da
 //! günlüğe düşer.
 //!

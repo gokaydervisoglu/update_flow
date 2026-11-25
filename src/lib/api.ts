@@ -10,7 +10,6 @@ import type {
   AptPackage,
   LinuxApplicationUpdate,
   SnapPackage,
-  NpmPackage,
   SecurityCount,
   Platform,
   LogLine,
@@ -78,7 +77,7 @@ export const api = {
   // ─── Linux ───────────────────────────────────────────────────────────────
   // ÖNEMLİ: invoke komut adları Rust tarafındaki #[tauri::command] fonksiyon
   // adlarıyla BİREBİR olmalı — Tauri komutları fn adıyla kaydeder. Backend:
-  // apt_*/snap_*/npm_*/system_info_linux (src-tauri/src/linux/mod.rs).
+  // apt_*/snap_*/system_info_linux (src-tauri/src/linux/mod.rs).
   aptListUpgrades: () => invoke<AptPackage[]>("apt_list_upgrades"),
   aptSecurityCount: () => invoke<SecurityCount>("apt_security_count"),
   /** Boş liste → `apt upgrade` (tümü). pkexec ile şifre diyaloğu açar. */
@@ -88,10 +87,6 @@ export const api = {
   snapList: () => invoke<SnapPackage[]>("snap_list"),
   /** Boş liste → `snap refresh` (tümü). pkexec ile şifre diyaloğu açar. */
   snapRefresh: (pkgs: string[]) => invoke<UpgradeOutcome>("snap_refresh", { pkgs }),
-  npmListOutdated: () => invoke<NpmPackage[]>("npm_list_outdated"),
-  /** Boş liste → tümü. Önek kullanıcıya aitse kullanıcı yetkisiyle; root'a
-   *  aitse (apt npm, /usr) pkexec şifre diyaloğu ile günceller. */
-  npmUpgrade: (pkgs: string[]) => invoke<boolean>("npm_upgrade", { pkgs }),
   systemInfoLinux: () => invoke<SystemInfo>("system_info_linux"),
 
   // ─── Ortak ───────────────────────────────────────────────────────────────

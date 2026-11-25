@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StoreProvider, useStore } from "./store";
-import type { AptPackage, NpmPackage, SnapPackage, UpgradeOutcome } from "./types";
+import type { AptPackage, SnapPackage, UpgradeOutcome } from "./types";
 
 // GERÇEK StoreProvider koşar; yalnız Tauri köprüsü (src/lib/api.ts) sahtelenir.
 const mocks = vi.hoisted(() => {
@@ -38,10 +38,8 @@ const mocks = vi.hoisted(() => {
       aptSecurityCount: resolved(null),
       applicationListUpdates: resolved([]),
       snapList: resolved<SnapPackage[]>([]),
-      npmListOutdated: resolved<NpmPackage[]>([]),
       aptUpgrade: resolved<UpgradeOutcome>({ status: "success" }),
       snapRefresh: resolved<UpgradeOutcome>({ status: "success" }),
-      npmUpgrade: resolved(true),
     },
   };
 });
@@ -96,9 +94,6 @@ const APT: AptPackage[] = [
 const SNAP: SnapPackage[] = [
   { name: "firefox", publisher: "mozilla", current: "", available: "1" },
 ];
-const NPM: NpmPackage[] = [
-  { name: "typescript", current: "5.5.0", wanted: "5.6.3", latest: "5.6.3" },
-];
 
 /** Linux "Tümünü Güncelle" zincirini tetikleyen ve `upgrading`'i yazan ölçüm bileşeni. */
 function ChainProbe() {
@@ -112,12 +107,11 @@ function ChainProbe() {
 }
 
 /** Linux platformunda mağazayı açar ve açılış taramalarının bitmesini bekler:
- *  apt ve snap listelerine birer paket, npm listesine `npmOutdated` konur. */
-async function mountLinuxChain(npmOutdated: NpmPackage[] = []) {
+ *  apt ve snap listelerine birer paket konur. */
+async function mountLinuxChain() {
   mocks.detectPlatform.mockResolvedValue("linux");
   mocks.api.aptListUpgrades.mockResolvedValue(APT);
   mocks.api.snapList.mockResolvedValue(SNAP);
-  mocks.api.npmListOutdated.mockResolvedValue(npmOutdated);
   render(
     <StoreProvider>
       <ChainProbe />
@@ -224,14 +218,16 @@ describe("StoreProvider — Linux güncelleme zinciri (D4.3)", () => {
     expect(screen.getByText("upgrading: false")).toBeInTheDocument();
   });
 
-  it("zincirin ilk adımı (npm) hata ile bitince zincir durur; apt ve snap başlatılmaz", async () => {
-    mocks.api.npmUpgrade.mockResolvedValue(false);
-    await mountLinuxChain(NPM);
+  it("zincirin ilk adımı (apt) hata ile bitince zincir durur; snap başlatılmaz", async () => {
+    mocks.api.aptUpgrade.mockResolvedValue({
+      status: "failed",
+      message: "apt: kilitli",
+    });
+    await mountLinuxChain();
     clickStart();
     await act(async () => {});
 
-    expect(mocks.api.npmUpgrade).toHaveBeenCalledTimes(1);
-    expect(mocks.api.aptUpgrade).not.toHaveBeenCalled();
+    expect(mocks.api.aptUpgrade).toHaveBeenCalledTimes(1);
     expect(mocks.api.snapRefresh).not.toHaveBeenCalled();
     expect(screen.getByText("upgrading: false")).toBeInTheDocument();
   });
@@ -241,11 +237,10 @@ describe("StoreProvider — Linux güncelleme zinciri (D4.3)", () => {
       status: "cancelled",
       message: "Şifre diyaloğu kapatıldı; güncelleme başlatılmadı.",
     });
-    await mountLinuxChain(NPM);
+    await mountLinuxChain();
     clickStart();
     await act(async () => {});
 
-    expect(mocks.api.npmUpgrade).toHaveBeenCalledTimes(1);
     expect(mocks.api.aptUpgrade).toHaveBeenCalledTimes(1);
     expect(mocks.api.snapRefresh).not.toHaveBeenCalled();
     expect(screen.getByText("upgrading: false")).toBeInTheDocument();

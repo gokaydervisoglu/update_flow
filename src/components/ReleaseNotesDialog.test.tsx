@@ -14,7 +14,6 @@ function setState(patch: Record<string, unknown> = {}) {
     linuxApps: [],
     apt: [],
     snap: [],
-    npm: [],
     upgrading: false,
     sys: null,
     appVersion: "0.5.1",

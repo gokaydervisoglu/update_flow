@@ -1,18 +1,17 @@
-//! Linux (Ubuntu/Debian) güncelleme kaynakları: apt, snap, npm.
+//! Linux (Ubuntu/Debian) güncelleme kaynakları: apt ve snap.
 //!
 //! Bu modül yalnızca `target_os = "linux"` derlemelerinde derlenir. Windows
 //! binary'sine girmez. Tüm komutlar `#[tauri::command]` ile işaretlenir ve
 //! `lib.rs`'teki `generate_handler!` üzerinden kaydedilir.
 //!
 //! Yetki modeli:
-//! - **Kullanıcı yetkisi** (root gerekmez): tarama/tespit komutları, npm güncelleme.
+//! - **Kullanıcı yetkisi** (root gerekmez): tarama/tespit komutları.
 //! - **pkexec + polkit** (root): apt ve snap güncelleme. Root işlemleri
 //!   `/usr/share/updateflow/updateflow-helper` script'ini tek bir `pkexec`
 //!   çağrısıyla çalıştırır → tek şifre diyaloğu.
 
 pub mod apt;
 pub mod applications;
-pub mod npm;
 pub mod polkit;
 pub mod snap;
 pub mod stream;
@@ -21,12 +20,11 @@ pub mod system;
 use serde::Serialize;
 use tauri::AppHandle;
 
-use crate::process::{self, emit};
+use crate::process;
 use self::system::LinuxSystemInfo;
 
 use self::apt::{parse_apt_list, AptPackage};
 use self::applications::{enrich_apt_updates, LinuxApplicationUpdate};
-use self::npm::{parse_npm_outdated, NpmPackage};
 use self::polkit::UpgradeOutcome;
 use self::snap::{parse_snap_list, SnapPackage};
 
@@ -175,132 +173,6 @@ pub async fn snap_refresh(app: AppHandle, pkgs: Vec<String>) -> Result<UpgradeOu
     tauri::async_runtime::spawn_blocking(move || polkit::run_helper(&app, "snap-refresh", &pkgs))
         .await
         .map_err(|e| e.to_string())?
-}
-
-// ─── npm ───────────────────────────────────────────────────────────────────
-
-/// `npm outdated -g --json` çıktısından güncellenebilir paket adlarını döndürür.
-fn list_outdated_npm_names() -> Result<Vec<String>, String> {
-    check_binary("npm")?;
-    let out = std::process::Command::new("npm")
-        .args(["outdated", "-g", "--depth=0", "--json"])
-        .output()
-        .map_err(|e| format!("npm çalıştırılamadı: {e}"))?;
-    let text = String::from_utf8_lossy(&out.stdout).to_string();
-    Ok(parse_npm_outdated(&text)
-        .into_iter()
-        .map(|p| p.name)
-        .collect())
-}
-
-/// `npm prefix -g` çıktısını döndürür (ör. `/usr` veya `~/.npm-global`).
-fn npm_global_prefix() -> Result<std::path::PathBuf, String> {
-    check_binary("npm")?;
-    let out = std::process::Command::new("npm")
-        .args(["prefix", "-g"])
-        .output()
-        .map_err(|e| format!("npm çalıştırılamadı: {e}"))?;
-    Ok(std::path::PathBuf::from(
-        String::from_utf8_lossy(&out.stdout).trim(),
-    ))
-}
-
-/// Dizine geçici bir dosya yazmayı dener; izin reddi = yazılamaz.
-fn dir_writable(dir: &std::path::Path) -> bool {
-    let probe = dir.join(format!(".updateflow-probe-{}", std::process::id()));
-    match std::fs::File::create(&probe) {
-        Ok(_) => {
-            let _ = std::fs::remove_file(&probe);
-            true
-        }
-        Err(_) => false,
-    }
-}
-
-/// Güncellenebilir global npm paketlerini listeler. Root gerekmez.
-#[tauri::command]
-pub async fn npm_list_outdated() -> Result<Vec<NpmPackage>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        check_binary("npm")?;
-        let out = std::process::Command::new("npm")
-            .args(["outdated", "-g", "--depth=0", "--json"])
-            .output()
-            .map_err(|e| format!("npm çalıştırılamadı: {e}"))?;
-        // npm outdated, güncellenebilir paket yoksa exit code 1 döndürür;
-        // stdout yine de geçerli JSON içerir.
-        let text = String::from_utf8_lossy(&out.stdout).to_string();
-        Ok(parse_npm_outdated(&text))
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-/// Global npm paketlerini en son sürüme (latest) günceller.
-///
-/// İki çalışma modu vardır:
-///
-/// 1. Global önek kullanıcıya aitse (nvm, ~/.npm-global…): KULLANICI yetkisiyle
-///    paket paket `npm install -g pkg@latest` çalışır — root asla kullanılmaz,
-///    izin yapısı bozulmaz.
-/// 2. Global önek root'a aitse (apt ile kurulu npm, önek `/usr`): kullanıcı
-///    modunda kurulum EACCES ("permission denied") ile başarısız olur. Bu
-///    durumda apt/snap gibi pkexec + helper kullanılır: tüm paketler TEK şifre
-///    diyaloğunda root olarak güncellenir.
-///
-/// Not: `npm update -g` paketleri "latest" değil semver aralığındaki "wanted"
-/// sürümüne güncellediği için her iki modda da `install -g pkg@latest`
-/// kullanılır — semver aralığını yok sayar, en son sürümü kurar.
-///
-/// `pkgs` boşsa önce `npm outdated --json` ile güncellenebilir paket listesi
-/// çekilir.
-#[tauri::command]
-pub async fn npm_upgrade(app: AppHandle, pkgs: Vec<String>) -> Result<bool, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let names = if pkgs.is_empty() {
-            list_outdated_npm_names()?
-        } else {
-            pkgs
-        };
-        if names.is_empty() {
-            return Ok(true);
-        }
-
-        // Root sahiplikli önek (ör. /usr): kullanıcı modu EACCES ile ölür;
-        // tek pkexec çağrısı → tek şifre diyaloğu.
-        let prefix = npm_global_prefix()?;
-        if !dir_writable(&prefix) {
-            emit(
-                &app,
-                format!(
-                    "npm global öneki ({}) root sahiplikli — \
-                     yetkili güncelleme başlatılıyor (şifre sorulabilir).",
-                    prefix.display()
-                ),
-                "info",
-            );
-            let specs: Vec<String> = names.iter().map(|n| format!("{n}@latest")).collect();
-            return polkit::run_npm_helper(&app, &specs);
-        }
-
-        // Kullanıcı öneki: paket bazlı akış.
-        let mut all_ok = true;
-        for name in &names {
-            emit(&app, format!("— {name} —"), "info");
-            // install -g <name>@latest: semver aralığını yok say, en son sürüme kur.
-            // `pkg` binding'siz `&format!(...)` geçici değeri args vektöründen
-            // önce drop edilir → E0716. Önce binding'e al, sonra referans ver.
-            let pkg = format!("{name}@latest");
-            let args: Vec<&str> = vec!["install", "-g", &pkg];
-            let ok = stream::run_and_stream(&app, "npm", &args)?.success;
-            if !ok {
-                emit(&app, format!("{name} güncellenemedi."), "error");
-                all_ok = false;
-            }
-        }
-        Ok(all_ok)
-    })
-    .await
-    .map_err(|e| e.to_string())?
 }
 
 // ─── system ────────────────────────────────────────────────────────────────

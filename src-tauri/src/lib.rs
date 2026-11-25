@@ -120,8 +120,6 @@ pub fn run() {
         linux::application_list_updates,
         linux::snap_list,
         linux::snap_refresh,
-        linux::npm_list_outdated,
-        linux::npm_upgrade,
         linux::system_info_linux,
     ]);
 

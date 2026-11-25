@@ -11,7 +11,6 @@ import { DriversView } from "./components/DriversView";
 import { AptView } from "./components/AptView";
 import { LinuxApplicationsView } from "./components/LinuxApplicationsView";
 import { SnapView } from "./components/SnapView";
-import { NpmView } from "./components/NpmView";
 import { LogView } from "./components/LogView";
 import { AlertTriangle, ExternalLink } from "lucide-react";
 import type { ViewId } from "./types";
@@ -85,7 +84,6 @@ function AppShell() {
                 {platform === "linux" && view === "linux-apps" && <LinuxApplicationsView />}
                 {platform === "linux" && view === "apt" && <AptView />}
                 {platform === "linux" && view === "snap" && <SnapView />}
-                {platform === "linux" && view === "npm" && <NpmView />}
                 {/* Ortak */}
                 {view === "log" && <LogView />}
               </>

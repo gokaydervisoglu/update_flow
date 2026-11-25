@@ -57,7 +57,7 @@
     "linux": {
       "deb": {
         "depends": ["policykit-1", "apt"],
-        "recommends": ["snapd", "npm"],
+        "recommends": ["snapd"],
         "postInstallScript": "resources/postinst",
         "postRemoveScript": "resources/postrm",
         "files": {

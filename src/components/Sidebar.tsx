@@ -8,7 +8,6 @@ import {
   RefreshCw,
   Boxes,
   HardDrive,
-  Globe,
   AppWindow,
 } from "lucide-react";
 import type { ViewId } from "../types";
@@ -33,7 +32,6 @@ function navItems(platform: string): NavItem[] {
       { id: "linux-apps", label: "Uygulamalar", icon: AppWindow },
       { id: "apt", label: "Sistem Paketleri", icon: HardDrive },
       { id: "snap", label: "Snap", icon: Boxes },
-      { id: "npm", label: "npm Global", icon: Globe },
       common[1],
     ];
   }
@@ -59,7 +57,7 @@ export function Sidebar({
   view: ViewId;
   onSelect: (v: ViewId) => void;
 }) {
-  const { platform, winget, wu, linuxApps, apt, snap, npm, upgrading, sys, appVersion } =
+  const { platform, winget, wu, linuxApps, apt, snap, upgrading, sys, appVersion } =
     useStore();
   const [notesOpen, setNotesOpen] = useState(false);
   // Sürüm düğmesi ile sürüm notları penceresinin birlikte durduğu kap: dışarı tıklama
@@ -74,7 +72,6 @@ export function Sidebar({
       if (id === "linux-apps") return linuxApps?.length ?? 0;
       if (id === "apt") return apt?.length ?? 0;
       if (id === "snap") return snap?.length ?? 0;
-      if (id === "npm") return npm?.length ?? 0;
       return null;
     }
     // Windows

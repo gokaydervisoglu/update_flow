@@ -1,7 +1,7 @@
 [package]
 name = "updateflow"
 version = "0.5.1"
-description = "Modern güncelleme merkezi — Windows (winget, Windows Update, GPU) ve Linux (apt, snap, npm)"
+description = "Modern güncelleme merkezi — Windows (winget, Windows Update, GPU) ve Linux (apt, snap)"
 authors = ["gokaydervisoglu"]
 edition = "2021"
 

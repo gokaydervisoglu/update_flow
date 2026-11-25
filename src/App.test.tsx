@@ -12,12 +12,11 @@ vi.mock("./store", () => ({
 /**
  * App içinde render olan bileşenlerin okuduğu store alanları:
  * AppShell: platform. WingetMissingBanner: wingetAvailable.
- * Sidebar: platform, appVersion, winget, wu, linuxApps, apt, snap, npm, upgrading, sys.
+ * Sidebar: platform, appVersion, winget, wu, linuxApps, apt, snap, upgrading, sys.
  * Dashboard (Windows dalı): winget, wingetLoading, wingetError, wu, wuLoading, wuError,
  *   gpus, sys, upgrading, upgrade, wingetVer, lastRun, pkgRun.
  * Dashboard (Linux dalı): apt, aptLoading, aptError, aptSec, linuxApps, linuxAppsLoading,
- *   linuxAppsError, snap, snapLoading, snapError, npm, npmLoading, npmError, sys,
- *   upgrading, upgradeAllLinux.
+ *   linuxAppsError, snap, snapLoading, snapError, sys, upgrading, upgradeAllLinux.
  * CancelButton (yalnız Windows Dashboard'unda): upgrading, cancelling, cancel, killWinget.
  * CloseRequestDialog: closeRequested, dismissCloseRequest, confirmCloseRequest.
  */
@@ -32,7 +31,6 @@ function setState(patch: Record<string, unknown> = {}) {
     linuxApps: [],
     apt: [],
     snap: [],
-    npm: [],
     upgrading: false,
     sys: null,
     // Dashboard — Windows dalı + CancelButton
@@ -56,8 +54,6 @@ function setState(patch: Record<string, unknown> = {}) {
     linuxAppsError: null,
     snapLoading: false,
     snapError: null,
-    npmLoading: false,
-    npmError: null,
     upgradeAllLinux: vi.fn(),
     // CloseRequestDialog
     closeRequested: false,

@@ -555,8 +555,8 @@ mod tests {
     fn stderr_kind_marks_error_looking_lines() {
         assert_eq!(stderr_kind("E: Unable to fetch some archives"), "error");
         assert_eq!(stderr_kind("dpkg: error processing package foo (--install):"), "error");
-        assert_eq!(stderr_kind("npm error code EACCES"), "error");
-        assert_eq!(stderr_kind("npm ERR! command failed"), "error");
+        assert_eq!(stderr_kind("tool error code EACCES"), "error");
+        assert_eq!(stderr_kind("tool ERR! command failed"), "error");
         assert_eq!(stderr_kind("Error executing command as another user: Not authorized"), "error");
         assert_eq!(stderr_kind("error: no snaps refreshed"), "error");
         assert_eq!(stderr_kind("✖ snap kurulu değil."), "error");
@@ -571,9 +571,9 @@ mod tests {
     #[test]
     fn stderr_kind_keeps_warnings_and_notices_info() {
         assert_eq!(stderr_kind("debconf: unable to initialize frontend: Dialog"), "info");
-        assert_eq!(stderr_kind("npm warn deprecated Package: subname@1.0.0"), "info");
-        assert_eq!(stderr_kind("npm notice"), "info");
-        assert_eq!(stderr_kind("npm notice new major version of npm available! 10 -> 11"), "info");
+        assert_eq!(stderr_kind("tool warn deprecated Package: subname@1.0.0"), "info");
+        assert_eq!(stderr_kind("tool notice"), "info");
+        assert_eq!(stderr_kind("tool notice new major version available! 10 -> 11"), "info");
         assert_eq!(stderr_kind("update-alternatives: warning: skip creation"), "info");
         assert_eq!(stderr_kind(""), "info");
     }

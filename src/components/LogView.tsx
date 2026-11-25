@@ -58,8 +58,7 @@ export function LogView() {
             </>
           ) : (
             <span className="text-xs text-slate-500">
-              Linux güncellemeleri (apt/snap; npm öneki root'a aitse o da) yetki
-              ister; çalışırken iptal desteklenmez.
+              Linux güncellemeleri (apt/snap) yetki ister; çalışırken iptal desteklenmez.
             </span>
           )}
           {/* D7: tüm günlük panoya. Sonuç ekran okuyucuya da bildirilir. */}
