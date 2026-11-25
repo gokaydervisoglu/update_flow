@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useStore } from "../store";
 import { Badge, Button, Card, EmptyState } from "./ui";
+import { CopyCommandIcon, ManualCommandButton } from "./ManualCommandButton";
 
 export function AptView() {
   const { apt, aptLoading, aptError, aptSec, refreshApt, upgradeLinux, upgrading, busyIds } =
@@ -59,6 +60,7 @@ export function AptView() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <ManualCommandButton source="apt" selection={[...selected]} />
           <Button variant="ghost" onClick={() => refreshApt()} busy={aptLoading} disabled={upgrading}>
             <RefreshCw size={15} /> Yeniden Tara
           </Button>
@@ -149,7 +151,7 @@ export function AptView() {
                 <th className="px-2 py-3 font-medium">Mevcut</th>
                 <th className="px-2 py-3 font-medium">Yeni</th>
                 <th className="px-2 py-3 font-medium">Tür</th>
-                <th className="w-32 px-4 py-3" />
+                <th className="w-44 px-4 py-3" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60">
@@ -180,15 +182,18 @@ export function AptView() {
                       )}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <Button
-                        variant="subtle"
-                        className="!px-3 !py-1.5 text-xs"
-                        busy={busy}
-                        disabled={upgrading}
-                        onClick={() => upgradeLinux("apt", [p.name], "root")}
-                      >
-                        Güncelle
-                      </Button>
+                      <div className="flex items-center justify-end gap-2">
+                        <CopyCommandIcon source="apt" name={p.name} />
+                        <Button
+                          variant="subtle"
+                          className="!px-3 !py-1.5 text-xs"
+                          busy={busy}
+                          disabled={upgrading}
+                          onClick={() => upgradeLinux("apt", [p.name], "root")}
+                        >
+                          Güncelle
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 );

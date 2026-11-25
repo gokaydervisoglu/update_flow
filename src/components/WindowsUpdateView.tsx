@@ -10,6 +10,7 @@ import {
 import { api } from "../lib/api";
 import { useStore } from "../store";
 import { Badge, Button, Card, EmptyState } from "./ui";
+import { ManualCommandButton } from "./ManualCommandButton";
 
 export function WindowsUpdateView() {
   const { wu, wuLoading, wuError, refreshWindowsUpdates } = useStore();
@@ -41,6 +42,7 @@ export function WindowsUpdateView() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <ManualCommandButton source="windows-update" selection={[]} />
           <Button variant="ghost" onClick={() => api.openWindowsUpdateSettings()}>
             <ExternalLink size={15} /> Ayarları Aç
           </Button>

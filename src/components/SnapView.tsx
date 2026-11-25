@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useStore } from "../store";
 import { Badge, Button, Card, EmptyState } from "./ui";
+import { CopyCommandIcon, ManualCommandButton } from "./ManualCommandButton";
 
 export function SnapView() {
   const { snap, snapLoading, snapError, refreshSnap, upgradeLinux, upgrading, busyIds } =
@@ -50,6 +51,7 @@ export function SnapView() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <ManualCommandButton source="snap" selection={[...selected]} />
           <Button variant="ghost" onClick={() => refreshSnap()} busy={snapLoading} disabled={upgrading}>
             <RefreshCw size={15} /> Yeniden Tara
           </Button>
@@ -123,7 +125,7 @@ export function SnapView() {
                 <th className="px-2 py-3 font-medium">Paket</th>
                 <th className="px-2 py-3 font-medium">Yayıncı</th>
                 <th className="px-2 py-3 font-medium">Yeni Sürüm</th>
-                <th className="w-32 px-4 py-3" />
+                <th className="w-44 px-4 py-3" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60">
@@ -148,15 +150,18 @@ export function SnapView() {
                     </td>
                     <td className="px-2 py-3 font-medium text-emerald-400">{p.available}</td>
                     <td className="px-4 py-3 text-right">
-                      <Button
-                        variant="subtle"
-                        className="!px-3 !py-1.5 text-xs"
-                        busy={busy}
-                        disabled={upgrading}
-                        onClick={() => upgradeLinux("snap", [p.name], "root")}
-                      >
-                        Yenile
-                      </Button>
+                      <div className="flex items-center justify-end gap-2">
+                        <CopyCommandIcon source="snap" name={p.name} />
+                        <Button
+                          variant="subtle"
+                          className="!px-3 !py-1.5 text-xs"
+                          busy={busy}
+                          disabled={upgrading}
+                          onClick={() => upgradeLinux("snap", [p.name], "root")}
+                        >
+                          Yenile
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 );

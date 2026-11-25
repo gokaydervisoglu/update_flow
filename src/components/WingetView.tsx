@@ -29,6 +29,7 @@ import { useStore } from "../store";
 import { Badge, Button, Card, EmptyState } from "./ui";
 import { CancelButton, PkgStatusBadge, SkipButton } from "./RunControls";
 import { SkipModal } from "./SkipModal";
+import { CopyCommandIcon, ManualCommandButton } from "./ManualCommandButton";
 
 /** iconPath string'inden Lucide ikonu döndürür. Backend publisher bazlı seçer. */
 const ICON_MAP: Record<string, LucideIcon> = {
@@ -105,6 +106,7 @@ export function WingetView() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <ManualCommandButton source="winget" selection={[...selected]} />
           {skipped.length > 0 && (
             <Button variant="ghost" onClick={() => setSkipModalOpen(true)}>
               <Ban size={15} className="text-amber-400" /> Atlananlar
@@ -214,7 +216,7 @@ export function WingetView() {
                 <th className="px-2 py-3 font-medium">Mevcut</th>
                 <th className="px-2 py-3 font-medium">Yeni</th>
                 <th className="px-2 py-3 font-medium">Kaynak</th>
-                <th className="w-44 px-4 py-3 text-right font-medium">Durum</th>
+                <th className="w-60 px-4 py-3 text-right font-medium">Durum</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60">
@@ -285,29 +287,32 @@ export function WingetView() {
                       <Badge tone="violet">{p.source || "winget"}</Badge>
                     </td>
                     <td className="px-4 py-3 text-right">
-                      {run ? (
-                        <span className="inline-flex items-center gap-2">
-                          <PkgStatusBadge state={run} />
-                          {run.status === "failed" && !upgrading && (
-                            <Button
-                              variant="subtle"
-                              className="!px-2.5 !py-1 text-xs"
-                              onClick={() => upgrade([p.id])}
-                            >
-                              Tekrar dene
-                            </Button>
-                          )}
-                        </span>
-                      ) : (
-                        <Button
-                          variant="subtle"
-                          className="!px-3 !py-1.5 text-xs"
-                          disabled={upgrading}
-                          onClick={() => upgrade([p.id])}
-                        >
-                          Güncelle
-                        </Button>
-                      )}
+                      <span className="inline-flex items-center gap-2">
+                        <CopyCommandIcon source="winget" name={p.id} />
+                        {run ? (
+                          <>
+                            <PkgStatusBadge state={run} />
+                            {run.status === "failed" && !upgrading && (
+                              <Button
+                                variant="subtle"
+                                className="!px-2.5 !py-1 text-xs"
+                                onClick={() => upgrade([p.id])}
+                              >
+                                Tekrar dene
+                              </Button>
+                            )}
+                          </>
+                        ) : (
+                          <Button
+                            variant="subtle"
+                            className="!px-3 !py-1.5 text-xs"
+                            disabled={upgrading}
+                            onClick={() => upgrade([p.id])}
+                          >
+                            Güncelle
+                          </Button>
+                        )}
+                      </span>
                     </td>
                   </tr>
                 );

@@ -1,10 +1,13 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { AptPackage } from "../types";
 import { AptView } from "./AptView";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 
 const mocks = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
 vi.mock("../store", () => ({ useStore: () => mocks.state }));
+// Satır simgesi pano eklentisini kullanır.
+vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: vi.fn() }));
 
 /** AptView'un okuduğu store alanları. */
 function setState(patch: Record<string, unknown> = {}) {
@@ -46,5 +49,19 @@ describe("AptView", () => {
     setState({ apt: [curl], aptSec: null });
     render(<AptView />);
     expect(screen.getByText("1 güvenlik güncellemesi bekliyor")).toBeInTheDocument();
+  });
+
+  it("satırdaki simge o paketin komutunu panoya yazar", async () => {
+    vi.mocked(writeText).mockResolvedValue(undefined);
+    setState({ apt: [curl] });
+    render(<AptView />);
+    const icons = screen.getAllByRole("button", { name: "Terminal komutunu kopyala" });
+    expect(icons).toHaveLength(1);
+    await act(async () => {
+      fireEvent.click(icons[0]);
+    });
+    expect(writeText).toHaveBeenCalledWith(
+      "sudo apt update && sudo apt install --only-upgrade curl",
+    );
   });
 });
