@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useStore } from "../store";
 import { nvidiaFriendlyVersion } from "../lib/api";
+import { cardTone, countLabel, headline, scanState, type CardTone } from "../lib/scanStatus";
 import { Badge, Button, Card, HeroGlow } from "./ui";
 import { CancelButton } from "./RunControls";
 import type { ViewId } from "../types";
@@ -30,15 +31,18 @@ function StatCard({
   title: string;
   value: string;
   hint: string;
-  tone: "ok" | "warn" | "neutral";
+  tone: CardTone;
   onClick?: () => void;
 }) {
+  // "error" tonu: başarısız tarama — gül çerçeve ve gül renkli değer (D5.2).
   const ring =
-    tone === "warn"
-      ? "border-amber-500/30"
-      : tone === "ok"
-        ? "border-emerald-500/30"
-        : "border-slate-800/80";
+    tone === "error"
+      ? "border-rose-500/30"
+      : tone === "warn"
+        ? "border-amber-500/30"
+        : tone === "ok"
+          ? "border-emerald-500/30"
+          : "border-slate-800/80";
   return (
     <Card className={`group cursor-pointer p-5 transition-colors hover:bg-slate-900/80 ${ring}`}>
       <button onClick={onClick} className="w-full text-left">
@@ -49,7 +53,15 @@ function StatCard({
             className="text-slate-600 transition-transform group-hover:translate-x-1 group-hover:text-slate-400"
           />
         </div>
-        <p className="text-2xl font-semibold text-white">{value}</p>
+        <p
+          className={
+            tone === "error"
+              ? "text-2xl font-semibold text-rose-300"
+              : "text-2xl font-semibold text-white"
+          }
+        >
+          {value}
+        </p>
         <p className="mt-0.5 text-sm text-slate-400">{title}</p>
         <p className="mt-2 text-xs text-slate-500">{hint}</p>
       </button>
@@ -62,7 +74,10 @@ export function Dashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
     platform,
     winget,
     wingetLoading,
+    wingetError,
     wu,
+    wuLoading,
+    wuError,
     gpus,
     sys,
     upgrading,
@@ -82,8 +97,12 @@ export function Dashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
 
   const wingetCount = winget?.length ?? null;
   const wuCount = wu?.length ?? null;
+  const wingetScan = scanState({ count: wingetCount, loading: wingetLoading, error: wingetError });
+  const wuScan = scanState({ count: wuCount, loading: wuLoading, error: wuError });
+  // Başlıktaki toplam yalnız "Tümünü Güncelle"nin kapsadığı paketleri sayar:
+  // winget. Windows Update bu düğmeyle güncellenmez, toplama girmez (D5.2).
+  const head = headline([wingetScan, wuScan], wingetCount ?? 0);
   const nvidia = gpus.find((g) => /nvidia/i.test(g.name));
-  const totalPending = (wingetCount ?? 0) + (wuCount ?? 0);
 
   return (
     <div className="space-y-6">
@@ -97,16 +116,14 @@ export function Dashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
             <p className="mt-1 text-sm text-slate-400">
               {upgrading && runningId
                 ? `Güncelleniyor: ${runningId}${runningPct !== undefined ? ` (%${runningPct})` : ""}`
-                : wingetLoading
-                  ? "Güncellemeler taranıyor…"
-                  : totalPending > 0
-                    ? `${totalPending} bekleyen güncelleme bulundu.`
-                    : "Sistem güncel görünüyor."}
+                : head.text}
             </p>
             {wingetVer && <p className="mt-1 text-xs text-slate-500">winget {wingetVer}</p>}
           </div>
           <div className="flex items-center gap-3">
-            {!wingetLoading && !upgrading && totalPending === 0 && (
+            {/* "Güncel" yalnız her kaynak başarıyla tarandıysa ve bekleyen güncelleme
+                yoksa (head.fresh); güncelleme sürerken asla. */}
+            {head.fresh && !upgrading && (
               <Badge tone="green">
                 <CheckCircle2 size={13} className="mr-1" /> Güncel
               </Badge>
@@ -132,9 +149,14 @@ export function Dashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
           {lastRun.cancelled > 0 && (
             <Badge tone="amber">{lastRun.cancelled} iptal edildi</Badge>
           )}
-          {lastRun.success === 0 && lastRun.failed === 0 && lastRun.cancelled === 0 && (
-            <span className="text-slate-400">işlem yapılmadı</span>
-          )}
+          {/* D5.3: yalnız atlama olduysa "işlem yapılmadı" denmez. */}
+          {lastRun.skipped > 0 && <Badge tone="amber">{lastRun.skipped} atlandı</Badge>}
+          {lastRun.success === 0 &&
+            lastRun.failed === 0 &&
+            lastRun.cancelled === 0 &&
+            lastRun.skipped === 0 && (
+              <span className="text-slate-400">işlem yapılmadı</span>
+            )}
           <button
             onClick={() => onNavigate("winget")}
             className="ml-auto text-xs text-indigo-400 hover:text-indigo-300"
@@ -148,17 +170,17 @@ export function Dashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
         <StatCard
           icon={<Package size={18} />}
           title="Uygulama güncellemesi"
-          value={wingetLoading ? "…" : wingetCount === null ? "—" : String(wingetCount)}
+          value={countLabel(wingetScan, wingetCount)}
           hint="winget kaynaklı paketler"
-          tone={wingetCount ? "warn" : "ok"}
+          tone={cardTone(wingetScan)}
           onClick={() => onNavigate("winget")}
         />
         <StatCard
           icon={<MonitorCog size={18} />}
           title="Windows güncellemesi"
-          value={wuCount === null ? "Tara" : String(wuCount)}
+          value={wuScan === "unscanned" ? "Tara" : countLabel(wuScan, wuCount)}
           hint="Microsoft Update kataloğu"
-          tone={wuCount ? "warn" : wuCount === 0 ? "ok" : "neutral"}
+          tone={cardTone(wuScan)}
           onClick={() => onNavigate("windows-update")}
         />
         <StatCard
@@ -218,25 +240,41 @@ function LinuxDashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
   const {
     apt,
     aptLoading,
+    aptError,
     aptSec,
     linuxApps,
     linuxAppsLoading,
+    linuxAppsError,
     snap,
     snapLoading,
+    snapError,
     npm,
     npmLoading,
+    npmError,
     sys,
     upgrading,
     upgradeAllLinux,
   } = useStore();
 
-  const aptCount = apt?.length ?? 0;
-  const appCount = linuxApps?.length ?? 0;
+  const appCount = linuxApps?.length ?? null;
+  const aptCount = apt?.length ?? null;
+  const snapCount = snap?.length ?? null;
+  const npmCount = npm?.length ?? null;
+  const appsScan = scanState({
+    count: appCount,
+    loading: linuxAppsLoading,
+    error: linuxAppsError,
+  });
+  const aptScan = scanState({ count: aptCount, loading: aptLoading, error: aptError });
+  const snapScan = scanState({ count: snapCount, loading: snapLoading, error: snapError });
+  const npmScan = scanState({ count: npmCount, loading: npmLoading, error: npmError });
+  // Başlıktaki toplam yalnız "Tümünü Güncelle"nin kapsadığı paketleri sayar.
+  // Uygulamalar, Sistem Paketleri'nin alt kümesidir; toplamda ayrı sayılmaz (D5.2).
+  const updatable = (aptCount ?? 0) + (snapCount ?? 0) + (npmCount ?? 0);
+  const coveredLoading =
+    aptScan === "loading" || snapScan === "loading" || npmScan === "loading";
+  const head = headline([appsScan, aptScan, snapScan, npmScan], updatable);
   const secCount = aptSec?.security ?? apt?.filter((p) => p.security).length ?? 0;
-  const snapCount = snap?.length ?? 0;
-  const npmCount = npm?.length ?? 0;
-  const totalPending = aptCount + snapCount + npmCount;
-  const anyLoading = aptLoading || linuxAppsLoading || snapLoading || npmLoading;
 
   return (
     <div className="space-y-6">
@@ -247,24 +285,19 @@ function LinuxDashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
             <h1 className="text-xl font-semibold text-white">
               Merhaba 👋 {sys ? sys.computerName : ""}
             </h1>
-            <p className="mt-1 text-sm text-slate-400">
-              {anyLoading
-                ? "Güncellemeler taranıyor…"
-                : totalPending > 0
-                  ? `${totalPending} bekleyen güncelleme bulundu`
-                  : "Sistem güncel görünüyor."}
-            </p>
+            <p className="mt-1 text-sm text-slate-400">{head.text}</p>
             {sys && <p className="mt-1 text-xs text-slate-500">{sys.osName}</p>}
           </div>
           <div className="flex items-center gap-3">
-            {!anyLoading && totalPending === 0 && (
+            {/* "Güncel" yalnız dört kaynağın hepsi başarıyla tarandıysa ve boşsa. */}
+            {head.fresh && !upgrading && (
               <Badge tone="green">
                 <CheckCircle2 size={13} className="mr-1" /> Güncel
               </Badge>
             )}
             <Button
               busy={upgrading}
-              disabled={anyLoading || totalPending === 0}
+              disabled={coveredLoading || updatable === 0}
               onClick={() => upgradeAllLinux()}
             >
               <Zap size={15} />
@@ -293,33 +326,33 @@ function LinuxDashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
         <StatCard
           icon={<AppWindow size={18} />}
           title="Uygulama güncellemesi"
-          value={linuxAppsLoading ? "…" : String(appCount)}
-          hint="Chrome, VS Code gibi masaüstü uygulamaları"
-          tone={appCount ? "warn" : "ok"}
+          value={countLabel(appsScan, appCount)}
+          hint="Sistem Paketleri'nin bir alt kümesi; apt ile güncellenir, toplamda ayrı sayılmaz"
+          tone={cardTone(appsScan)}
           onClick={() => onNavigate("linux-apps")}
         />
         <StatCard
           icon={<HardDrive size={18} />}
           title="Sistem paketi (apt)"
-          value={aptLoading ? "…" : String(aptCount)}
+          value={countLabel(aptScan, aptCount)}
           hint={secCount > 0 ? `${secCount} güvenlik güncellemesi` : "apt kaynaklı paketler"}
-          tone={aptCount ? "warn" : "ok"}
+          tone={cardTone(aptScan)}
           onClick={() => onNavigate("apt")}
         />
         <StatCard
           icon={<Boxes size={18} />}
           title="Snap paketi"
-          value={snapLoading ? "…" : String(snapCount)}
+          value={countLabel(snapScan, snapCount)}
           hint="snap refresh ile yenilenebilir"
-          tone={snapCount ? "warn" : "ok"}
+          tone={cardTone(snapScan)}
           onClick={() => onNavigate("snap")}
         />
         <StatCard
           icon={<Globe size={18} />}
           title="npm global paketi"
-          value={npmLoading ? "…" : String(npmCount)}
+          value={countLabel(npmScan, npmCount)}
           hint="kullanıcı yetkisiyle güncellenir"
-          tone={npmCount ? "warn" : "ok"}
+          tone={cardTone(npmScan)}
           onClick={() => onNavigate("npm")}
         />
       </div>

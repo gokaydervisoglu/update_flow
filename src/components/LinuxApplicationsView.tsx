@@ -175,6 +175,13 @@ export function LinuxApplicationsView() {
             title="Taranıyor…"
             description="Masaüstü uygulamaları apt güncellemeleriyle eşleştiriliyor."
           />
+        ) : linuxAppsError ? (
+          // Başarısız tarama "güncel" gibi gösterilmez (D5.1).
+          <EmptyState
+            icon={<AlertTriangle size={22} />}
+            title="Taranamadı"
+            description="Tarama tamamlanamadı. Yeniden Tara ile tekrar deneyin."
+          />
         ) : !linuxApps || linuxApps.length === 0 ? (
           <EmptyState
             icon={linuxApps ? <CheckCircle2 size={22} /> : <Package size={22} />}

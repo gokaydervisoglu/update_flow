@@ -98,6 +98,13 @@ export function SnapView() {
             title="Taranıyor…"
             description="snap paket listesi alınıyor."
           />
+        ) : snapError ? (
+          // Başarısız tarama "güncel" gibi gösterilmez (D5.1).
+          <EmptyState
+            icon={<AlertTriangle size={22} />}
+            title="Taranamadı"
+            description="Tarama tamamlanamadı. Yeniden Tara ile tekrar deneyin."
+          />
         ) : !snap || snap.length === 0 ? (
           <EmptyState
             icon={snap ? <CheckCircle2 size={22} /> : <Package size={22} />}

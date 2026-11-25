@@ -78,15 +78,16 @@ export function AptView() {
         </div>
       </div>
 
-      {/* Güvenlik özeti kartı */}
-      {apt && aptSec && (aptSec.security > 0 || secCount > 0) && (
+      {/* Güvenlik özeti kartı — apt-check yoksa da (aptSec null) listedeki
+          güvenlik paketlerinden gösterilir (D5.5). */}
+      {secCount > 0 && (
         <Card className="flex items-center gap-3 border-rose-500/30 p-4">
           <div className="rounded-xl bg-rose-500/15 p-2.5 text-rose-300">
             <ShieldCheck size={20} />
           </div>
           <div className="text-sm">
             <p className="font-medium text-rose-200">
-              {aptSec.security || secCount} güvenlik güncellemesi bekliyor
+              {aptSec?.security || secCount} güvenlik güncellemesi bekliyor
             </p>
             <p className="mt-0.5 text-rose-300/70">
               Güvenlik güncellemeleri öncelikli olarak uygulanması önerilir.
@@ -123,6 +124,13 @@ export function AptView() {
             icon={<RefreshCw size={22} className="animate-spin" />}
             title="Taranıyor…"
             description="apt paket listesi alınıyor, bu birkaç saniye sürebilir."
+          />
+        ) : aptError ? (
+          // Başarısız tarama "güncel" gibi gösterilmez (D5.1).
+          <EmptyState
+            icon={<AlertTriangle size={22} />}
+            title="Taranamadı"
+            description="Tarama tamamlanamadı. Yeniden Tara ile tekrar deneyin."
           />
         ) : !apt || apt.length === 0 ? (
           <EmptyState
