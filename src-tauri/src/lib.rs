@@ -202,6 +202,7 @@ pub fn run() {
                     }
                     // Güncelleme sürerken kapatma onaya bağlanır: pencere açık
                     // kalır, arayüz sorar ve onaylanırsa `exit_app` çağrılır.
+                    #[cfg(not(windows))]
                     if process::active_ops() > 0 {
                         api.prevent_close();
                         let _ = app_handle.emit("close-requested", ());
