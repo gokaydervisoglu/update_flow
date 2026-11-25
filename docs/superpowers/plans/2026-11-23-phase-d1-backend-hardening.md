@@ -3082,7 +3082,7 @@ use crate::winget::{
 ```
 
 Run: `cargo build 2>&1 | tail -6`
-Expected: `Finished`. (Bu değişiklikler `#[cfg(windows)]` kodu olduğu için yalnız derlenip derlenmediği burada görünür; Windows derlemesini CI doğrular.)
+Expected: `Finished`, uyarı yok. (Not, denetleyici: `commands.rs` bu noktada Linux'ta da derlenir — modül Görev 7'nin 8. adımına kadar `#[cfg(windows)]` ile kapatılmaz; yani bu derleme yeni kodu gerçekten denetler. Windows'a özgü çalışma zamanı davranışını yine CI doğrular.)
 
 - [ ] **Step 8: Commit**
 
@@ -3648,13 +3648,14 @@ Expected: yalnız `src-tauri/src/process.rs` içinde üç satır (`struct LogLin
 
 - [ ] **Step 10: Linux smoke testi (uygulama açılıyor mu?)**
 
-Düz `cargo run` `devUrl`'i (çalışmayan geliştirme sunucusunu) yükler; bu yüzden arayüzü gömülü hata ayıklama derlemesi kullanılır.
+Düz `cargo run` `devUrl`'i (çalışmayan geliştirme sunucusunu) yükler; bu yüzden arayüzü gömülü hata ayıklama derlemesi kullanılır. Uygulama `XDG_DATA_HOME` altına yönlendirilir: duman testi kullanıcının gerçek veri dizinlerine (`~/.local/share/UpdateFlow`, `~/.local/share/com.gokaydervisoglu.updateflow`) hiçbir şey yazmaz; atlama listesi bu koşuda boş görünür (normal).
 
 Run: (ilk blok tek bash çağrısında; çıktıyı not et)
 
 ```bash
 cd /home/gokay/Desktop/Update-flow && npm run tauri build -- --debug --no-bundle 2>&1 | tail -3
-(src-tauri/target/debug/updateflow > /tmp/updateflow-smoke-task7.log 2>&1 &)
+mkdir -p /tmp/updateflow-smoke-data
+(XDG_DATA_HOME=/tmp/updateflow-smoke-data src-tauri/target/debug/updateflow > /tmp/updateflow-smoke-task7.log 2>&1 &)
 timeout 60 bash -c 'until xwininfo -root -tree 2>/dev/null | grep -q "UpdateFlow — Güncelleme Merkezi"; do sleep 2; done'; echo "exit=$?"
 import -window root /tmp/updateflow-smoke-task7.png
 tail -5 /tmp/updateflow-smoke-task7.log
