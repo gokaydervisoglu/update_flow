@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { StoreProvider, useStore } from "./store";
+import { StoreProvider, useLogs, useStore } from "./store";
 import type { AptPackage, SnapPackage, UpgradeOutcome } from "./types";
 
 // GERÇEK StoreProvider koşar; yalnız Tauri köprüsü (src/lib/api.ts) sahtelenir.
@@ -296,5 +296,48 @@ describe("StoreProvider — açılışta Windows Update taraması (D5.2)", () =>
     expect(screen.getByText("wuError: Windows Update hizmetine erişilemedi.")).toBeInTheDocument();
     expect(screen.getByText("wuLoading: false")).toBeInTheDocument();
     expect(screen.getByText("wu: null")).toBeInTheDocument();
+  });
+});
+
+describe("StoreProvider — LogContext yalitimi (D10)", () => {
+  afterEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("yeni günluk satiri eklendiginde Dashboard (useStore) yeniden cizilmez", async () => {
+    listenWith({ log: vi.fn(), status: vi.fn(), progress: vi.fn(), close: vi.fn() });
+    let dashboardRenders = 0;
+
+    function DashboardProbe() {
+      const { platform } = useStore();
+      dashboardRenders += 1;
+      return <span>platform: {platform}</span>;
+    }
+
+    function LogProbe() {
+      const { logs } = useLogs();
+      return <span>logs: {logs.length}</span>;
+    }
+
+    render(
+      <StoreProvider>
+        <DashboardProbe />
+        <LogProbe />
+      </StoreProvider>,
+    );
+    await act(async () => {});
+
+    const rendersBefore = dashboardRenders;
+    const calls = mocks.onUpdateLog.mock.calls;
+    const onLog = calls[calls.length - 1][0] as (line: { line: string; kind: string }) => void;
+
+    act(() => {
+      onLog({ line: "satir 1", kind: "info" });
+      onLog({ line: "satir 2", kind: "info" });
+      onLog({ line: "satir 3", kind: "done" });
+    });
+
+    expect(screen.getByText("logs: 3")).toBeInTheDocument();
+    expect(dashboardRenders).toBe(rendersBefore);
   });
 });

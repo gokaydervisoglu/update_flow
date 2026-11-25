@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, ScrollText, Trash2 } from "lucide-react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { useStore } from "../store";
+import { useLogs, useStore } from "../store";
 import { Button, Card, EmptyState, cx } from "./ui";
 import { CancelButton, KillWingetButton } from "./RunControls";
 
@@ -9,7 +9,8 @@ import { CancelButton, KillWingetButton } from "./RunControls";
 const COPY_FEEDBACK_MS = 2000;
 
 export function LogView() {
-  const { logs, clearLogs, upgrading, platform } = useStore();
+  const { logs, clearLogs } = useLogs();
+  const { upgrading, platform } = useStore();
   const endRef = useRef<HTMLDivElement>(null);
   const [copyState, setCopyState] = useState<"idle" | "done" | "failed">("idle");
   // Geri bildirim zamanlayıcısı ref'te tutulur: bileşen kapanınca temizlenir.

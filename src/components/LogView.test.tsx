@@ -8,7 +8,10 @@ import { LogView } from "./LogView";
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: vi.fn() }));
 
 const mocks = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
-vi.mock("../store", () => ({ useStore: () => mocks.state }));
+vi.mock("../store", () => ({
+  useStore: () => mocks.state,
+  useLogs: () => mocks.state,
+}));
 
 const LINES: LogLine[] = [
   { line: "a", kind: "info" },

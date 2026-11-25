@@ -1,8 +1,10 @@
 import {
   createContext,
+  memo,
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -92,9 +94,6 @@ interface Store {
   refreshSnap: () => Promise<void>;
 
   // ─── Ortak ───────────────────────────────────────────────────────────────
-  logs: LogLine[];
-  clearLogs: () => void;
-
   /** Güncelleme sürerken pencere kapatılmak istendi (arka uç `close-requested`). */
   closeRequested: boolean;
   /** "Bekleyeceğim": diyalogu kapatır, güncelleme sürer. */
@@ -135,6 +134,20 @@ interface Store {
 
 const StoreContext = createContext<Store | null>(null);
 
+interface LogState {
+  logs: LogLine[];
+  pushLog: (line: string, kind: LogLine["kind"]) => void;
+  clearLogs: () => void;
+}
+
+interface LogActions {
+  pushLog: (line: string, kind: LogLine["kind"]) => void;
+  clearLogs: () => void;
+}
+
+const LogContext = createContext<LogState | null>(null);
+const LogActionsContext = createContext<LogActions | null>(null);
+
 function errText(e: unknown): string {
   return typeof e === "string" ? e : e instanceof Error ? e.message : String(e);
 }
@@ -142,7 +155,60 @@ function errText(e: unknown): string {
 const PROGRESS_RE = /[█▒░]|\d{1,3}\s?%|\d+(\.\d+)?\s?(KB|MB|GB)\s*\/\s*\d+/;
 const NVIDIA_SETTING_KEY = "updateflow.openNvidiaApp";
 
-export function StoreProvider({ children }: { children: ReactNode }) {
+/** Günlük durumunu ayrı bağlamda tutar: yeni log satırları yalnız `useLogs()`
+ *  tüketicilerini yeniden çizer; `StoreContext` aboneleri etkilenmez (D10). */
+function LogProvider({ children }: { children: ReactNode }) {
+  const [logs, setLogs] = useState<LogLine[]>([]);
+
+  const pushLog = useCallback((line: string, kind: LogLine["kind"]) => {
+    setLogs((prev) => [...prev, { line, kind }]);
+  }, []);
+
+  const clearLogs = useCallback(() => setLogs([]), []);
+
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | null = null;
+    onUpdateLog((line) => {
+      setLogs((prev) => {
+        // Ardışık ilerleme satırlarını (% / indirme çubuğu) tek satırda güncelle
+        const last = prev[prev.length - 1];
+        if (last && PROGRESS_RE.test(last.line) && PROGRESS_RE.test(line.line)) {
+          return [...prev.slice(0, -1), line];
+        }
+        return prev.length > 800 ? [...prev.slice(-600), line] : [...prev, line];
+      });
+    })
+      .then((fn) => {
+        if (cancelled) fn();
+        else unlisten = fn;
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
+
+  const actionsValue = useMemo(() => ({ pushLog, clearLogs }), [pushLog, clearLogs]);
+  const logValue = useMemo(() => ({ logs, pushLog, clearLogs }), [logs, pushLog, clearLogs]);
+
+  return (
+    <LogActionsContext.Provider value={actionsValue}>
+      <LogContext.Provider value={logValue}>{children}</LogContext.Provider>
+    </LogActionsContext.Provider>
+  );
+}
+
+function useLogActions(): LogActions {
+  const ctx = useContext(LogActionsContext);
+  if (!ctx) throw new Error("useLogActions, LogProvider içinde kullanılmalı");
+  return ctx;
+}
+
+const StoreInner = memo(function StoreInner({ children }: { children: ReactNode }) {
+  const { pushLog } = useLogActions();
   const [platform, setPlatform] = useState<Platform>("unknown");
   const [appVersion, setAppVersion] = useState<string | null>(null);
 
@@ -177,7 +243,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [snapError, setSnapError] = useState<string | null>(null);
 
   // Ortak state
-  const [logs, setLogs] = useState<LogLine[]>([]);
   const [upgrading, setUpgrading] = useState(false);
   // Güncelleme sürerken kapatma isteği geldi mi (onay diyaloğu açık mı).
   const [closeRequested, setCloseRequested] = useState(false);
@@ -205,10 +270,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setOpenNvidiaState(v);
   }, []);
 
-  const pushLog = useCallback((line: string, kind: LogLine["kind"]) => {
-    setLogs((prev) => [...prev, { line, kind }]);
-  }, []);
-
   const dismissCloseRequest = useCallback(() => setCloseRequested(false), []);
 
   const confirmCloseRequest = useCallback(async () => {
@@ -221,10 +282,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, [pushLog]);
 
-  // update-log + update-status + update-progress dinleyicileri. Log her iki
-  // platformda ortak; status/progress yalnızca Windows winget güncellemesinde
-  // (paket bazlı canlı durum) backend tarafından yayınlanır. close-requested:
-  // güncelleme sürerken kapatma isteği (onay diyaloğu, D2).
+  // update-status + update-progress + close-requested dinleyicileri. status/progress
+  // yalnızca Windows winget güncellemesinde (paket bazlı canlı durum) backend tarafından
+  // yayınlanır. close-requested: güncelleme sürerken kapatma isteği (onay diyaloğu, D2).
   useEffect(() => {
     const unlisteners: Array<() => void> = [];
     // D4.1: temizlik koştuysa sonra çözülen kayıt hemen kaldırılır; önce
@@ -239,19 +299,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         })
         .catch(() => {});
     };
-
-    track(
-      onUpdateLog((line) => {
-        setLogs((prev) => {
-          // Ardışık ilerleme satırlarını (% / indirme çubuğu) tek satırda güncelle
-          const last = prev[prev.length - 1];
-          if (last && PROGRESS_RE.test(last.line) && PROGRESS_RE.test(line.line)) {
-            return [...prev.slice(0, -1), line];
-          }
-          return prev.length > 800 ? [...prev.slice(-600), line] : [...prev, line];
-        });
-      }),
-    );
 
     track(
       onUpdateStatus((ev) => {
@@ -679,8 +726,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, [apt, snap, runLinuxStep]);
 
-  const clearLogs = useCallback(() => setLogs([]), []);
-
   // İlk açılışta platform'a göre ilgili taramayı başlat. Windows'ta Windows Update
   // de açılışta taranır (D5.2): her kaynağın sonucu bilinmeden Genel Bakış
   // "güncel" diyemez; tarama yalnız "Tara" düğmesine bağlı kalsaydı başlık Windows
@@ -705,71 +750,134 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     refreshSnap,
   ]);
 
+  const value = useMemo<Store>(
+    () => ({
+      platform,
+      appVersion,
+      winget,
+      wingetLoading,
+      wingetError,
+      refreshWinget,
+      pinned,
+      togglePin,
+      skipped,
+      refreshSkipped,
+      skipPackagePermanent,
+      unskipPackage,
+      unskipAll,
+      wu,
+      wuLoading,
+      wuError,
+      refreshWindowsUpdates,
+      gpus,
+      sys,
+      wingetVer,
+      wingetAvailable,
+      apt,
+      aptLoading,
+      aptError,
+      aptSec,
+      refreshApt,
+      linuxApps,
+      linuxAppsLoading,
+      linuxAppsError,
+      refreshLinuxApps,
+      snap,
+      snapLoading,
+      snapError,
+      refreshSnap,
+      closeRequested,
+      dismissCloseRequest,
+      confirmCloseRequest,
+      upgrading,
+      busyIds,
+      upgrade,
+      upgradeLinux,
+      upgradeAllLinux,
+      pkgRun,
+      completed,
+      lastRun,
+      cancelling,
+      cancel,
+      skipPackage,
+      killWinget,
+      openNvidiaAfterUpdate,
+      setOpenNvidiaAfterUpdate,
+    }),
+    [
+      platform,
+      appVersion,
+      winget,
+      wingetLoading,
+      wingetError,
+      refreshWinget,
+      pinned,
+      togglePin,
+      skipped,
+      refreshSkipped,
+      skipPackagePermanent,
+      unskipPackage,
+      unskipAll,
+      wu,
+      wuLoading,
+      wuError,
+      refreshWindowsUpdates,
+      gpus,
+      sys,
+      wingetVer,
+      wingetAvailable,
+      apt,
+      aptLoading,
+      aptError,
+      aptSec,
+      refreshApt,
+      linuxApps,
+      linuxAppsLoading,
+      linuxAppsError,
+      refreshLinuxApps,
+      snap,
+      snapLoading,
+      snapError,
+      refreshSnap,
+      closeRequested,
+      dismissCloseRequest,
+      confirmCloseRequest,
+      upgrading,
+      busyIds,
+      upgrade,
+      upgradeLinux,
+      upgradeAllLinux,
+      pkgRun,
+      completed,
+      lastRun,
+      cancelling,
+      cancel,
+      skipPackage,
+      killWinget,
+      openNvidiaAfterUpdate,
+      setOpenNvidiaAfterUpdate,
+    ],
+  );
+
+  return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
+});
+
+export function StoreProvider({ children }: { children: ReactNode }) {
   return (
-    <StoreContext.Provider
-      value={{
-        platform,
-        appVersion,
-        winget,
-        wingetLoading,
-        wingetError,
-        refreshWinget,
-        pinned,
-        togglePin,
-        skipped,
-        refreshSkipped,
-        skipPackagePermanent,
-        unskipPackage,
-        unskipAll,
-        wu,
-        wuLoading,
-        wuError,
-        refreshWindowsUpdates,
-        gpus,
-        sys,
-        wingetVer,
-        wingetAvailable,
-        apt,
-        aptLoading,
-        aptError,
-        aptSec,
-        refreshApt,
-        linuxApps,
-        linuxAppsLoading,
-        linuxAppsError,
-        refreshLinuxApps,
-        snap,
-        snapLoading,
-        snapError,
-        refreshSnap,
-        logs,
-        clearLogs,
-        closeRequested,
-        dismissCloseRequest,
-        confirmCloseRequest,
-        upgrading,
-        busyIds,
-        upgrade,
-        upgradeLinux,
-        upgradeAllLinux,
-        pkgRun,
-        completed,
-        lastRun,
-        cancelling,
-        cancel,
-        skipPackage,
-        killWinget,
-        openNvidiaAfterUpdate,
-        setOpenNvidiaAfterUpdate,
-      }}
-    >
-      {children}
-    </StoreContext.Provider>
+    <LogProvider>
+      <StoreInner>{children}</StoreInner>
+    </LogProvider>
   );
 }
 
 export function useStore(): Store {
   const ctx = useContext(StoreContext);
   if (!ctx) throw new Error("useStore, StoreProvider içinde kullanılmalı");
+  return ctx;
+}
+
+export function useLogs(): LogState {
+  const ctx = useContext(LogContext);
+  if (!ctx) throw new Error("useLogs, StoreProvider içinde kullanılmalı");
   return ctx;
 }
