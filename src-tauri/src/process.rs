@@ -303,6 +303,10 @@ pub fn stderr_kind(line: &str) -> &'static str {
         || lower.contains("error")
         || lower.contains("err!")
         || lower.contains("fatal")
+        || lower.contains("killed")
+        || lower.contains("segmentation fault")
+        || lower.contains("core dumped")
+        || lower.contains("dependency problems")
         || line.starts_with('✖');
     if looks_like_error {
         "error"
@@ -442,7 +446,7 @@ mod tests {
             "updateflow-scan-timeout-{}.pid",
             std::process::id()
         ));
-        let script = format!("echo $$ > '{}'; sleep 30", pid_file.display());
+        let script = format!("echo $$ > '{}'; exec sleep 30", pid_file.display());
         let started = Instant::now();
         let err = scan(&script, Duration::from_secs(2)).unwrap_err();
         assert!(err.contains("yanıt vermedi"), "{err}");
@@ -554,6 +558,12 @@ mod tests {
         assert_eq!(stderr_kind("Error executing command as another user: Not authorized"), "error");
         assert_eq!(stderr_kind("error: no snaps refreshed"), "error");
         assert_eq!(stderr_kind("✖ snap kurulu değil."), "error");
+        assert_eq!(stderr_kind("Killed"), "error");
+        assert_eq!(stderr_kind("Segmentation fault (core dumped)"), "error");
+        assert_eq!(
+            stderr_kind("dpkg: dependency problems prevent configuration of foo:"),
+            "error"
+        );
     }
 
     #[test]

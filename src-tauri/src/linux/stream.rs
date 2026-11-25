@@ -414,7 +414,7 @@ mod tests {
         (result, out, stderr)
     }
 
-    /// [`stream`] ile aynı; `grace` üretimdeki 2 saniye yerine testte kısadır.
+    /// [`stream`] ile aynı; bekleme süresi (`grace`) üretimdeki 2 saniyeden bağımsız seçilir.
     /// stderr listesi paylaşımlıdır: okuyucusu ayrı iş parçacığıdır.
     #[cfg(unix)]
     fn stream_with_grace(
@@ -535,21 +535,29 @@ mod tests {
     #[test]
     fn stream_drops_stderr_written_after_it_returned() {
         // Boruyu tutan torun süreç, akış bittikten sonra stderr'e yazar.
-        let flag = std::env::temp_dir().join(format!(
-            "updateflow-stream-late-{}.flag",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir();
+        let flag = dir.join(format!("updateflow-stream-late-{}.flag", std::process::id()));
+        let done = dir.join(format!("updateflow-stream-late-{}.done", std::process::id()));
         let _ = std::fs::remove_file(&flag);
+        let _ = std::fs::remove_file(&done);
         let script = format!(
-            "echo erken >&2; (while [ ! -f '{}' ]; do sleep 0.05; done; echo gec >&2) &",
-            flag.display()
+            "echo erken >&2; (while [ ! -f '{}' ]; do sleep 0.05; done; echo gec >&2; touch '{}') &",
+            flag.display(),
+            done.display()
         );
         let (result, _, stderr) = stream_with_grace(&script, Duration::from_millis(300));
         assert!(result.unwrap().success);
         // Akış bitti; torun şimdi yazıyor. Yazdığı satır günlüğe düşmemeli.
         std::fs::write(&flag, "").unwrap();
+        // Denetim: torun gerçekten yazmadıysa (yük, yavaş makine) test boş geçer.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(done.exists(), "torun süreç geç satırı yazmadı");
         std::thread::sleep(Duration::from_millis(500));
         let _ = std::fs::remove_file(&flag);
+        let _ = std::fs::remove_file(&done);
         assert_eq!(*stderr.lock().unwrap(), ["erken"]);
     }
 
@@ -559,7 +567,7 @@ mod tests {
         // stdout okunamadı (burada okuma hatasının yerine kanala konan olay):
         // süreç sonlandırılır ve hata döner.
         let mut child = Command::new("sh")
-            .args(["-c", "sleep 30"])
+            .args(["-c", "exec sleep 30"])
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
