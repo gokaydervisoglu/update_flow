@@ -119,11 +119,7 @@ pub fn run_scan(mut cmd: Command, label: &str, timeout: Duration) -> Result<Scan
         loop {
             match rx.try_recv() {
                 Ok((stream, Ok(text))) => captured[stream as usize] = Some(text),
-                Ok((_, Err(e))) => {
-                    let _ = child.kill();
-                    reap(&mut child);
-                    return Err(format!("{label} çıktısı okunamadı: {e}"));
-                }
+                Ok((_, Err(e))) => return Err(fail_after_read_error(&mut child, label, e)),
                 Err(TryRecvError::Empty) | Err(TryRecvError::Disconnected) => break,
             }
         }
@@ -154,11 +150,7 @@ pub fn run_scan(mut cmd: Command, label: &str, timeout: Duration) -> Result<Scan
         if captured.iter().any(Option::is_none) {
             match rx.recv_timeout(POLL_INTERVAL) {
                 Ok((stream, Ok(text))) => captured[stream as usize] = Some(text),
-                Ok((_, Err(e))) => {
-                    let _ = child.kill();
-                    reap(&mut child);
-                    return Err(format!("{label} çıktısı okunamadı: {e}"));
-                }
+                Ok((_, Err(e))) => return Err(fail_after_read_error(&mut child, label, e)),
                 Err(RecvTimeoutError::Timeout) => {}
                 // Kanal kapandı ama bir sonuç hâlâ eksik: sıkı döngüye düşmemek için uyku.
                 Err(RecvTimeoutError::Disconnected) => std::thread::sleep(POLL_INTERVAL),
@@ -274,6 +266,15 @@ fn read_capped(mut reader: impl Read) -> io::Result<String> {
         }
         bytes.extend_from_slice(&buf[..read]);
     }
+}
+
+/// Sürecin okunan akışında hata çıkınca çağrılır: süreç sonlandırılır (bitmesi
+/// beklenir) ve kullanıcıya gösterilecek hata döner. Yarım çıktı tamamlanmış
+/// sayılmaz.
+fn fail_after_read_error(child: &mut Child, label: &str, e: io::Error) -> String {
+    let _ = child.kill();
+    reap(child);
+    format!("{label} çıktısı okunamadı: {e}")
 }
 
 /// `kill()`'dan sonra sürecin çekilmesini (`try_wait()`) en fazla `REAP_GRACE` bekler.
@@ -424,9 +425,9 @@ mod tests {
         ));
         let script = format!("echo $$ > '{}'; sleep 30", pid_file.display());
         let started = Instant::now();
-        let err = scan(&script, Duration::from_millis(300)).unwrap_err();
+        let err = scan(&script, Duration::from_secs(2)).unwrap_err();
         assert!(err.contains("yanıt vermedi"), "{err}");
-        assert!(started.elapsed() < Duration::from_secs(5), "zaman aşımı gecikti");
+        assert!(started.elapsed() < Duration::from_secs(6), "zaman aşımı gecikti");
 
         let pid: u32 = std::fs::read_to_string(&pid_file)
             .expect("PID dosyası yazılmalıydı")
@@ -511,7 +512,6 @@ mod tests {
         assert_eq!(out.stdout.len(), 200000);
     }
 
-    #[cfg(unix)]
     #[test]
     fn failure_message_splits_carriage_return_progress_frames() {
         // İlerleme çerçeveleri satır besleme ile ayrılır; ayrıntı yalnız son çerçevedir.
@@ -520,11 +520,12 @@ mod tests {
             stderr: "0%\r50%\rE: paket bozuk\n".into(),
             code: Some(100),
         };
-        let message = failure_message("apt", &out);
-        assert!(message.ends_with("E: paket bozuk"), "{message:?}");
+        assert_eq!(
+            failure_message("apt", &out),
+            "apt başarısız oldu (çıkış kodu 100): E: paket bozuk"
+        );
     }
 
-    #[cfg(unix)]
     #[test]
     fn failure_message_truncates_long_line_to_300_chars() {
         let out = ScanOutput {
