@@ -21,7 +21,7 @@ pub mod system;
 use serde::Serialize;
 use tauri::AppHandle;
 
-use crate::process;
+use crate::process::{self, emit};
 use self::system::LinuxSystemInfo;
 
 use self::apt::{parse_apt_list, AptPackage};
@@ -51,15 +51,6 @@ mod which {
         }
         None
     }
-}
-
-/// `update-log` olayıyla arayüze bir satır gönderir (mod.rs içi kullanım için).
-fn emit(app: &AppHandle, line: String, kind: &str) {
-    use tauri::Emitter;
-    let _ = app.emit(
-        "update-log",
-        serde_json::json!({ "line": line, "kind": kind }),
-    );
 }
 
 #[derive(Serialize, Clone)]
@@ -303,7 +294,7 @@ pub async fn npm_upgrade(app: AppHandle, pkgs: Vec<String>) -> Result<bool, Stri
             // önce drop edilir → E0716. Önce binding'e al, sonra referans ver.
             let pkg = format!("{name}@latest");
             let args: Vec<&str> = vec!["install", "-g", &pkg];
-            let ok = stream::run_and_stream(&app, "npm", &args)?;
+            let ok = stream::run_and_stream(&app, "npm", &args)?.success;
             if !ok {
                 emit(&app, format!("{name} güncellenemedi."), "error");
                 all_ok = false;

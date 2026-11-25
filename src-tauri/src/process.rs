@@ -281,7 +281,7 @@ fn fail_after_read_error(child: &mut Child, label: &str, e: io::Error) -> String
 ///
 /// Kesilemeyen uykuda kalmış bir süreç bu süre içinde ölmezse vazgeçilir; böyle bir
 /// süreç uygulama çıkana kadar zombi olarak kalabilir (kabul edilmiş, ender görülür).
-fn reap(child: &mut Child) {
+pub(crate) fn reap(child: &mut Child) {
     let give_up = Instant::now() + REAP_GRACE;
     loop {
         match child.try_wait() {

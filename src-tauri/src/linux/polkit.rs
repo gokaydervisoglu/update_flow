@@ -76,7 +76,7 @@ pub fn run_helper(app: &AppHandle, action: &str, pkgs: &[String]) -> Result<bool
     let mut pkexec_args: Vec<&str> = vec![path.as_str()];
     pkexec_args.extend(arg_refs.iter());
 
-    stream::run_and_stream(app, "pkexec", &pkexec_args)
+    Ok(stream::run_and_stream(app, "pkexec", &pkexec_args)?.success)
 }
 
 /// npm global paketlerini helper üzerinden root olarak günceller
@@ -108,7 +108,7 @@ pub fn run_npm_helper(app: &AppHandle, specs: &[String]) -> Result<bool, String>
     let mut pkexec_args: Vec<&str> = vec![path.as_str()];
     pkexec_args.extend(arg_refs.iter());
 
-    stream::run_and_stream(app, "pkexec", &pkexec_args)
+    Ok(stream::run_and_stream(app, "pkexec", &pkexec_args)?.success)
 }
 
 #[cfg(test)]

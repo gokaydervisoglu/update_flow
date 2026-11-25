@@ -1,35 +1,150 @@
 //! Komut çıktısını satır satır `"update-log"` olayıyla arayüze akıtır.
 //!
-//! Bu, `commands.rs`'teki winget stream mantığının jenerikleştirilmiş halidir.
-//! Hem kullanıcı yetkisindeki komutları (npm) hem pkexec ile çalışan helper
-//! çıktısını akıtabilir.
+//! `commands.rs`'teki winget akışının Linux karşılığıdır: hem kullanıcı
+//! yetkisindeki komutları (npm) hem pkexec ile çalışan helper çıktısını
+//! akıtabilir. stdout ve stderr ayrı iş parçacıklarında eşzamanlı okunur;
+//! boru tamponu dolsa da süreç kilitlenmez ve stderr başarılı çıkışta da
+//! günlüğe düşer.
+//!
+//! [`run_and_stream`] engelleyicidir: `spawn_blocking` içinde çağrılmalıdır.
 
-use std::io::Read;
-use std::process::{Command, Stdio};
+use std::io::{BufReader, ErrorKind, Read};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
-/// `update-log` olayıyla arayüze gönderilen satır.
-#[derive(serde::Serialize, Clone)]
-#[serde(rename_all = "camelCase")]
-struct LogLine {
-    line: String,
-    kind: String,
+use crate::process;
+
+/// Sürecin sonucu: başarı bayrağı ve çıkış kodu (sinyalle bittiyse `None`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StreamOutcome {
+    pub success: bool,
+    pub code: Option<i32>,
 }
 
-fn emit(app: &AppHandle, line: String, kind: &str) {
-    let _ = app.emit(
-        "update-log",
-        LogLine {
-            line,
-            kind: kind.to_string(),
-        },
-    );
+/// Tek bir okuma çağrısının en çok baytı (bayt başına sistem çağrısı olmasın).
+const READ_CHUNK_BYTES: usize = 8 * 1024;
+/// Bir günlük satırı için saklanan en çok bayt; fazlası atılır.
+const MAX_LINE_BYTES: usize = 16 * 1024;
+/// Süreç yaşarken çıkışının yoklanma aralığı.
+const POLL_INTERVAL: Duration = Duration::from_millis(50);
+/// Süreç bittikten sonra çıktının tamamlanması için tanınan süre.
+const DRAIN_GRACE: Duration = Duration::from_secs(2);
+/// Okuyucudan akışı yönetene aynı anda bekleyebilecek satır sayısı.
+const LINE_QUEUE: usize = 256;
+
+/// Ham çıktı baytlarını günlük satırlarına çevirir. `\n` ve `\r` satır sonu
+/// sayılır (apt/winget ilerlemeyi `\r` ile aynı satıra yazar); kontrol
+/// karakterleri ayıklanır, boşlar ve ardışık tekrarlar atılır. Parçalar
+/// arasında yarım kalan satır saklanır ve sonraki parçayla birleşir.
+#[derive(Default)]
+pub struct LineSplitter {
+    /// Henüz satır sonuna kavuşmamış baytlar.
+    pending: Vec<u8>,
+    /// Satır sınırı aşıldı: satır sonuna kadar gelen baytlar atılır.
+    overflow: bool,
+    last_emitted: Option<String>,
 }
 
-/// Bir komutu çalıştırır, stdout'unu satır satır `"update-log"` olayıyla akıtır.
-/// Komutun başarılı olup olmadığını (exit code 0) döndürür.
-pub fn run_and_stream(app: &AppHandle, program: &str, args: &[&str]) -> Result<bool, String> {
+impl LineSplitter {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Bir okuma parçasını işler; yayımlanacak (satır, tür) çiftlerini döner.
+    /// Tür: "progress" (yüzde ya da ilerleme çubuğu satırı) ya da "info".
+    pub fn push(&mut self, chunk: &[u8]) -> Vec<(String, &'static str)> {
+        let mut out = Vec::new();
+        for &b in chunk {
+            if b == b'\n' || b == b'\r' {
+                out.extend(self.take_line());
+            } else if !self.overflow {
+                self.pending.push(b);
+                if self.pending.len() >= MAX_LINE_BYTES {
+                    // Satır çok uzadı: şimdiye kadar olanı "…" ile yolla, kalanını at.
+                    let bytes = std::mem::take(&mut self.pending);
+                    self.overflow = true;
+                    if let Some((line, kind)) = self.publish(&bytes) {
+                        out.push((format!("{line}…"), kind));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Akış bittiğinde satır sonuna kavuşmamış son satırı döner.
+    pub fn finish(&mut self) -> Option<(String, &'static str)> {
+        self.take_line()
+    }
+
+    /// Biriken baytları bir satır olarak yayar.
+    fn take_line(&mut self) -> Option<(String, &'static str)> {
+        let bytes = std::mem::take(&mut self.pending);
+        self.overflow = false;
+        self.publish(&bytes)
+    }
+
+    /// Baytları temizleyip yayımlanmaya değer ise döner.
+    fn publish(&mut self, bytes: &[u8]) -> Option<(String, &'static str)> {
+        let raw = String::from_utf8_lossy(bytes);
+        let clean: String = raw.chars().filter(|c| !c.is_control()).collect();
+        let clean = clean.trim();
+        if clean.is_empty() || self.last_emitted.as_deref() == Some(clean) {
+            return None;
+        }
+        self.last_emitted = Some(clean.to_string());
+        let kind = if clean.contains('%') || clean.contains('█') || clean.contains('▒') {
+            "progress"
+        } else {
+            "info"
+        };
+        Some((clean.to_string(), kind))
+    }
+}
+
+/// stdout okuyucusundan akışı yönetene gelen olay.
+enum StdoutEvent {
+    Line(String, &'static str),
+    /// stdout okunamadı (hata metni).
+    Failed(String),
+}
+
+/// Bir komutu çalıştırır, stdout'unu satır satır `"update-log"` olayıyla akıtır
+/// ve sürecin bitmesini bekler. stderr eşzamanlı okunur ve her durumda günlüğe
+/// düşer. Okuma hatasında süreç yetim bırakılmaz.
+///
+/// Güncelleme komutları zaman aşımına tabi değildir: süreç yaşadığı sürece
+/// beklenir. Süreç bittikten sonra çıktı borularını açık tutan bir torun süreç
+/// varsa çıktı en fazla `DRAIN_GRACE` beklenir; okunamayan kısım günlüğe düşmez.
+pub fn run_and_stream(
+    app: &AppHandle,
+    program: &str,
+    args: &[&str],
+) -> Result<StreamOutcome, String> {
+    // Süreç bitene kadar bir güncelleme sürüyor sayılır (kapatma onayı için).
+    let _guard = process::OpGuard::enter();
+
+    let stderr_app = app.clone();
+    stream_to(
+        program,
+        args,
+        |line, kind| process::emit(app, line, kind),
+        move |line| process::emit(&stderr_app, line, "error"),
+    )
+}
+
+/// [`run_and_stream`]'in arayüzden bağımsız çekirdeği: tamamlanan stdout
+/// satırlarını çağıran iş parçacığında `on_stdout`'a, stderr satırlarını ayrı bir
+/// iş parçacığında `on_stderr`'a verir.
+fn stream_to(
+    program: &str,
+    args: &[&str],
+    on_stdout: impl FnMut(String, &'static str),
+    mut on_stderr: impl FnMut(String) + Send + 'static,
+) -> Result<StreamOutcome, String> {
     let mut child = Command::new(program)
         .args(args)
         .stdout(Stdio::piped())
@@ -37,60 +152,323 @@ pub fn run_and_stream(app: &AppHandle, program: &str, args: &[&str]) -> Result<b
         .spawn()
         .map_err(|e| format!("{program} başlatılamadı: {e}"))?;
 
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| format!("{program} çıktısı okunamadı"))?;
-
-    let mut buf: Vec<u8> = Vec::new();
-    let mut last_emitted = String::new();
-    for byte in stdout.bytes() {
-        let b = byte.map_err(|e| format!("{program} çıktısı okunamadı: {e}"))?;
-        if b == b'\n' || b == b'\r' {
-            flush_line(app, &mut buf, &mut last_emitted);
-        } else {
-            buf.push(b);
+    let (stdout, stderr) = match (child.stdout.take(), child.stderr.take()) {
+        (Some(stdout), Some(stderr)) => (stdout, stderr),
+        _ => {
+            stop(&mut child);
+            return Err(format!("{program} çıktısı okunamadı"));
         }
-    }
-    flush_line(app, &mut buf, &mut last_emitted);
+    };
 
-    let status = child
-        .wait()
-        .map_err(|e| format!("{program} beklenirken hata: {e}"))?;
+    // stdout okuyucusu satırları kanala bırakır. Alan taraf bittiğinde kanal
+    // kapanır; okuyucu bir sonraki satırda bunu görür ve çıkar.
+    let (tx, rx) = mpsc::sync_channel::<StdoutEvent>(LINE_QUEUE);
+    let stdout_name = program.to_string();
+    std::thread::spawn(move || {
+        let result = read_lines(stdout, |line, kind| {
+            let _ = tx.send(StdoutEvent::Line(line, kind));
+        });
+        if let Err(e) = result {
+            let _ = tx.send(StdoutEvent::Failed(format!(
+                "{stdout_name} çıktısı okunamadı: {e}"
+            )));
+        }
+    });
 
-    if !status.success() {
-        let mut err = String::new();
-        if let Some(mut stderr) = child.stderr.take() {
-            let _ = stderr.read_to_string(&mut err);
-        }
-        let err = err.trim();
-        if !err.is_empty() {
-            emit(app, err.to_string(), "error");
-        }
-    }
-    Ok(status.success())
+    // stderr eşzamanlı okunur ve her durumda günlüğe düşer. Bitişini bildirir:
+    // boruyu açık tutan bir süreç varsa akış onu beklemeden biter.
+    let (stderr_done_tx, stderr_done_rx) = mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let _ = read_lines(stderr, |line, _| on_stderr(line));
+        let _ = stderr_done_tx.send(());
+    });
+
+    let (status, exit_at) = drain_stdout(&mut child, program, &rx, on_stdout)?;
+    // stderr'in kalanı günlüğe düşsün.
+    let _ = stderr_done_rx.recv_timeout(DRAIN_GRACE.saturating_sub(exit_at.elapsed()));
+    Ok(StreamOutcome {
+        success: status.success(),
+        code: status.code(),
+    })
 }
 
-fn flush_line(app: &AppHandle, buf: &mut Vec<u8>, last_emitted: &mut String) {
-    if buf.is_empty() {
-        return;
+/// Süreci sonlandırır (yalnız doğrudan alt süreci) ve bitmesini bekler.
+fn stop(child: &mut Child) {
+    let _ = child.kill();
+    process::reap(child);
+}
+
+/// Süreç bitene ve stdout tükenene kadar `rx`'ten gelen satırları `on_stdout`'a
+/// verir; sürecin durumunu ve bitişin görüldüğü anı döner.
+///
+/// Süreç bittiği hâlde stdout'u açık tutan bir süreç varsa `DRAIN_GRACE`
+/// beklenir ve vazgeçer. stdout okunamazsa ya da süreç beklenirken hata
+/// çıkarsa süreç sonlandırılır (yalnız doğrudan alt süreç) ve hata döner.
+fn drain_stdout(
+    child: &mut Child,
+    program: &str,
+    rx: &Receiver<StdoutEvent>,
+    mut on_stdout: impl FnMut(String, &'static str),
+) -> Result<(ExitStatus, Instant), String> {
+    // Süreç bittiğinde (durum, bitişin görüldüğü an).
+    let mut exit: Option<(ExitStatus, Instant)> = None;
+    loop {
+        // Süreç bitti, boruyu tutan bir süreç yüzünden stdout hâlâ açık.
+        if let Some((status, at)) = exit {
+            if at.elapsed() >= DRAIN_GRACE {
+                return Ok((status, at));
+            }
+        }
+        let wait = match exit {
+            Some((_, at)) => DRAIN_GRACE.saturating_sub(at.elapsed()),
+            None => POLL_INTERVAL,
+        };
+        match rx.recv_timeout(wait) {
+            Ok(StdoutEvent::Line(line, kind)) => on_stdout(line, kind),
+            // Okuyamıyoruz: süreci arkada bırakma — sonlandır ve bitmesini bekle.
+            Ok(StdoutEvent::Failed(e)) => {
+                stop(child);
+                return Err(e);
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            // stdout kapandı: beklenen tek şey sürecin bitmesi.
+            Err(RecvTimeoutError::Disconnected) => {
+                let status = match exit {
+                    Some((status, _)) => status,
+                    None => child
+                        .wait()
+                        .map_err(|e| format!("{program} beklenirken hata: {e}"))?,
+                };
+                return Ok((status, Instant::now()));
+            }
+        }
+        if exit.is_none() {
+            match child.try_wait() {
+                Ok(Some(status)) => exit = Some((status, Instant::now())),
+                Ok(None) => {}
+                Err(e) => {
+                    stop(child);
+                    return Err(format!("{program} beklenirken hata: {e}"));
+                }
+            }
+        }
     }
-    let raw = String::from_utf8_lossy(buf).to_string();
-    buf.clear();
-    // Kontrol karakterlerini ve apt/snap spinner'larını ayıkla.
-    let clean: String = raw
-        .chars()
-        .filter(|c| !c.is_control())
-        .collect();
-    let clean = clean.trim().to_string();
-    if clean.is_empty() || clean == *last_emitted {
-        return;
+}
+
+/// `reader`'ı tamponlu okur; tamamlanan her satırı `on_line`'a verir. Dosya
+/// sonunda satır sonuna kavuşmamış son satır da verilir.
+fn read_lines(
+    reader: impl Read,
+    mut on_line: impl FnMut(String, &'static str),
+) -> std::io::Result<()> {
+    let mut reader = BufReader::new(reader);
+    let mut splitter = LineSplitter::new();
+    let mut buf = [0u8; READ_CHUNK_BYTES];
+    loop {
+        let n = match reader.read(&mut buf) {
+            Ok(n) => n,
+            // Bir sinyal okumayı böldüyse kaldığı yerden sürer.
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        if n == 0 {
+            break;
+        }
+        for (line, kind) in splitter.push(&buf[..n]) {
+            on_line(line, kind);
+        }
     }
-    *last_emitted = clean.clone();
-    let kind = if clean.contains('%') || clean.contains('█') || clean.contains('▒') {
-        "progress"
-    } else {
-        "info"
-    };
-    emit(app, clean, kind);
+    if let Some((line, kind)) = splitter.finish() {
+        on_line(line, kind);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    fn lines(splitter: &mut LineSplitter, chunk: &str) -> Vec<(String, &'static str)> {
+        splitter.push(chunk.as_bytes())
+    }
+
+    #[test]
+    fn splits_on_newline_and_carriage_return() {
+        let mut s = LineSplitter::new();
+        assert_eq!(
+            lines(&mut s, "bir\ndef\r\n"),
+            vec![("bir".to_string(), "info"), ("def".to_string(), "info")]
+        );
+    }
+
+    #[test]
+    fn marks_progress_lines() {
+        let mut s = LineSplitter::new();
+        assert_eq!(
+            lines(&mut s, " 42%\n"),
+            vec![("42%".to_string(), "progress")]
+        );
+        assert_eq!(
+            lines(&mut s, "[███░░] kuruluyor\n"),
+            vec![("[███░░] kuruluyor".to_string(), "progress")]
+        );
+        assert_eq!(lines(&mut s, "✔ bitti\n"), vec![("✔ bitti".to_string(), "info")]);
+    }
+
+    #[test]
+    fn drops_empty_and_consecutive_duplicate_lines() {
+        let mut s = LineSplitter::new();
+        assert!(lines(&mut s, "   \n").is_empty());
+        assert_eq!(lines(&mut s, "ayni\n").len(), 1);
+        assert!(lines(&mut s, "ayni\n").is_empty());
+        // Farklı bir satır araya girince aynı satır yeniden yayımlanır.
+        assert_eq!(lines(&mut s, "baska\nayni\n").len(), 2);
+    }
+
+    #[test]
+    fn strips_control_characters_and_is_lossy_on_invalid_utf8() {
+        let mut s = LineSplitter::new();
+        assert_eq!(
+            lines(&mut s, "a\tb\x07c\n"),
+            vec![("abc".to_string(), "info")]
+        );
+        assert_eq!(
+            s.push(b"bayt \xff ok\n"),
+            vec![("bayt \u{fffd} ok".to_string(), "info")]
+        );
+    }
+
+    #[test]
+    fn joins_line_split_across_chunks() {
+        let mut s = LineSplitter::new();
+        assert!(lines(&mut s, "ab").is_empty());
+        assert_eq!(
+            lines(&mut s, "cd\n"),
+            vec![("abcd".to_string(), "info")]
+        );
+        // `\r\n` tek satır sonudur: ikinci bayt boş satır üretmez.
+        assert!(lines(&mut s, "ef\r").len() == 1);
+        assert!(lines(&mut s, "\n").is_empty());
+    }
+
+    #[test]
+    fn joins_utf8_sequence_split_across_chunks() {
+        let mut s = LineSplitter::new();
+        // "é" iki bayta bölünmüş geldi.
+        assert!(s.push(b"\xc3").is_empty());
+        assert_eq!(s.push(b"\xa9\n"), vec![("é".to_string(), "info")]);
+    }
+
+    #[test]
+    fn finish_flushes_line_without_terminator() {
+        let mut s = LineSplitter::new();
+        assert!(lines(&mut s, "kuyruk").is_empty());
+        assert_eq!(s.finish(), Some(("kuyruk".to_string(), "info")));
+        assert_eq!(s.finish(), None);
+    }
+
+    #[test]
+    fn truncates_overlong_lines() {
+        let mut s = LineSplitter::new();
+        let long = "x".repeat(MAX_LINE_BYTES + 500);
+        let out = lines(&mut s, &format!("{long}\nsonra\n"));
+        assert_eq!(out.len(), 2);
+        assert!(out[0].0.ends_with('…'));
+        assert_eq!(out[0].0.chars().count(), MAX_LINE_BYTES + 1);
+        assert_eq!(out[1].0, "sonra");
+    }
+
+    /// Betiği `sh -c` ile çalıştırır: (sonuç, stdout satırları, stderr satırları).
+    #[cfg(unix)]
+    fn stream(script: &str) -> (Result<StreamOutcome, String>, Vec<String>, Vec<String>) {
+        let stdout = Mutex::new(Vec::new());
+        let stderr = Arc::new(Mutex::new(Vec::new()));
+        let stderr_sink = Arc::clone(&stderr);
+        let result = stream_to(
+            "sh",
+            &["-c", script],
+            |line, _| stdout.lock().unwrap().push(line),
+            move |line| stderr_sink.lock().unwrap().push(line),
+        );
+        let stderr = stderr.lock().unwrap().clone();
+        (result, stdout.into_inner().unwrap(), stderr)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stream_returns_lines_and_exit_status() {
+        // Son satır satır sonusuz: o da günlüğe düşer.
+        let (result, out, err) = stream("printf 'bir\\niki'; echo uyari >&2");
+        assert_eq!(
+            result.unwrap(),
+            StreamOutcome {
+                success: true,
+                code: Some(0)
+            }
+        );
+        assert_eq!(out, ["bir", "iki"]);
+        assert_eq!(err, ["uyari"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stream_reports_failure() {
+        let (result, _, err) = stream("echo bozuk >&2; exit 3");
+        assert_eq!(
+            result.unwrap(),
+            StreamOutcome {
+                success: false,
+                code: Some(3)
+            }
+        );
+        assert_eq!(err, ["bozuk"]);
+        // Sinyalle ölen sürecin çıkış kodu olmaz.
+        let (killed, _, _) = stream("kill -9 $$");
+        assert_eq!(
+            killed.unwrap(),
+            StreamOutcome {
+                success: false,
+                code: None
+            }
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stream_reports_spawn_error() {
+        let err = stream_to("bu-program-yok-updateflow", &[], |_, _| {}, |_| {}).unwrap_err();
+        assert!(err.contains("başlatılamadı"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stream_does_not_deadlock_on_large_output() {
+        // 200 KB stderr ve 20.000 satır stdout (108 KB): boru tamponları (64 KB)
+        // ve satır kuyruğu aşılır; süreç yine kilitlenmeden biter.
+        let started = Instant::now();
+        let (result, out, err) = stream(
+            "head -c 200000 /dev/zero | tr '\\0' 'x' >&2; seq 1 20000",
+        );
+        assert!(result.unwrap().success);
+        assert_eq!(out.len(), 20000);
+        assert_eq!(out[0], "1");
+        assert_eq!(out[19999], "20000");
+        assert_eq!(err.len(), 1);
+        assert!(started.elapsed() < Duration::from_secs(20), "akış gecikti");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stream_does_not_wait_for_grandchild_holding_pipes() {
+        // Arka plana alınan süreç boruları açık tutar; sh hemen biter.
+        let started = Instant::now();
+        let (result, out, _) = stream("echo basladi; sleep 10 &");
+        assert!(result.unwrap().success);
+        assert_eq!(out, ["basladi"]);
+        assert!(
+            started.elapsed() < DRAIN_GRACE + Duration::from_secs(5),
+            "boruyu tutan torun süreç beklendi"
+        );
+    }
 }
