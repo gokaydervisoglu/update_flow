@@ -71,6 +71,7 @@ export const api = {
   windowsUpdatesScan: () => invoke<WindowsUpdateItem[]>("windows_updates_scan"),
   windowsUpdateStartInstall: () => invoke<boolean>("windows_update_start_install"),
   openWindowsUpdateSettings: () => invoke<void>("open_windows_update_settings"),
+  openAppInstallerStore: () => invoke<void>("open_app_installer_store"),
   gpuInfo: () => invoke<GpuInfo[]>("gpu_info"),
   systemInfo: () => invoke<SystemInfo>("system_info"),
 

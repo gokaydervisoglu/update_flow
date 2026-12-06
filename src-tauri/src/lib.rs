@@ -101,6 +101,7 @@ pub fn run() {
         commands::windows_updates_scan,
         commands::windows_update_start_install,
         commands::open_windows_update_settings,
+        commands::open_app_installer_store,
         commands::gpu_info,
         commands::system_info,
     ]);

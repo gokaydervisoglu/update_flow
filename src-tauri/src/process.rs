@@ -38,7 +38,7 @@ pub fn emit(app: &AppHandle, line: impl Into<String>, kind: &str) {
 }
 
 /// Konsol penceresi açmadan komut oluşturur (Windows'ta `CREATE_NO_WINDOW`).
-pub fn hidden_command(program: &str) -> Command {
+pub fn hidden_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     #[allow(unused_mut)]
     let mut cmd = Command::new(program);
     #[cfg(windows)]

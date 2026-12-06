@@ -17,6 +17,14 @@ export interface ReleaseNotes {
  */
 export const CHANGELOG: ReleaseNotes[] = [
   {
+    version: "0.6.1",
+    date: "2026-12-06",
+    highlights: [
+      "winget artık farklı PATH ve WindowsApps kurulum konumlarından otomatik olarak bulunur; çalıştırılamadığında gerçek hata ayrıntısı ve \"Tekrar Dene\" düğmesi gösterilir.",
+      "\"Microsoft Store'dan kur\" bağlantısı artık doğrudan Microsoft Store App Installer sayfasını (açılamazsa tarayıcıyı) açar.",
+    ],
+  },
+  {
     version: "0.6.0",
     date: "2026-11-25",
     highlights: [

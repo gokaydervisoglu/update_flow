@@ -1,13 +1,26 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import App from "./App";
 
-const mocks = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
+const mocks = vi.hoisted(() => ({
+  state: {} as Record<string, unknown>,
+  openAppInstallerStore: vi.fn(() => Promise.resolve()),
+}));
 vi.mock("./store", () => ({
   useStore: () => mocks.state,
   StoreProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
+vi.mock("./lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./lib/api")>();
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      openAppInstallerStore: mocks.openAppInstallerStore,
+    },
+  };
+});
 
 /**
  * App içinde render olan bileşenlerin okuduğu store alanları:
@@ -24,6 +37,8 @@ function setState(patch: Record<string, unknown> = {}) {
   mocks.state = {
     platform: "unknown",
     wingetAvailable: null,
+    wingetCheckError: null,
+    recheckWinget: vi.fn(() => Promise.resolve()),
     // Sidebar
     appVersion: null,
     winget: [],
@@ -88,5 +103,27 @@ describe("App — açılış (D4.2)", () => {
     renderApp();
     expect(screen.getByText("Windows Update")).toBeInTheDocument();
     expect(screen.queryByText("Sistem Paketleri")).toBeNull();
+  });
+
+  it("wingetAvailable false iken hata ayrıntısı, Microsoft Store ve Tekrar Dene düğmeleri görünür ve çalışır", () => {
+    const recheckWinget = vi.fn(() => Promise.resolve());
+    mocks.openAppInstallerStore.mockClear();
+    setState({
+      platform: "windows",
+      wingetAvailable: false,
+      wingetCheckError: "winget bulundu ancak çalıştırılamadı: os error 1920",
+      recheckWinget,
+    });
+    renderApp();
+
+    expect(
+      screen.getByText("winget bulundu ancak çalıştırılamadı: os error 1920"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Microsoft Store'dan kur/i }));
+    expect(mocks.openAppInstallerStore).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /Tekrar Dene/i }));
+    expect(recheckWinget).toHaveBeenCalledTimes(1);
   });
 });

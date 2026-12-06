@@ -1,7 +1,10 @@
+use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Read};
-use std::process::Stdio;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
@@ -12,8 +15,8 @@ use crate::process::{
 };
 use crate::powershell::{json_as_array, run_powershell};
 use crate::winget::{
-    clean_log_line, extract_percent, is_failed_scan, is_valid_winget_id, parse_pin_list,
-    parse_upgrade_table, WingetPackage,
+    clean_log_line, collect_winget_candidates, extract_percent, format_winget_probe_error,
+    is_failed_scan, is_valid_winget_id, parse_pin_list, parse_upgrade_table, WingetPackage,
 };
 
 /// Süren güncelleme kuyruğunun paylaşılan durumu: iptal/atlama bayrakları ve
@@ -76,6 +79,139 @@ const WINGET_COMMON_ARGS: &[&str] = &[
     "--disable-interactivity",
 ];
 
+/// Çözümlenmiş çalışan `winget` yolu. "Tekrar Dene" veya sonradan kurulumda
+/// yenilenebilmesi için `OnceLock` yerine `Mutex<Option<PathBuf>>` tutulur.
+static RESOLVED_WINGET: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+const WINGET_PROBE_TIMEOUT: Duration = Duration::from_secs(20);
+
+enum ProbeFailure {
+    NotFound,
+    ExecFailed(String),
+}
+
+fn probe_winget(program: &OsStr) -> Result<String, ProbeFailure> {
+    let mut cmd = hidden_command(program);
+    cmd.arg("--version");
+    match run_scan(cmd, "winget --version", WINGET_PROBE_TIMEOUT) {
+        Ok(out) => {
+            let ver = out.stdout.trim().to_string();
+            if out.success() && !ver.is_empty() {
+                Ok(ver)
+            } else {
+                Err(ProbeFailure::ExecFailed(failure_message("winget --version", &out)))
+            }
+        }
+        Err(e) => {
+            let path = Path::new(program);
+            let exists = path.is_absolute() && path.exists();
+            if exists || !e.contains("başlatılamadı") {
+                Err(ProbeFailure::ExecFailed(e))
+            } else {
+                Err(ProbeFailure::NotFound)
+            }
+        }
+    }
+}
+
+fn appx_winget_candidates() -> Vec<PathBuf> {
+    let script = r#"Get-AppxPackage -Name Microsoft.DesktopAppInstaller -ErrorAction SilentlyContinue | ForEach-Object { $_.InstallLocation }"#;
+    let Ok(out) = run_powershell(script) else {
+        return Vec::new();
+    };
+    out.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(|loc| PathBuf::from(loc).join("winget.exe"))
+        .collect()
+}
+
+fn resolve_winget(force_refresh: bool) -> Result<(PathBuf, String), String> {
+    if !force_refresh {
+        if let Ok(guard) = RESOLVED_WINGET.lock() {
+            if let Some(cached) = guard.as_ref() {
+                if let Ok(ver) = probe_winget(cached.as_os_str()) {
+                    return Ok((cached.clone(), ver));
+                }
+            }
+        }
+    }
+
+    let local_app_data = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    let user_profile = std::env::var_os("USERPROFILE").map(PathBuf::from);
+    let program_files = std::env::var_os("ProgramFiles").map(PathBuf::from);
+    let mut candidates = collect_winget_candidates(
+        local_app_data.as_deref(),
+        user_profile.as_deref(),
+        program_files.as_deref(),
+    );
+
+    let mut found_on_disk = false;
+    let mut last_exec_error: Option<String> = None;
+
+    for candidate in &candidates {
+        if candidate.is_absolute() && candidate.exists() {
+            found_on_disk = true;
+        }
+        match probe_winget(candidate.as_os_str()) {
+            Ok(ver) => {
+                if let Ok(mut guard) = RESOLVED_WINGET.lock() {
+                    *guard = Some(candidate.clone());
+                }
+                return Ok((candidate.clone(), ver));
+            }
+            Err(ProbeFailure::ExecFailed(err)) => {
+                found_on_disk = true;
+                last_exec_error = Some(err);
+            }
+            Err(ProbeFailure::NotFound) => {}
+        }
+    }
+
+    // Standart kullanıcıda Program Files\WindowsApps listeleme yetkisi olmasa bile
+    // Get-AppxPackage paket yolunu döndürebilir; bu ek adayları da dene.
+    for extra in appx_winget_candidates() {
+        if candidates.contains(&extra) {
+            continue;
+        }
+        if extra.exists() {
+            found_on_disk = true;
+        }
+        match probe_winget(extra.as_os_str()) {
+            Ok(ver) => {
+                if let Ok(mut guard) = RESOLVED_WINGET.lock() {
+                    *guard = Some(extra.clone());
+                }
+                return Ok((extra, ver));
+            }
+            Err(ProbeFailure::ExecFailed(err)) => {
+                found_on_disk = true;
+                last_exec_error = Some(err);
+            }
+            Err(ProbeFailure::NotFound) => {}
+        }
+        candidates.push(extra);
+    }
+
+    if let Ok(mut guard) = RESOLVED_WINGET.lock() {
+        *guard = None;
+    }
+    Err(format_winget_probe_error(
+        found_on_disk,
+        last_exec_error.as_deref(),
+    ))
+}
+
+fn winget_command() -> Result<Command, String> {
+    if let Ok(guard) = RESOLVED_WINGET.lock() {
+        if let Some(cached) = guard.as_ref() {
+            return Ok(hidden_command(cached));
+        }
+    }
+    let (path, _) = resolve_winget(false)?;
+    Ok(hidden_command(path))
+}
+
 // ── Askıya alma (pin/hold) ─────────────────────────────────────────────────
 //
 // winget'in native `pin` komutunu sarmalar. Pin'lenen paketler `winget
@@ -90,7 +226,8 @@ pub async fn winget_pin_add(id: String) -> Result<(), String> {
         return Err(format!("Geçersiz paket kimliği reddedildi: {id}"));
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let out = hidden_command("winget")
+        let mut cmd = winget_command()?;
+        let out = cmd
             .args(["pin", "add", "--id", &id])
             .args(WINGET_COMMON_ARGS)
             .output()
@@ -116,7 +253,8 @@ pub async fn winget_pin_remove(id: String) -> Result<(), String> {
         return Err(format!("Geçersiz paket kimliği reddedildi: {id}"));
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let out = hidden_command("winget")
+        let mut cmd = winget_command()?;
+        let out = cmd
             .args(["pin", "remove", "--id", &id])
             .args(WINGET_COMMON_ARGS)
             .output()
@@ -140,7 +278,7 @@ pub async fn winget_pin_remove(id: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn winget_pin_list() -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(|| {
-        let mut cmd = hidden_command("winget");
+        let mut cmd = winget_command()?;
         cmd.args(["pin", "list"]).args(WINGET_COMMON_ARGS);
         let out = run_scan(cmd, "winget pin list", SCAN_TIMEOUT)?;
         // Eski winget'te `pin` komutu yoktur: başarısızlık boş liste sayılır.
@@ -155,44 +293,16 @@ pub async fn winget_pin_list() -> Result<Vec<String>, String> {
 
 #[tauri::command]
 pub async fn winget_version() -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let mut cmd = hidden_command("winget");
-        cmd.arg("--version");
-        let out = run_scan(cmd, "winget --version", SCAN_TIMEOUT).map_err(|e| {
-            if e.contains("başlatılamadı") {
-                "winget (App Installer) bu bilgisayarda bulunamadı.\n\
-                 Windows 11'de yerleşik gelir. Windows 10 kullanıyorsanız\n\
-                 Microsoft Store'dan 'App Installer' uygulamasını yükleyin:\n\
-                 https://aka.ms/getwinget".to_string()
-            } else {
-                e
-            }
-        })?;
-        if !out.success() || out.stdout.is_empty() {
-            return Err(
-                "winget çalıştırılamadı — App Installer yüklü olduğundan emin olun.".to_string(),
-            );
-        }
-        Ok(out.stdout.trim().to_string())
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(|| resolve_winget(true).map(|(_, ver)| ver))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 fn list_upgrades_blocking(app: &AppHandle) -> Result<Vec<WingetPackage>, String> {
-    let mut cmd = hidden_command("winget");
+    let mut cmd = winget_command()?;
     cmd.args(["upgrade", "--include-unknown"])
         .args(WINGET_COMMON_ARGS);
-    let out = run_scan(cmd, "winget", SCAN_TIMEOUT).map_err(|e| {
-        if e.contains("başlatılamadı") {
-            format!(
-                "{e}. Windows 10 kullanıyorsanız Microsoft Store'dan 'App Installer' \
-                 uygulamasını yükleyin: https://aka.ms/getwinget"
-            )
-        } else {
-            e
-        }
-    })?;
+    let out = run_scan(cmd, "winget", SCAN_TIMEOUT)?;
     let mut pkgs = parse_upgrade_table(&out.stdout);
     // Tarama başarısız olduysa ve hiç paket çözümlenemediyse "güncel" gibi
     // gösterme; hatayı ilet. Kısmi sonuç varsa elde olan döner.
@@ -423,7 +533,8 @@ fn stream_winget(
     args: &[&str],
     pkg_id: &str,
 ) -> Result<bool, String> {
-    let mut child = hidden_command("winget")
+    let mut cmd = winget_command()?;
+    let mut child = cmd
         .args(args)
         .args([
             "--silent",
@@ -634,6 +745,30 @@ pub async fn open_windows_update_settings() -> Result<(), String> {
         .status()
         .map_err(|e| format!("Ayarlar açılamadı: {e}"))?;
     Ok(())
+}
+
+/// Microsoft Store'da App Installer (winget) sayfasını açar; Store açılamazsa
+/// varsayılan tarayıcıda `https://aka.ms/getwinget` adresine düşer.
+#[tauri::command]
+pub async fn open_app_installer_store() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let store = hidden_command("cmd")
+            .args(["/C", "start", "", "ms-windows-store://pdp/?ProductId=9NBLGGH4NNS1"])
+            .status();
+        if store.is_ok_and(|s| s.success()) {
+            return Ok(());
+        }
+        let web = hidden_command("cmd")
+            .args(["/C", "start", "", "https://aka.ms/getwinget"])
+            .status()
+            .map_err(|e| format!("Microsoft Store ve tarayıcı açılamadı: {e}"))?;
+        if !web.success() {
+            return Err("Microsoft Store ve tarayıcı açılamadı.".to_string());
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

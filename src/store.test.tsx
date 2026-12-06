@@ -341,3 +341,53 @@ describe("StoreProvider — LogContext yalitimi (D10)", () => {
     expect(dashboardRenders).toBe(rendersBefore);
   });
 });
+
+describe("StoreProvider — winget kontrolü ve Tekrar Dene (v0.6.1)", () => {
+  afterEach(() => {
+    vi.resetAllMocks();
+  });
+
+  function WingetProbe() {
+    const { wingetAvailable, wingetCheckError, wingetVer, recheckWinget } = useStore();
+    return (
+      <div>
+        <span>available: {String(wingetAvailable)}</span>
+        <span>ver: {wingetVer ?? "null"}</span>
+        <span>checkError: {wingetCheckError ?? "null"}</span>
+        <button onClick={() => void recheckWinget()}>Tekrar Dene</button>
+      </div>
+    );
+  }
+
+  it("wingetVersion hatası gerçek mesajı saklar; Tekrar Dene başarılıysa durumu ve listeyi yeniler", async () => {
+    mocks.detectPlatform.mockResolvedValue("windows");
+    mocks.api.wingetVersion
+      .mockRejectedValueOnce("winget bulundu ancak çalıştırılamadı: os error 1920")
+      .mockResolvedValueOnce("v1.29.380");
+    mocks.api.wingetListUpgrades
+      .mockRejectedValueOnce("winget başlatılamadı")
+      .mockResolvedValueOnce([]);
+    mocks.api.windowsUpdatesScan.mockResolvedValue([]);
+    mocks.api.skipListGet.mockResolvedValue([]);
+
+    render(
+      <StoreProvider>
+        <WingetProbe />
+      </StoreProvider>,
+    );
+    await act(async () => {});
+
+    expect(screen.getByText("available: false")).toBeInTheDocument();
+    expect(
+      screen.getByText("checkError: winget bulundu ancak çalıştırılamadı: os error 1920"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Tekrar Dene" }));
+    await act(async () => {});
+
+    expect(screen.getByText("available: true")).toBeInTheDocument();
+    expect(screen.getByText("ver: v1.29.380")).toBeInTheDocument();
+    expect(screen.getByText("checkError: null")).toBeInTheDocument();
+    expect(mocks.api.wingetListUpgrades).toHaveBeenCalledTimes(2);
+  });
+});

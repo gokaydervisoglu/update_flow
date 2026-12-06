@@ -73,8 +73,12 @@ interface Store {
   gpus: GpuInfo[];
   sys: SystemInfo | null;
   wingetVer: string | null;
-  /** null = henüz kontrol edilmedi, false = winget yok, true = mevcut */
+  /** null = henüz kontrol edilmedi, false = winget yok/çalışmıyor, true = mevcut */
   wingetAvailable: boolean | null;
+  /** winget kontrolü başarısız olduysa gerçek hata mesajı. */
+  wingetCheckError: string | null;
+  /** winget varlığını yeniden dener; başarılıysa paket taramasını da yeniler. */
+  recheckWinget: () => Promise<void>;
 
   // ─── Linux ───────────────────────────────────────────────────────────────
   apt: AptPackage[] | null;
@@ -227,6 +231,7 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
   const [sys, setSys] = useState<SystemInfo | null>(null);
   const [wingetVer, setWingetVer] = useState<string | null>(null);
   const [wingetAvailable, setWingetAvailable] = useState<boolean | null>(null);
+  const [wingetCheckError, setWingetCheckError] = useState<string | null>(null);
 
   // Linux state
   const [apt, setApt] = useState<AptPackage[] | null>(null);
@@ -362,23 +367,10 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
     readAppVersion().then(setAppVersion).catch(() => {});
   }, []);
 
-  // Statik bilgiler — platform'a göre. Windows'ta winget varlığı da saptanır.
+  const wingetErrorRef = useRef<string | null>(null);
   useEffect(() => {
-    if (platform === "windows") {
-      api.systemInfo().then(setSys).catch(() => {});
-      api.gpuInfo().then(setGpus).catch(() => {});
-      api.wingetVersion()
-        .then((v) => {
-          setWingetVer(v);
-          setWingetAvailable(true);
-        })
-        .catch(() => {
-          setWingetAvailable(false);
-        });
-    } else if (platform === "linux") {
-      api.systemInfoLinux().then(setSys).catch(() => {});
-    }
-  }, [platform]);
+    wingetErrorRef.current = wingetError;
+  }, [wingetError]);
 
   // ─── Windows action'ları ──────────────────────────────────────────────────
   const refreshWinget = useCallback(async () => {
@@ -399,6 +391,37 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       setWingetLoading(false);
     }
   }, []);
+
+  const checkWinget = useCallback(
+    async (refreshIfNeeded: boolean) => {
+      try {
+        const v = await api.wingetVersion();
+        setWingetVer(v);
+        setWingetAvailable(true);
+        setWingetCheckError(null);
+        if (refreshIfNeeded && (wingetRef.current === null || wingetErrorRef.current !== null)) {
+          refreshWinget().catch(() => {});
+        }
+      } catch (e) {
+        setWingetAvailable(false);
+        setWingetCheckError(errText(e));
+      }
+    },
+    [refreshWinget],
+  );
+
+  const recheckWinget = useCallback(() => checkWinget(true), [checkWinget]);
+
+  // Statik bilgiler — platform'a göre. Windows'ta winget varlığı da saptanır.
+  useEffect(() => {
+    if (platform === "windows") {
+      api.systemInfo().then(setSys).catch(() => {});
+      api.gpuInfo().then(setGpus).catch(() => {});
+      checkWinget(false).catch(() => {});
+    } else if (platform === "linux") {
+      api.systemInfoLinux().then(setSys).catch(() => {});
+    }
+  }, [platform, checkWinget]);
 
   const refreshSkipped = useCallback(async () => {
     try {
@@ -773,6 +796,8 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       sys,
       wingetVer,
       wingetAvailable,
+      wingetCheckError,
+      recheckWinget,
       apt,
       aptLoading,
       aptError,
@@ -826,6 +851,8 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       sys,
       wingetVer,
       wingetAvailable,
+      wingetCheckError,
+      recheckWinget,
       apt,
       aptLoading,
       aptError,

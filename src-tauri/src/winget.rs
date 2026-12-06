@@ -1,3 +1,6 @@
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
 use serde::Serialize;
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -290,6 +293,104 @@ pub fn is_failed_scan(success: bool, stderr: &str, parsed_count: usize) -> bool 
     !success && parsed_count == 0 && !stderr.trim().is_empty()
 }
 
+/// `ProgramFiles\WindowsApps` içinden gelen dizin listesini `Microsoft.DesktopAppInstaller_`
+/// ön ekine göre süzer ve en yeni sürüm önce gelecek biçimde sıralar.
+pub fn select_best_appx_dirs(entries: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = entries
+        .into_iter()
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|name| name.starts_with("Microsoft.DesktopAppInstaller_"))
+        })
+        .collect();
+    dirs.sort_by(|a, b| b.file_name().cmp(&a.file_name()));
+    dirs
+}
+
+/// Ortam değişkenlerinden olası `winget` yürütülebilir adaylarını sırayla üretir:
+/// 1. `winget` (PATH)
+/// 2. `%LOCALAPPDATA%\Microsoft\WindowsApps\winget.exe`
+/// 3. `%USERPROFILE%\AppData\Local\Microsoft\WindowsApps\winget.exe`
+/// 4. `%ProgramFiles%\WindowsApps\Microsoft.DesktopAppInstaller_*\winget.exe` (en yeni önce)
+///
+/// Tekrarlanan yollar sırayı bozmadan elenir; okuma yetkisi olmayan dizinler atlanır.
+pub fn collect_winget_candidates(
+    local_app_data: Option<&Path>,
+    user_profile: Option<&Path>,
+    program_files: Option<&Path>,
+) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let mut push_unique = |path: PathBuf| {
+        if seen.insert(path.clone()) {
+            out.push(path);
+        }
+    };
+
+    push_unique(PathBuf::from("winget"));
+
+    if let Some(local) = local_app_data {
+        push_unique(local.join("Microsoft").join("WindowsApps").join("winget.exe"));
+    }
+
+    if let Some(profile) = user_profile {
+        push_unique(
+            profile
+                .join("AppData")
+                .join("Local")
+                .join("Microsoft")
+                .join("WindowsApps")
+                .join("winget.exe"),
+        );
+    }
+
+    if let Some(pf) = program_files {
+        let windows_apps = pf.join("WindowsApps");
+        if let Ok(read_dir) = std::fs::read_dir(&windows_apps) {
+            let entries: Vec<PathBuf> = read_dir
+                .filter_map(Result::ok)
+                .map(|entry| entry.path())
+                .filter(|path| path.is_dir())
+                .collect();
+            for dir in select_best_appx_dirs(entries) {
+                push_unique(dir.join("winget.exe"));
+            }
+        }
+    }
+
+    out
+}
+
+/// `winget` yoklaması başarısız olduğunda nedenine göre açık hata metni üretir.
+/// Diskte en az bir aday mevcut olup başlatılamadıysa "bulunamadı" yerine gerçek
+/// çalıştırma hatasını döndürür.
+pub fn format_winget_probe_error(
+    found_on_disk: bool,
+    last_exec_error: Option<&str>,
+) -> String {
+    if found_on_disk {
+        let detail = last_exec_error
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("bilinmeyen çalıştırma hatası");
+        return format!(
+            "winget bulundu ancak çalıştırılamadı: {detail}\n\
+             App Installer'ı onarmayı veya yeniden kurmayı deneyin."
+        );
+    }
+    if let Some(detail) = last_exec_error.map(str::trim).filter(|s| !s.is_empty()) {
+        return format!(
+            "winget (App Installer) çalıştırılamadı: {detail}\n\
+             Microsoft Store'dan 'App Installer' uygulamasını yükleyin veya onarın."
+        );
+    }
+    "winget (App Installer) bu bilgisayarda bulunamadı.\n\
+     Windows 11'de yerleşik gelir. Microsoft Store'dan 'App Installer'\n\
+     uygulamasını yükleyin veya onarın."
+        .to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -460,5 +561,75 @@ Microsoft.Edge            120.0.2210.91
     #[test]
     fn partial_results_are_kept() {
         assert!(!is_failed_scan(false, "bir kaynak açılamadı", 3));
+    }
+
+    // ── winget aday toplama ve hata sınıflandırma testleri ──────────────────
+
+    #[test]
+    fn select_best_appx_dirs_filters_and_sorts_descending() {
+        let input = vec![
+            PathBuf::from("Microsoft.Edge_1.0"),
+            PathBuf::from("Microsoft.DesktopAppInstaller_1.22.0_x64__8wekyb3d8bbwe"),
+            PathBuf::from("Microsoft.DesktopAppInstaller_1.29.380.0_x64__8wekyb3d8bbwe"),
+            PathBuf::from("Other.Package_2.0"),
+        ];
+        let best = select_best_appx_dirs(input);
+        assert_eq!(
+            best,
+            vec![
+                PathBuf::from("Microsoft.DesktopAppInstaller_1.29.380.0_x64__8wekyb3d8bbwe"),
+                PathBuf::from("Microsoft.DesktopAppInstaller_1.22.0_x64__8wekyb3d8bbwe"),
+            ]
+        );
+    }
+
+    #[test]
+    fn collect_winget_candidates_deduplicates_and_reads_appx_dirs() {
+        let base = std::env::temp_dir().join(format!(
+            "updateflow_winget_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let local = base.join("User").join("AppData").join("Local");
+        let profile = base.join("User");
+        let pf = base.join("ProgramFiles");
+        let wa = pf.join("WindowsApps");
+        std::fs::create_dir_all(wa.join("Microsoft.DesktopAppInstaller_1.21.0_x64")).unwrap();
+        std::fs::create_dir_all(wa.join("Microsoft.DesktopAppInstaller_1.29.0_x64")).unwrap();
+        std::fs::create_dir_all(wa.join("Unrelated.App_9.0")).unwrap();
+
+        let candidates = collect_winget_candidates(Some(&local), Some(&profile), Some(&pf));
+        // İlk aday her zaman PATH'teki "winget"
+        assert_eq!(candidates[0], PathBuf::from("winget"));
+        // local ve profile aynı WindowsApps\winget.exe'ye çıktığı için tekilleştirilir
+        let user_alias = local.join("Microsoft").join("WindowsApps").join("winget.exe");
+        assert_eq!(
+            candidates.iter().filter(|p| *p == &user_alias).count(),
+            1
+        );
+        // En yeni AppInstaller paketi önce gelmeli
+        assert_eq!(
+            candidates,
+            vec![
+                PathBuf::from("winget"),
+                user_alias,
+                wa.join("Microsoft.DesktopAppInstaller_1.29.0_x64")
+                    .join("winget.exe"),
+                wa.join("Microsoft.DesktopAppInstaller_1.21.0_x64")
+                    .join("winget.exe"),
+            ]
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn format_winget_probe_error_distinguishes_missing_vs_exec_failed() {
+        let exec = format_winget_probe_error(true, Some("os error 1920"));
+        assert!(exec.contains("bulundu ancak çalıştırılamadı"), "{exec}");
+        assert!(exec.contains("os error 1920"), "{exec}");
+
+        let missing = format_winget_probe_error(false, None);
+        assert!(missing.contains("bulunamadı"), "{missing}");
     }
 }
