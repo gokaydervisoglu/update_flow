@@ -1,4 +1,4 @@
-# UpdateFlow ⚡
+# UpdateFlow
 
 [English](README.md) · [Türkçe](README.tr.md)
 
