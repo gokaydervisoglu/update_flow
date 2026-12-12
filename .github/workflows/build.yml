@@ -1,10 +1,26 @@
 name: Build
 
+# Yalnız doküman değişen gönderim ve PR'larda iş çalışmaz. Etiket (v*)
+# gönderimleri ve elle başlatma bu filtreden etkilenmez.
 on:
   push:
     branches: ["main"]
     tags: ["v*"]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
+      - "LICENSE.*"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".github/PULL_REQUEST_TEMPLATE*"
   pull_request:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
+      - "LICENSE.*"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".github/PULL_REQUEST_TEMPLATE*"
   workflow_dispatch:
     inputs:
       release_tag:
