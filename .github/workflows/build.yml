@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: ["main", "claude/**", "feat/**"]
+    branches: ["main"]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -11,6 +11,13 @@ on:
         description: "Release etiketi (örn. v0.3.0). Doldurulursa kurulum dosyaları GitHub Releases'e yayınlanır."
         required: false
         default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   frontend:
@@ -26,12 +33,36 @@ jobs:
       - run: npm run build
       - run: npm test
 
+  rust-tests:
+    name: Rust tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: tests-${{ runner.os }}
+      - name: Sistem bağımlılıkları kur
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - name: Yalıtılmış APT güvenlik güncellemesi simülasyonu
+        if: runner.os == 'Linux'
+        run: python3 tests/apt-simulation.py
+      - run: cargo test --locked
+        working-directory: src-tauri
+
   windows:
     name: Windows installer (NSIS)
     runs-on: windows-latest
-    # Release oluşturabilmek için yazma izni gerekir
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -43,9 +74,6 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm ci
-      - name: Rust testleri
-        run: cargo test
-        working-directory: src-tauri
       - name: Tauri build
         run: npm run tauri build
 
@@ -90,40 +118,9 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      # Yayınlanacak etiketi belirle: v* etiketi push'u veya elle girilen release_tag
-      - name: Release etiketini belirle
-        id: rel
-        shell: bash
-        run: |
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          elif [[ -n "${{ inputs.release_tag }}" ]]; then
-            echo "tag=${{ inputs.release_tag }}" >> "$GITHUB_OUTPUT"
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      # Kurulum dosyasını GitHub Releases'e yayınla (Windows .exe).
-      # Releases sekmesinden doğrudan, tek tıkla indirilebilir.
-      - name: GitHub Release yayınla (Windows)
-        if: steps.rel.outputs.publish == 'true'
-        uses: softprops/action-gh-release@v2
-        with:
-          name: UpdateFlow ${{ steps.rel.outputs.tag }}
-          tag_name: ${{ steps.rel.outputs.tag }}
-          generate_release_notes: true
-          fail_on_unmatched_files: true
-          files: |
-            src-tauri/target/release/bundle/nsis/*.exe
-
   linux:
     name: Linux (deb + AppImage)
     runs-on: ubuntu-22.04
-    # Release oluşturabilmek için yazma izni gerekir
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -140,11 +137,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
       - run: npm ci
-      - name: Yalıtılmış APT güvenlik güncellemesi simülasyonu
-        run: python3 tests/apt-simulation.py
-      - name: Rust testleri (parser birim testleri)
-        run: cargo test
-        working-directory: src-tauri
       - name: Tauri build (deb + AppImage)
         run: npm run tauri build
 
@@ -156,35 +148,29 @@ jobs:
           path: |
             src-tauri/target/release/bundle/deb/*.deb
             src-tauri/target/release/bundle/appimage/*.AppImage
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 30
 
-      # Release etiketini belirle: v* etiketi push'u veya elle girilen release_tag
-      - name: Release etiketini belirle
-        id: rel
-        run: |
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          elif [[ -n "${{ inputs.release_tag }}" ]]; then
-            echo "tag=${{ inputs.release_tag }}" >> "$GITHUB_OUTPUT"
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      # .deb + AppImage'ı aynı GitHub Release'a yayınla (Windows job'u ile aynı etiket).
-      # softprops/action-gh-release mevcut release'i günceller; iki job eşzamanlı
-      # yayın yapsa bile dosyalar aynı release'te toplanır.
-      - name: GitHub Release yayınla (Linux)
-        if: steps.rel.outputs.publish == 'true'
-        uses: softprops/action-gh-release@v2
+  publish:
+    name: Windows ve Linux paketlerini yayınla
+    needs: [frontend, rust-tests, windows, linux]
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
         with:
-          name: UpdateFlow ${{ steps.rel.outputs.tag }}
-          tag_name: ${{ steps.rel.outputs.tag }}
-          # Windows job'u zaten otomatik notları üretiyor; burada yalnızca dosya ekliyoruz.
-          generate_release_notes: false
-          fail_on_unmatched_files: false
+          pattern: UpdateFlow-*
+          path: packages
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
+          target_commitish: ${{ github.sha }}
+          name: UpdateFlow ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
-            src-tauri/target/release/bundle/deb/*.deb
-            src-tauri/target/release/bundle/appimage/*.AppImage
+            packages/UpdateFlow-windows/*.exe
+            packages/UpdateFlow-linux/deb/*.deb
+            packages/UpdateFlow-linux/appimage/*.AppImage
