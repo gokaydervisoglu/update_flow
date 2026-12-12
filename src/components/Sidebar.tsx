@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { useRef, useState } from "react";
 import {
   LayoutDashboard,
@@ -5,8 +6,11 @@ import {
   MonitorCog,
   Cpu,
   ScrollText,
+  Stethoscope,
+  Settings,
   RefreshCw,
   Boxes,
+  Code2,
   HardDrive,
   AppWindow,
 } from "lucide-react";
@@ -22,27 +26,30 @@ type NavItem = { id: ViewId; label: string; icon: typeof Package };
  *  makinesinde açılışta yanıp sönmez (D4.2). */
 function navItems(platform: string): NavItem[] {
   const common: NavItem[] = [
-    { id: "dashboard", label: "Genel Bakış", icon: LayoutDashboard },
-    { id: "log", label: "İşlem Günlüğü", icon: ScrollText },
+    { id: "dashboard", label: t("overview"), icon: LayoutDashboard },
+    { id: "log", label: t("activityLog"), icon: ScrollText },
+    { id: "diagnostics", label: t("diagnostics"), icon: Stethoscope },
+    { id: "settings", label: t("settings"), icon: Settings },
   ];
 
   if (platform === "linux") {
     return [
       common[0],
-      { id: "linux-apps", label: "Uygulamalar", icon: AppWindow },
-      { id: "apt", label: "Sistem Paketleri", icon: HardDrive },
+      { id: "linux-apps", label: t("applications"), icon: AppWindow },
+      { id: "apt", label: t("systemPackages"), icon: HardDrive },
       { id: "snap", label: "Snap", icon: Boxes },
-      common[1],
+      { id: "developer", label: t("developerTitle"), icon: Code2 },
+      ...common.slice(1),
     ];
   }
 
   if (platform === "windows") {
     return [
       common[0],
-      { id: "winget", label: "Uygulamalar", icon: Package },
+      { id: "winget", label: t("applications"), icon: Package },
       { id: "windows-update", label: "Windows Update", icon: MonitorCog },
-      { id: "drivers", label: "Sürücüler / GPU", icon: Cpu },
-      common[1],
+      { id: "drivers", label: t("driversGpu"), icon: Cpu },
+      ...common.slice(1),
     ];
   }
 
@@ -53,18 +60,19 @@ function navItems(platform: string): NavItem[] {
 export function Sidebar({
   view,
   onSelect,
+  developerEnabled = true,
 }: {
+  developerEnabled?: boolean;
   view: ViewId;
   onSelect: (v: ViewId) => void;
 }) {
-  const { platform, winget, wu, linuxApps, apt, snap, upgrading, sys, appVersion } =
-    useStore();
+  const { platform, winget, wu, linuxApps, apt, snap, upgrading, sys, appVersion } = useStore();
   const [notesOpen, setNotesOpen] = useState(false);
   // Sürüm düğmesi ile sürüm notları penceresinin birlikte durduğu kap: dışarı tıklama
   // kalıbı (Görev 7) bu kaptan dışarıyı "dışarı" sayar.
   const notesRef = useRef<HTMLDivElement>(null);
 
-  const items = navItems(platform);
+  const items = navItems(platform).filter((item) => developerEnabled || item.id !== "developer");
 
   // Platform'a göre sayaçlar.
   const countFor = (id: ViewId): number | null => {
@@ -81,14 +89,14 @@ export function Sidebar({
   };
 
   return (
-    <aside className="flex w-60 shrink-0 flex-col border-r border-slate-800/80 bg-slate-950/80 p-4">
+    <aside className="flex w-60 overflow-y-auto shrink-0 flex-col border-r border-slate-800/80 bg-slate-950/80 p-4">
       <div className="mb-8 flex items-center gap-3 px-2">
         <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 shadow-lg shadow-indigo-500/30">
           <RefreshCw size={18} className={cx("text-white", upgrading && "animate-spin")} />
         </div>
         <div>
           <p className="text-sm font-semibold tracking-wide text-white">UpdateFlow</p>
-          <p className="text-[11px] text-slate-500">Güncelleme Merkezi</p>
+          <p className="text-[11px] text-slate-500">{t("updateCenter")}</p>
         </div>
       </div>
 
@@ -125,9 +133,13 @@ export function Sidebar({
           <p className="truncate font-medium text-slate-400">{sys.computerName}</p>
           <p className="truncate">{sys.osName}</p>
           {platform === "windows" ? (
-            <p>Derleme {sys.build}</p>
+            <p>
+              {t("build")} {sys.build}
+            </p>
           ) : (
-            <p>Çekirdek {sys.build}</p>
+            <p>
+              {t("kernel")} {sys.build}
+            </p>
           )}
         </div>
       )}
@@ -140,7 +152,7 @@ export function Sidebar({
         <div ref={notesRef} className="contents">
           <button
             onClick={() => setNotesOpen(true)}
-            aria-label="Sürüm notları"
+            aria-label={t("releaseNotesLink")}
             className="mt-3 w-full rounded-xl border border-slate-800/80 bg-slate-900/40 px-3 py-2 text-left text-xs text-slate-500 transition-colors hover:border-slate-600 hover:text-slate-300"
           >
             v{appVersion}

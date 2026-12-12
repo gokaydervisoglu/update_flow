@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 /** Tek kaynağın tarama durumu. `count === null`: henüz hiç sonuç yok (taranmadı). */
 export interface SourceScan {
   count: number | null;
@@ -28,7 +29,7 @@ export function scanState(s: SourceScan): ScanState {
 /** Kartta gösterilecek değer. Hata hiçbir zaman sayı ya da "güncel" gibi gizlenmez. */
 export function countLabel(state: ScanState, count: number | null): string {
   if (state === "loading") return "…";
-  if (state === "failed") return "Taranamadı";
+  if (state === "failed") return t("scanFailed");
   if (state === "unscanned" || count === null) return "—";
   return String(count);
 }
@@ -52,18 +53,18 @@ export function cardTone(state: ScanState): CardTone {
  * `updatable`, "Tümünü Güncelle"nin kapsadığı paket sayısıdır.
  */
 export function headline(states: ScanState[], updatable: number): Headline {
-  if (states.includes("loading")) return { fresh: false, text: "Güncellemeler taranıyor…" };
+  if (states.includes("loading")) return { fresh: false, text: t("checkingForUpdates") };
 
   if (states.length > 0 && states.every((s) => s === "empty")) {
-    return { fresh: true, text: "Sistem güncel görünüyor." };
+    return { fresh: true, text: t("yourSystemAppearsUpToDate") };
   }
 
   const parts: string[] = [];
   const failed = states.filter((s) => s === "failed").length;
   const unscanned = states.filter((s) => s === "unscanned").length;
-  if (failed > 0) parts.push(`${failed} kaynak taranamadı.`);
-  if (unscanned > 0) parts.push(`${unscanned} kaynak henüz taranmadı.`);
-  if (updatable > 0) parts.push(`${updatable} bekleyen güncelleme bulundu.`);
+  if (failed > 0) parts.push(t("failedScans0", failed));
+  if (unscanned > 0) parts.push(t("sourcesNotYetScanned0", unscanned));
+  if (updatable > 0) parts.push(t("pendingUpdates0", updatable));
   // Tutarlı olmayan bir anlık görüntüde (kapsanan paket yok) mesaj boş kalmaz.
-  return { fresh: false, text: parts.length ? parts.join(" ") : "Tarama tamamlandı." };
+  return { fresh: false, text: parts.length ? parts.join(" ") : t("scanComplete") };
 }

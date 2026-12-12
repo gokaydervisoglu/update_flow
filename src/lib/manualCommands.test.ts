@@ -3,9 +3,9 @@ import { manualCommand } from "./manualCommands";
 
 describe("manualCommand", () => {
   it("apt: seçim yokken tümü, seçim olunca yalnız seçilenler", () => {
-    expect(manualCommand("apt", [])).toBe("sudo apt update && sudo apt upgrade");
+    expect(manualCommand("apt", [])).toBe("sudo apt-get update && sudo apt-get upgrade --no-remove --no-install-recommends --with-new-pkgs");
     expect(manualCommand("apt", ["curl", "vim"])).toBe(
-      "sudo apt update && sudo apt install --only-upgrade curl vim",
+      "sudo apt-get update && sudo apt-get install --no-remove --no-install-recommends --only-upgrade -- curl vim",
     );
   });
 
@@ -21,19 +21,19 @@ describe("manualCommand", () => {
 
   it("seçim sırası korunur; adlar aralarında bir boşlukla yan yana yazılır", () => {
     expect(manualCommand("apt", ["zsh", "curl", "vim"])).toBe(
-      "sudo apt update && sudo apt install --only-upgrade zsh curl vim",
+      "sudo apt-get update && sudo apt-get install --no-remove --no-install-recommends --only-upgrade -- zsh curl vim",
     );
     expect(manualCommand("snap", ["b", "a"])).toBe("sudo snap refresh b a");
   });
 
   it("windows-update seçimi yok sayar; komut hep aynıdır", () => {
-    expect(manualCommand("windows-update", [])).toBe("UsoClient StartInteractiveScan");
-    expect(manualCommand("windows-update", ["KB5001"])).toBe("UsoClient StartInteractiveScan");
+    expect(manualCommand("windows-update", [])).toBe("Start-Process ms-settings:windowsupdate");
+    expect(manualCommand("windows-update", ["KB5001"])).toBe("Start-Process ms-settings:windowsupdate");
   });
 
   it("güvenli olmayan ad Linux kaynaklarında (bash) tek tırnakla yazılır", () => {
     expect(manualCommand("apt", ["curl; rm -rf /"])).toBe(
-      "sudo apt update && sudo apt install --only-upgrade 'curl; rm -rf /'",
+      "sudo apt-get update && sudo apt-get install --no-remove --no-install-recommends --only-upgrade -- 'curl; rm -rf /'",
     );
     // Adın içindeki tek tırnak '\'' biçiminde kaçılır.
     expect(manualCommand("snap", ["it's"])).toBe("sudo snap refresh 'it'\\''s'");

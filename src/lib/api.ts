@@ -43,6 +43,9 @@ export async function appVersion(): Promise<string | null> {
 }
 
 export const api = {
+  setLanguage: (language: import("../i18n").Language) => invoke<void>("set_language", { language }),
+  diagnostics: (snapshot: import("../types").Snapshot) => invoke<import("../types").DiagnosticReport>("diagnostics", { snapshot }),
+  exportDiagnostics: (report: import("../types").DiagnosticReport) => invoke<string>("export_diagnostics", { report }),
   // ─── Windows ─────────────────────────────────────────────────────────────
   wingetVersion: () => invoke<string>("winget_version"),
   wingetListUpgrades: () => invoke<WingetPackage[]>("winget_list_upgrades"),
@@ -52,7 +55,7 @@ export const api = {
   cancelUpgrade: (force: boolean) => invoke<void>("cancel_upgrade", { force }),
   /** Mevcut paketi atlar, sıradakilere geçer (kuyruk durmaz). */
   skipPackage: () => invoke<void>("skip_package"),
-  /** Sahipsiz kalanlar dahil TÜM winget süreçlerini ağaçlarıyla sonlandırır. */
+  /** Yalnız etkin UpdateFlow kuyruğundaki winget tanıtıcısını sonlandırır. */
   killAllWinget: () => invoke<string>("kill_all_winget"),
   /** Paketi askıya alır (winget upgrade --all atlar). */
   wingetPinAdd: (id: string) => invoke<void>("winget_pin_add", { id }),
@@ -69,7 +72,7 @@ export const api = {
   skipListGet: () => invoke<SkipEntry[]>("skip_list_get"),
   launchNvidiaApp: () => invoke<string>("launch_nvidia_app"),
   windowsUpdatesScan: () => invoke<WindowsUpdateItem[]>("windows_updates_scan"),
-  windowsUpdateStartInstall: () => invoke<boolean>("windows_update_start_install"),
+  openNvidiaDownload: () => invoke<void>("open_nvidia_download"),
   openWindowsUpdateSettings: () => invoke<void>("open_windows_update_settings"),
   openAppInstallerStore: () => invoke<void>("open_app_installer_store"),
   gpuInfo: () => invoke<GpuInfo[]>("gpu_info"),
@@ -79,12 +82,17 @@ export const api = {
   // ÖNEMLİ: invoke komut adları Rust tarafındaki #[tauri::command] fonksiyon
   // adlarıyla BİREBİR olmalı — Tauri komutları fn adıyla kaydeder. Backend:
   // apt_*/snap_*/system_info_linux (src-tauri/src/linux/mod.rs).
+  linuxUpgradeAll: (apt: string[], snap: string[]) => invoke<UpgradeOutcome>("linux_upgrade_all", { apt, snap }),
+  linuxHealth: () => invoke<import("../types").LinuxHealth>("linux_health"),
   aptListUpgrades: () => invoke<AptPackage[]>("apt_list_upgrades"),
   aptSecurityCount: () => invoke<SecurityCount>("apt_security_count"),
   /** Boş liste → `apt upgrade` (tümü). pkexec ile şifre diyaloğu açar. */
   aptUpgrade: (pkgs: string[]) => invoke<UpgradeOutcome>("apt_upgrade", { pkgs }),
-  applicationListUpdates: () =>
-    invoke<LinuxApplicationUpdate[]>("application_list_updates"),
+  applicationListUpdates: (updates: AptPackage[]) =>
+    invoke<LinuxApplicationUpdate[]>("application_list_updates", { updates }),
+  developerScan: () => invoke<import("../types").DeveloperReport>("developer_scan"),
+  reviewRemoval: (id:string) => invoke<import("../types").DeveloperItem>("review_removal",{id}),
+  developerUpdate: (ids: string[], risk: boolean, removalConfirmation?: string) => invoke<string[]>("developer_update", { ids, risk, removalConfirmation }),
   snapList: () => invoke<SnapPackage[]>("snap_list"),
   /** Boş liste → `snap refresh` (tümü). pkexec ile şifre diyaloğu açar. */
   snapRefresh: (pkgs: string[]) => invoke<UpgradeOutcome>("snap_refresh", { pkgs }),

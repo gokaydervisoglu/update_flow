@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Copy, Terminal } from "lucide-react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
@@ -9,17 +10,16 @@ import { Button } from "./ui";
 const COPY_FEEDBACK_MS = 2000;
 
 /** Kaynağa göre açıklama satırı. */
-const DESCRIPTIONS: Record<ManualSource, string> = {
-  apt: "Bu komutu bir terminalde çalıştırın; şifreniz istenir.",
-  snap: "Bu komutu bir terminalde çalıştırın; şifreniz istenir.",
-  winget: "PowerShell veya Komut İstemi'nde çalıştırın.",
-  "windows-update":
-    "Windows Update taramasını başlatır; sonuçlar Ayarlar > Windows Update'te görünür.",
-};
+const descriptions = (): Record<ManualSource, string> => ({
+  apt: t("runInATerminalAndEnter"),
+  snap: t("runInATerminalAndEnter"),
+  winget: t("runInPowershellOrCommandPrompt"),
+  "windows-update": t("opensWindowsUpdateSettingsFromPowershell"),
+});
 
 /** Panoya yazar; başarılıysa `copied` iki saniye true kalır. Pano yazılamazsa
  *  hiçbir şey yapılmaz: "Kopyalandı" yanlışlıkla asla gösterilmez. */
-function useCopyFeedback() {
+export function useCopyFeedback() {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -79,8 +79,8 @@ export function ManualCommandButton({
 
   return (
     <div className="relative" ref={rootRef}>
-      <Button variant="ghost" onClick={() => setOpen((o) => !o)} aria-label="Komut">
-        <Terminal size={15} /> {label ?? "Komut"}
+      <Button variant="ghost" onClick={() => setOpen((o) => !o)} aria-label={t("command")}>
+        <Terminal size={15} /> {label ?? t("command")}
       </Button>
       {open && (
         <div className="absolute right-0 top-full z-20 mt-2 w-96 rounded-xl border border-slate-700 bg-slate-900 p-3 shadow-2xl shadow-black/50">
@@ -95,14 +95,14 @@ export function ManualCommandButton({
                 onClick={() => void copy(command)}
               >
                 {copied ? <Check size={13} /> : <Copy size={13} />}
-                {copied ? "Kopyalandı" : "Kopyala"}
+                {copied ? t("copied") : t("copy")}
               </Button>
             </span>
             <span className="text-xs text-slate-500">
-              {selection.length === 0 ? "Tüm paketler" : `Seçili ${selection.length} paket`}
+              {selection.length === 0 ? t("allPackages") : t("selectedPackages0", selection.length)}
             </span>
           </div>
-          <p className="mt-2 text-xs text-slate-400">{DESCRIPTIONS[source]}</p>
+          <p className="mt-2 text-xs text-slate-400">{descriptions()[source]}</p>
         </div>
       )}
     </div>
@@ -120,12 +120,12 @@ export function CopyCommandIcon({ source, name }: { source: ManualSource; name: 
     <button
       type="button"
       onClick={() => void copy(manualCommand(source, [name]))}
-      aria-label="Terminal komutunu kopyala"
-      title="Terminal komutunu kopyala"
+      aria-label={t("copyTerminalCommand")}
+      title={t("copyTerminalCommand")}
       className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-slate-500 transition-colors hover:text-indigo-300"
     >
       {copied ? <Check size={14} className="text-emerald-400" /> : <Terminal size={14} />}
-      {copied && <span className="text-xs text-emerald-400">Kopyalandı</span>}
+      {copied && <span className="text-xs text-emerald-400">{t("copied")}</span>}
     </button>
   );
 }

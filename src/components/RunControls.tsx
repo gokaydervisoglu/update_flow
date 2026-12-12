@@ -1,13 +1,6 @@
+import { t } from "../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Loader2,
-  OctagonX,
-  CheckCircle2,
-  XCircle,
-  Clock,
-  Ban,
-  SkipForward,
-} from "lucide-react";
+import { Loader2, OctagonX, CheckCircle2, XCircle, Clock, Ban, SkipForward } from "lucide-react";
 import { useStore } from "../store";
 import { Badge, Button } from "./ui";
 import { useEscape } from "../lib/useEscape";
@@ -16,7 +9,7 @@ import type { PkgRunState } from "../types";
 /** Güncelleme sürerken görünen kademeli iptal butonu. Menü açıkken Esc ve
  *  menünün dışına basma kapatır (D5.6). */
 export function CancelButton() {
-  const { upgrading, cancelling, cancel, killWinget } = useStore();
+  const { upgrading, cancelling, cancel } = useStore();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const closeMenu = useCallback(() => setOpen(false), []);
@@ -42,12 +35,8 @@ export function CancelButton() {
 
   return (
     <div className="relative" ref={rootRef}>
-      <Button
-        variant="danger"
-        busy={cancelling}
-        onClick={() => setOpen((o) => !o)}
-      >
-        <OctagonX size={15} /> İptal
+      <Button variant="danger" busy={cancelling} onClick={() => setOpen((o) => !o)}>
+        <OctagonX size={15} /> {t("cancelQueue")}
       </Button>
       {open && !cancelling && (
         <div className="absolute right-0 top-full z-20 mt-2 w-80 rounded-xl border border-slate-700 bg-slate-900 p-1.5 shadow-2xl shadow-black/50">
@@ -59,11 +48,9 @@ export function CancelButton() {
             className="w-full rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-slate-800"
           >
             <p className="text-sm font-medium text-slate-200">
-              Sırayı durdur <span className="text-emerald-400">(önerilen)</span>
+              {t("stopQueue")} <span className="text-emerald-400">{t("recommended")}</span>
             </p>
-            <p className="mt-0.5 text-xs text-slate-400">
-              Mevcut paketin kurulumu tamamlanır, sıradakiler başlamaz.
-            </p>
+            <p className="mt-0.5 text-xs text-slate-400">{t("finishTheCurrentPackageAndSkip")}</p>
           </button>
           <button
             onClick={() => {
@@ -72,25 +59,8 @@ export function CancelButton() {
             }}
             className="w-full rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-rose-500/10"
           >
-            <p className="text-sm font-medium text-rose-300">Zorla durdur</p>
-            <p className="mt-0.5 text-xs text-slate-400">
-              Aktif kurulum hemen kesilir; o paket yarım kalabilir.
-            </p>
-          </button>
-          <button
-            onClick={() => {
-              setOpen(false);
-              void killWinget();
-            }}
-            className="w-full rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-rose-500/10"
-          >
-            <p className="text-sm font-medium text-rose-300">
-              Tümünü durdur (winget'i kapat)
-            </p>
-            <p className="mt-0.5 text-xs text-slate-400">
-              Sistemdeki bütün winget süreçleri, başlattıkları kurulumlarla
-              birlikte sonlandırılır.
-            </p>
+            <p className="text-sm font-medium text-rose-300">{t("forceStopAction")}</p>
+            <p className="mt-0.5 text-xs text-slate-400">{t("forceWarning")}</p>
           </button>
         </div>
       )}
@@ -104,19 +74,17 @@ export function SkipButton() {
   if (!upgrading) return null;
   return (
     <Button variant="ghost" onClick={() => void skipPackage()}>
-      <SkipForward size={15} /> Atla
+      <SkipForward size={15} /> {t("skip")}
     </Button>
   );
 }
 
-/**
- * Sistemdeki tüm winget süreçlerini durduran bağımsız buton. Güncelleme
- * sürmüyorken de görünür — önceki oturumdan arkada kalmış winget'leri
- * temizlemek için.
- */
+/** Günlükte yalnız etkin UpdateFlow kuyruğu için sunulur. */
 export function KillWingetButton() {
-  const { killWinget, cancelling } = useStore();
+  const { killWinget, upgrading } = useStore();
   const [busy, setBusy] = useState(false);
+
+  if (!upgrading) return null;
 
   const run = async () => {
     setBusy(true);
@@ -130,11 +98,11 @@ export function KillWingetButton() {
   return (
     <Button
       variant="ghost"
-      busy={busy || cancelling}
+      busy={busy}
       onClick={run}
-      title="Sistemdeki tüm winget süreçlerini (sahipsiz kalanlar dahil) süreç ağaçlarıyla birlikte sonlandırır."
+      title={t("stopTheActiveUpdateflowWingetProcess")}
     >
-      <OctagonX size={15} className="text-rose-400" /> Zorla Durdur
+      <OctagonX size={15} className="text-rose-400" /> {t("forceStop")}
     </Button>
   );
 }
@@ -145,38 +113,39 @@ export function PkgStatusBadge({ state }: { state: PkgRunState }) {
     case "queued":
       return (
         <Badge>
-          <Clock size={11} className="mr-1" /> Sırada
+          <Clock size={11} className="mr-1" /> {t("queued")}
         </Badge>
       );
     case "running":
       return (
         <Badge tone="violet">
           <Loader2 size={11} className="mr-1 animate-spin" />
-          Güncelleniyor{state.percent !== undefined ? ` %${state.percent}` : "…"}
+          {t("updating")}
+          {state.percent !== undefined ? ` %${state.percent}` : "…"}
         </Badge>
       );
     case "success":
       return (
         <Badge tone="green">
-          <CheckCircle2 size={11} className="mr-1" /> Güncellendi
+          <CheckCircle2 size={11} className="mr-1" /> {t("statusUpdated")}
         </Badge>
       );
     case "failed":
       return (
         <Badge tone="rose">
-          <XCircle size={11} className="mr-1" /> Başarısız
+          <XCircle size={11} className="mr-1" /> {t("statusFailed")}
         </Badge>
       );
     case "cancelled":
       return (
         <Badge tone="amber">
-          <Ban size={11} className="mr-1" /> İptal edildi
+          <Ban size={11} className="mr-1" /> {t("statusCancelled")}
         </Badge>
       );
     case "skipped":
       return (
         <Badge tone="amber">
-          <SkipForward size={11} className="mr-1" /> Atlandı
+          <SkipForward size={11} className="mr-1" /> {t("statusSkipped")}
         </Badge>
       );
   }

@@ -15,6 +15,33 @@ pub struct WingetPackage {
     pub icon_path: String,
 }
 
+pub fn version_pair(text: &str) -> Option<(u32, u32)> {
+    let raw = text.trim().strip_prefix('v').unwrap_or(text.trim());
+    let raw = raw.split('-').next()?;
+    let mut parts = raw.split('.');
+    let pair = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+    parts.all(|n| n.parse::<u32>().is_ok()).then_some(pair)
+}
+
+pub fn common_args(version: (u32, u32)) -> &'static [&'static str] {
+    if version >= (1, 6) {
+        &["--accept-source-agreements", "--disable-interactivity"]
+    } else {
+        &["--accept-source-agreements"]
+    }
+}
+
+pub fn unpinned(ids: Vec<String>, pins: &[String]) -> Vec<String> {
+    let excluded: HashSet<_> = pins.iter().map(|p| p.to_ascii_lowercase()).collect();
+    let mut seen = HashSet::new();
+    ids.into_iter()
+        .filter(|id| {
+            let key = id.to_ascii_lowercase();
+            !excluded.contains(&key) && seen.insert(key)
+        })
+        .collect()
+}
+
 /// `winget upgrade` tablo çıktısını ayrıştırır.
 ///
 /// winget çıktısı yerelleştirilmiş olduğundan (İngilizce "Name Id Version…",
@@ -104,6 +131,31 @@ fn parse_row(row: &[char], cols: &[usize]) -> Option<WingetPackage> {
         }
     };
 
+    // Uzun adlar ve geniş Unicode karakterleri sütunları kaydırabilir.
+    // Belirsiz satırları tahmin etmek yerine yalnız bilinen kaynakları sağdan çöz.
+    let text: String = row.iter().collect();
+    let fields: Vec<_> = text.split_whitespace().collect();
+    if cols.len() >= 5 && fields.len() >= 5 && matches!(fields.last(), Some(&"winget" | &"msstore"))
+    {
+        let n = fields.len();
+        let id = fields[n - 4];
+        if id.contains('…') || id.ends_with("...") {
+            return None;
+        }
+        if is_valid_winget_id(id)
+            && (id.contains('.') || fields[n - 1] == "msstore")
+            && fields[n - 2].chars().any(|c| c.is_ascii_digit())
+        {
+            return Some(WingetPackage {
+                name: fields[..n - 4].join(" "),
+                id: id.into(),
+                version: fields[n - 3].into(),
+                available: fields[n - 2].into(),
+                source: fields[n - 1].into(),
+                icon_path: String::new(),
+            });
+        }
+    }
     let name = get(0);
     let id = get(1);
     let version = get(2);
@@ -111,7 +163,8 @@ fn parse_row(row: &[char], cols: &[usize]) -> Option<WingetPackage> {
     let source = get(4);
 
     // Kimliği veya yeni sürümü olmayan satırlar tablo verisi değildir
-    if id.is_empty() || available.is_empty() || id.contains(' ') {
+    if !is_valid_winget_id(&id) || available.is_empty() || id.contains('…') || id.ends_with("...")
+    {
         return None;
     }
 
@@ -224,11 +277,9 @@ pub fn extract_percent(line: &str) -> Option<u8> {
 /// Git.Git                   2.43.0
 /// ```
 ///
-/// Yerelleştirilmiş olduğundan ("Id" / "Kimlik") başlık adına değil yapıya
-/// güveniriz: `-----` ayraç satırının üstündeki başlıktan sütun başlangıçları
-/// bulunur. Pin listesinde ilk sütun ID'dir (upgrade tablosundaki gibi Ad değil).
-/// Askıdaki paket yoksa winget bilgi mesajı basar; bu durumda boş vektör döner.
-pub fn parse_pin_list(output: &str) -> Vec<String> {
+/// Eski çıktıda ilk, yeni çıktıda genellikle ikinci sütun kimliktir.
+/// Bir kimlik bile eksikse diğer paketleri yanlışlıkla güncelleme.
+pub fn parse_pin_list(output: &str) -> Result<Vec<String>, String> {
     let lines: Vec<Vec<char>> = output
         .lines()
         .map(|l| {
@@ -246,8 +297,16 @@ pub fn parse_pin_list(output: &str) -> Vec<String> {
             let header = &lines[i - 1];
             let cols = column_starts(header);
             if !cols.is_empty() {
-                let id_col = cols[0];
-                let id_end = cols.get(1).copied();
+                let index = cols
+                    .iter()
+                    .enumerate()
+                    .position(|(n, start)| {
+                        let h = slice(header, *start, cols.get(n + 1).copied());
+                        h.eq_ignore_ascii_case("id") || h.eq_ignore_ascii_case("kimlik")
+                    })
+                    .unwrap_or(if cols.len() >= 4 { 1 } else { 0 });
+                let id_col = cols[index];
+                let id_end = cols.get(index + 1).copied();
                 let mut j = i + 1;
                 while j < lines.len() {
                     let row = &lines[j];
@@ -258,8 +317,14 @@ pub fn parse_pin_list(output: &str) -> Vec<String> {
                     // Geçerli winget ID'si: boş değil, boşluk içermiyor
                     // (Publisher.App biçimi) ve nokta içeriyor. Özet/bilgi
                     // satırlarını ("2 pinned packages.") ele.
-                    if !id.is_empty() && !id.contains(' ') && id.contains('.') {
+                    if is_valid_winget_id(&id) && !id.contains('…') && !id.ends_with("...") {
                         ids.push(id);
+                    } else if row.len() > id_end.unwrap_or(usize::MAX) || id.contains('…') {
+                        return Err(crate::local(
+                            "Askıdaki bir paket kimliği eksik veya kesilmiş.",
+                            "A pinned package ID is missing or truncated.",
+                        )
+                        .into());
                     }
                     j += 1;
                 }
@@ -270,7 +335,7 @@ pub fn parse_pin_list(output: &str) -> Vec<String> {
         i += 1;
     }
 
-    ids
+    Ok(ids)
 }
 
 /// winget paket kimliğinin komut satırı argümanı olarak güvenli olduğunu doğrular.
@@ -284,13 +349,17 @@ pub fn is_valid_winget_id(id: &str) -> bool {
         && !id.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
-/// Liste taramasının başarısız sayılıp sayılmayacağı.
-///
-/// winget "güncelleme yok" durumunda sürümüne göre sıfır olmayan çıkış kodu
-/// verebilir. Bu yüzden tarama yalnız stderr'e hata yazılmış ve hiç paket
-/// çözümlenememişse başarısız sayılır; kısmi sonuç varsa elde olan kullanılır.
-pub fn is_failed_scan(success: bool, stderr: &str, parsed_count: usize) -> bool {
-    !success && parsed_count == 0 && !stderr.trim().is_empty()
+/// WinGet hataları stdout'a da yazabilir. Yalnız belgelenmiş boş sonuç
+/// kodlarını kabul et. HRESULT Windows'ta i32 olarak döner.
+/// https://github.com/microsoft/winget-cli/blob/master/doc/windows/package-manager/winget/returnCodes.md
+pub fn is_failed_scan(code: Option<i32>, stderr: &str) -> bool {
+    const NO_PACKAGES: u32 = 0x8A150014;
+    const NO_APPLICABLE_UPDATE: u32 = 0x8A15002B;
+    match code.map(|c| c as u32) {
+        Some(0) => false,
+        Some(NO_PACKAGES | NO_APPLICABLE_UPDATE) => !stderr.trim().is_empty(),
+        _ => true,
+    }
 }
 
 /// `ProgramFiles\WindowsApps` içinden gelen dizin listesini `Microsoft.DesktopAppInstaller_`
@@ -331,7 +400,12 @@ pub fn collect_winget_candidates(
     push_unique(PathBuf::from("winget"));
 
     if let Some(local) = local_app_data {
-        push_unique(local.join("Microsoft").join("WindowsApps").join("winget.exe"));
+        push_unique(
+            local
+                .join("Microsoft")
+                .join("WindowsApps")
+                .join("winget.exe"),
+        );
     }
 
     if let Some(profile) = user_profile {
@@ -365,35 +439,60 @@ pub fn collect_winget_candidates(
 /// `winget` yoklaması başarısız olduğunda nedenine göre açık hata metni üretir.
 /// Diskte en az bir aday mevcut olup başlatılamadıysa "bulunamadı" yerine gerçek
 /// çalıştırma hatasını döndürür.
-pub fn format_winget_probe_error(
-    found_on_disk: bool,
-    last_exec_error: Option<&str>,
-) -> String {
+pub fn format_winget_probe_error(found_on_disk: bool, last_exec_error: Option<&str>) -> String {
     if found_on_disk {
         let detail = last_exec_error
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .unwrap_or("bilinmeyen çalıştırma hatası");
-        return format!(
-            "winget bulundu ancak çalıştırılamadı: {detail}\n\
-             App Installer'ı onarmayı veya yeniden kurmayı deneyin."
+            .unwrap_or(crate::local(
+                "bilinmeyen çalıştırma hatası",
+                "unknown execution error",
+            ));
+        return local_format!("winget bulundu ancak çalıştırılamadı: {detail}\n\
+             App Installer'ı onarmayı veya yeniden kurmayı deneyin.", "WinGet was found but failed to start: {detail}\nTry repairing or reinstalling App Installer."
         );
     }
     if let Some(detail) = last_exec_error.map(str::trim).filter(|s| !s.is_empty()) {
-        return format!(
-            "winget (App Installer) çalıştırılamadı: {detail}\n\
-             Microsoft Store'dan 'App Installer' uygulamasını yükleyin veya onarın."
+        return local_format!("winget (App Installer) çalıştırılamadı: {detail}\n\
+             Microsoft Store'dan 'App Installer' uygulamasını yükleyin veya onarın.", "Could not start WinGet (App Installer): {detail}\nInstall or repair App Installer in Microsoft Store."
         );
     }
-    "winget (App Installer) bu bilgisayarda bulunamadı.\n\
+    crate::local("winget (App Installer) bu bilgisayarda bulunamadı.\n\
      Windows 11'de yerleşik gelir. Microsoft Store'dan 'App Installer'\n\
-     uygulamasını yükleyin veya onarın."
+     uygulamasını yükleyin veya onarın.", "WinGet (App Installer) was not found. It comes with Windows 11. Install or repair App Installer in Microsoft Store.")
         .to_string()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn truncated_pin_blocks_queue() {
+        assert!(parse_pin_list("Id             Version\n-----------------------\nGit.Git        1.0\nPublisher…     2.0").is_err());
+    }
+    #[test]
+    fn versions_and_queue() {
+        assert_eq!(version_pair("v1.10.320-preview"), Some((1, 10)));
+        assert_eq!(version_pair("broken"), None);
+        assert!(!common_args((1, 3)).contains(&"--disable-interactivity"));
+        assert!(common_args((1, 10)).contains(&"--disable-interactivity"));
+        assert_eq!(
+            unpinned(
+                vec!["Git.Git".into(), "A.B".into(), "a.b".into()],
+                &["git.git".into()]
+            ),
+            vec!["A.B"]
+        );
+    }
+    #[test]
+    fn shifted_table_and_named_pin_column() {
+        let data="Name      Id        Version Available Source\n--------------------------------------------------\nA long application name Üç Test.App 1.0 2.0 winget\nAnother   Test.Trunc… 2 3 winget";
+        let rows = parse_upgrade_table(data);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, "Test.App");
+        assert_eq!(parse_pin_list("Name      Id        Version Source Pin\n--------------------------------------------------\nGit       Git.Git   2.1     winget Pin").unwrap(),vec!["Git.Git"]);
+    }
 
     const SAMPLE_EN: &str = "\
 Name                       Id                          Version      Available    Source
@@ -437,7 +536,10 @@ Discord             Discord.Discord    1.0.9151  1.0.9155       winget
 
     #[test]
     fn strips_ansi_sequences() {
-        assert_eq!(strip_ansi("\u{1b}[32mFound\u{1b}[0m Firefox"), "Found Firefox");
+        assert_eq!(
+            strip_ansi("\u{1b}[32mFound\u{1b}[0m Firefox"),
+            "Found Firefox"
+        );
         assert_eq!(strip_ansi("\u{1b}[KMozilla Firefox"), "Mozilla Firefox");
         assert_eq!(strip_ansi("temiz satır"), "temiz satır");
         assert_eq!(strip_ansi("\u{1b}]0;başlık\u{07}kalan"), "kalan");
@@ -496,20 +598,20 @@ Discord.Discord           1.0.9155";
 
     #[test]
     fn parses_pin_list_english() {
-        let ids = parse_pin_list(PIN_SAMPLE_EN);
+        let ids = parse_pin_list(PIN_SAMPLE_EN).unwrap();
         assert_eq!(ids, vec!["Microsoft.Edge", "Git.Git", "Mozilla.Firefox"]);
     }
 
     #[test]
     fn parses_pin_list_turkish() {
-        let ids = parse_pin_list(PIN_SAMPLE_TR);
+        let ids = parse_pin_list(PIN_SAMPLE_TR).unwrap();
         assert_eq!(ids, vec!["Microsoft.Edge", "Discord.Discord"]);
     }
 
     #[test]
     fn pin_list_empty_when_no_pins() {
-        assert!(parse_pin_list(PIN_NONE).is_empty());
-        assert!(parse_pin_list("").is_empty());
+        assert!(parse_pin_list(PIN_NONE).unwrap().is_empty());
+        assert!(parse_pin_list("").unwrap().is_empty());
     }
 
     #[test]
@@ -520,7 +622,7 @@ Id                        Version
 ----------------------------------------------------
 Microsoft.Edge            120.0.2210.91
 2 pinned packages.";
-        let ids = parse_pin_list(sample);
+        let ids = parse_pin_list(sample).unwrap();
         assert_eq!(ids, vec!["Microsoft.Edge"]);
     }
 
@@ -544,23 +646,27 @@ Microsoft.Edge            120.0.2210.91
 
     #[test]
     fn scan_is_not_failed_when_process_succeeded() {
-        assert!(!is_failed_scan(true, "uyarı", 0));
+        assert!(!is_failed_scan(Some(0), "uyarı"));
     }
 
     #[test]
-    fn scan_is_not_failed_without_stderr_even_on_nonzero_exit() {
-        // "Güncelleme yok" durumu: çıkış kodu sıfır olmayabilir, stderr boş.
-        assert!(!is_failed_scan(false, "  \n", 0));
+    fn only_known_empty_result_codes_are_accepted() {
+        for code in [-1978335212, -1978335189] {
+            assert!(!is_failed_scan(Some(code), "  \n"));
+            assert!(is_failed_scan(Some(code), "kaynak açılamadı"));
+        }
     }
 
     #[test]
-    fn scan_is_failed_on_nonzero_exit_with_stderr_and_no_packages() {
-        assert!(is_failed_scan(false, "winget: kaynak açılamadı", 0));
+    fn silent_failure_or_missing_exit_status_is_not_an_empty_scan() {
+        assert!(is_failed_scan(Some(1), ""));
+        assert!(is_failed_scan(Some(-1), " "));
+        assert!(is_failed_scan(None, ""));
     }
 
     #[test]
-    fn partial_results_are_kept() {
-        assert!(!is_failed_scan(false, "bir kaynak açılamadı", 3));
+    fn scan_is_failed_on_nonzero_exit_with_stderr() {
+        assert!(is_failed_scan(Some(1), "winget: kaynak açılamadı"));
     }
 
     // ── winget aday toplama ve hata sınıflandırma testleri ──────────────────
@@ -585,10 +691,8 @@ Microsoft.Edge            120.0.2210.91
 
     #[test]
     fn collect_winget_candidates_deduplicates_and_reads_appx_dirs() {
-        let base = std::env::temp_dir().join(format!(
-            "updateflow_winget_test_{}",
-            std::process::id()
-        ));
+        let base =
+            std::env::temp_dir().join(format!("updateflow_winget_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let local = base.join("User").join("AppData").join("Local");
         let profile = base.join("User");
@@ -602,11 +706,11 @@ Microsoft.Edge            120.0.2210.91
         // İlk aday her zaman PATH'teki "winget"
         assert_eq!(candidates[0], PathBuf::from("winget"));
         // local ve profile aynı WindowsApps\winget.exe'ye çıktığı için tekilleştirilir
-        let user_alias = local.join("Microsoft").join("WindowsApps").join("winget.exe");
-        assert_eq!(
-            candidates.iter().filter(|p| *p == &user_alias).count(),
-            1
-        );
+        let user_alias = local
+            .join("Microsoft")
+            .join("WindowsApps")
+            .join("winget.exe");
+        assert_eq!(candidates.iter().filter(|p| *p == &user_alias).count(), 1);
         // En yeni AppInstaller paketi önce gelmeli
         assert_eq!(
             candidates,

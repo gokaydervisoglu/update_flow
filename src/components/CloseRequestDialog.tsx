@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { useStore } from "../store";
 import { useEscape } from "../lib/useEscape";
 import { Button } from "./ui";
@@ -8,7 +9,7 @@ import { Button } from "./ui";
  * seçenek beklemektir: odak "Bekleyeceğim" düğmesindedir, Esc de onu seçer.
  */
 export function CloseRequestDialog() {
-  const { closeRequested, dismissCloseRequest, confirmCloseRequest } = useStore();
+  const { platform, closeRequested, dismissCloseRequest, confirmCloseRequest } = useStore();
   // Kancalar erken dönüşten önce çağrılır.
   useEscape(closeRequested, dismissCloseRequest);
 
@@ -24,17 +25,19 @@ export function CloseRequestDialog() {
         className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl"
       >
         <h2 id="close-request-title" className="text-lg font-semibold text-white">
-          Güncelleme sürüyor
+          {t("updateInProgress")}
         </h2>
         <p id="close-request-body" className="mt-2 text-sm text-slate-400">
-          Şimdi çıkarsanız yarım kalabilir.
+          {platform === "linux"
+            ? t("aptAndSnapJobsHandedTo")
+            : t("exitingNowCouldInterruptTheUpdate")}
         </p>
         <div className="mt-6 flex justify-end gap-2">
           <Button variant="ghost" onClick={() => void confirmCloseRequest()}>
-            Yine de çık
+            {t("exitAnyway")}
           </Button>
           <Button autoFocus onClick={dismissCloseRequest}>
-            Bekleyeceğim
+            {t("wait")}
           </Button>
         </div>
       </div>

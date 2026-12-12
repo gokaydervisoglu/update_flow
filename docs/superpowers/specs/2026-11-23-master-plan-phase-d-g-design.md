@@ -1,3 +1,5 @@
+> **Tarihsel tasarım, 12 Aralık 2026 güncellemesi.** Güncel sıralama [yol haritasında](../../../ROADMAP.md). Yeni E geliştirici araçlarını kapsıyor. Buradaki E, F ve G sırasıyla F, G ve H oldu. Linux durdurma iptal edildi. Otomatik onarım onaylanmadı.
+
 # UpdateFlow — İkinci Dalga Master Planı (Faz D–G)
 
 **Tarih:** 2026-11-23

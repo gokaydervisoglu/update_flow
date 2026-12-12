@@ -1,8 +1,67 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static ENGLISH: AtomicBool = AtomicBool::new(false);
+
+fn local(tr: &'static str, en: &'static str) -> &'static str {
+    if ENGLISH.load(Ordering::Relaxed) {
+        en
+    } else {
+        tr
+    }
+}
+
+// Rust her iki dildeki biçim dizelerini ve parametreleri derlerken denetler.
+macro_rules! local_format {
+    ($tr:literal, $en:literal $(, $arg:expr)* $(,)?) => {{
+        if crate::ENGLISH.load(std::sync::atomic::Ordering::Relaxed) {
+            format!($en $(, $arg)*)
+        } else {
+            format!($tr $(, $arg)*)
+        }
+    }};
+}
+
+#[cfg(windows)]
+struct TrayLabels(MenuItem<tauri::Wry>, MenuItem<tauri::Wry>);
+
+#[tauri::command]
+fn set_language(app: tauri::AppHandle, language: String) -> Result<(), String> {
+    let english = match language.as_str() {
+        "en" => true,
+        "tr" => false,
+        _ => return Err("Unsupported language".into()),
+    };
+    ENGLISH.store(english, Ordering::Relaxed);
+    let title = local(
+        "UpdateFlow — Güncelleme Merkezi",
+        "UpdateFlow — Update Center",
+    );
+    if let Some(window) = app.get_webview_window("main") {
+        window.set_title(title).map_err(|e| e.to_string())?;
+    }
+    #[cfg(windows)]
+    if let Some(labels) = app.try_state::<TrayLabels>() {
+        labels
+            .0
+            .set_text(local("Göster", "Show"))
+            .map_err(|e| e.to_string())?;
+        labels
+            .1
+            .set_text(local("Tamamen Çık", "Quit"))
+            .map_err(|e| e.to_string())?;
+        if let Some(tray) = app.tray_by_id("main") {
+            tray.set_tooltip(Some(title)).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+mod diagnostics;
 mod process;
 
 // Aşağıdaki üç modül Linux'ta ya hiç çağrılmıyor ya da kısmen çağrılıyor:
 // icons/winget yalnız Windows komutları tarafından, skip_list'in kısayol
-// işlevleri de öyle (Linux atlama listesi Faz G'de gelir). Saf kod iki
+// işlevleri de öyle. Saf kod iki
 // platformda da derlenip test edilsin diye kapatmıyor, "never used"
 // uyarısını yalnız Linux'ta susuyoruz; Windows'da nitelik etkisizdir.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -15,6 +74,8 @@ mod winget;
 // Windows'a özel süreç ve COM kodu yalnızca Windows derlemelerine girer.
 #[cfg(windows)]
 mod commands;
+#[cfg(any(windows, all(test, unix)))]
+mod owned_child;
 #[cfg(windows)]
 mod powershell;
 
@@ -59,9 +120,10 @@ fn request_exit(app: &tauri::AppHandle) {
 pub fn run() {
     // Tek örnek: ikinci kopya açılırsa kapanır ve mevcut pencere öne gelir.
     // Eklentinin ilk kaydedilen eklenti olması gerekir.
-    let mut builder = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(
-        |app, _argv, _cwd| show_main_window(app),
-    ));
+    let mut builder =
+        tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            show_main_window(app)
+        }));
 
     builder = builder
         // Platform tespiti (frontend @tauri-apps/plugin-os).
@@ -74,7 +136,13 @@ pub fn run() {
     // v0.2.0: winget güncelleme durumu — iptal/süreç yönetimi için paylaşılan state.
     #[cfg(windows)]
     {
-        builder = builder.manage(commands::UpgradeState::default());
+        builder = builder
+            .plugin(
+                tauri_plugin_opener::Builder::new()
+                    .open_js_links_on_click(false)
+                    .build(),
+            )
+            .manage(commands::UpgradeState::default());
     }
 
     // Her platformda tam olarak bir invoke_handler çağrısı. Tauri ikinci
@@ -84,6 +152,9 @@ pub fn run() {
     let mut builder = builder.invoke_handler(tauri::generate_handler![
         // ── Ortak ──
         exit_app,
+        set_language,
+        diagnostics::diagnostics,
+        diagnostics::export_diagnostics,
         skip_list::skip_list_add,
         skip_list::skip_list_remove,
         skip_list::skip_list_get,
@@ -99,7 +170,7 @@ pub fn run() {
         commands::winget_pin_list,
         commands::launch_nvidia_app,
         commands::windows_updates_scan,
-        commands::windows_update_start_install,
+        commands::open_nvidia_download,
         commands::open_windows_update_settings,
         commands::open_app_installer_store,
         commands::gpu_info,
@@ -111,6 +182,9 @@ pub fn run() {
     let builder = builder.invoke_handler(tauri::generate_handler![
         // ── Ortak ──
         exit_app,
+        set_language,
+        diagnostics::diagnostics,
+        diagnostics::export_diagnostics,
         skip_list::skip_list_add,
         skip_list::skip_list_remove,
         skip_list::skip_list_get,
@@ -118,9 +192,14 @@ pub fn run() {
         linux::apt_list_upgrades,
         linux::apt_security_count,
         linux::apt_upgrade,
+        linux::linux_upgrade_all,
+        linux::linux_health,
         linux::application_list_updates,
         linux::snap_list,
         linux::snap_refresh,
+        linux::developer::developer_scan,
+        linux::developer::review_removal,
+        linux::developer::developer_update,
         linux::system_info_linux,
     ]);
 
@@ -146,6 +225,7 @@ pub fn run() {
                     return Ok(());
                 }
             };
+            app.manage(TrayLabels(show_item, quit_item));
             let tray = TrayIconBuilder::with_id("main")
                 .icon(icon)
                 .tooltip("UpdateFlow — Güncelleme Merkezi")
@@ -215,7 +295,7 @@ pub fn run() {
             #[cfg(windows)]
             if let tauri::RunEvent::Exit = event {
                 if let Some(state) = app_handle.try_state::<commands::UpgradeState>() {
-                    commands::kill_active_child(&state);
+                    let _ = state.stop(false);
                 }
             }
         });

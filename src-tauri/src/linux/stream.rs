@@ -160,13 +160,21 @@ fn stream_with(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("{program} başlatılamadı: {e}"))?;
+        .map_err(|e| {
+            local_format!(
+                "{program} başlatılamadı: {e}",
+                "Could not start {program}: {e}"
+            )
+        })?;
 
     let (stdout, stderr) = match (child.stdout.take(), child.stderr.take()) {
         (Some(stdout), Some(stderr)) => (stdout, stderr),
         _ => {
             stop(&mut child);
-            return Err(format!("{program} çıktısı okunamadı"));
+            return Err(local_format!(
+                "{program} çıktısı okunamadı",
+                "Could not read output from {program}"
+            ));
         }
     };
 
@@ -179,8 +187,9 @@ fn stream_with(
             let _ = tx.send(StdoutEvent::Line(line, kind));
         });
         if let Err(e) = result {
-            let _ = tx.send(StdoutEvent::Failed(format!(
-                "{stdout_name} çıktısı okunamadı: {e}"
+            let _ = tx.send(StdoutEvent::Failed(local_format!(
+                "{stdout_name} çıktısı okunamadı: {e}",
+                "Could not read output from {stdout_name}: {e}"
             )));
         }
     });
@@ -339,7 +348,10 @@ mod tests {
             lines(&mut s, "[███░░] kuruluyor\n"),
             vec![("[███░░] kuruluyor".to_string(), "progress")]
         );
-        assert_eq!(lines(&mut s, "✔ bitti\n"), vec![("✔ bitti".to_string(), "info")]);
+        assert_eq!(
+            lines(&mut s, "✔ bitti\n"),
+            vec![("✔ bitti".to_string(), "info")]
+        );
     }
 
     #[test]
@@ -369,10 +381,7 @@ mod tests {
     fn joins_line_split_across_chunks() {
         let mut s = LineSplitter::new();
         assert!(lines(&mut s, "ab").is_empty());
-        assert_eq!(
-            lines(&mut s, "cd\n"),
-            vec![("abcd".to_string(), "info")]
-        );
+        assert_eq!(lines(&mut s, "cd\n"), vec![("abcd".to_string(), "info")]);
         // `\r\n` tek satır sonudur: ikinci bayt boş satır üretmez.
         assert!(lines(&mut s, "ef\r").len() == 1);
         assert!(lines(&mut s, "\n").is_empty());
@@ -535,8 +544,14 @@ mod tests {
     fn stream_drops_stderr_written_after_it_returned() {
         // Boruyu tutan torun süreç, akış bittikten sonra stderr'e yazar.
         let dir = std::env::temp_dir();
-        let flag = dir.join(format!("updateflow-stream-late-{}.flag", std::process::id()));
-        let done = dir.join(format!("updateflow-stream-late-{}.done", std::process::id()));
+        let flag = dir.join(format!(
+            "updateflow-stream-late-{}.flag",
+            std::process::id()
+        ));
+        let done = dir.join(format!(
+            "updateflow-stream-late-{}.done",
+            std::process::id()
+        ));
         let _ = std::fs::remove_file(&flag);
         let _ = std::fs::remove_file(&done);
         let script = format!(
@@ -575,8 +590,8 @@ mod tests {
             "sh çıktısı okunamadı: deneme".to_string(),
         ))
         .unwrap();
-        let err = drain_stdout(&mut child, "sh", &rx, |_, _| {}, Duration::from_secs(1))
-            .unwrap_err();
+        let err =
+            drain_stdout(&mut child, "sh", &rx, |_, _| {}, Duration::from_secs(1)).unwrap_err();
         assert_eq!(err, "sh çıktısı okunamadı: deneme");
         assert!(
             child.try_wait().unwrap().is_some(),

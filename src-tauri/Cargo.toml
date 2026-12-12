@@ -1,6 +1,6 @@
 [package]
 name = "updateflow"
-version = "0.6.1"
+version = "0.13.0"
 description = "Modern güncelleme merkezi — Windows (winget, Windows Update, GPU) ve Linux (apt, snap)"
 authors = ["gokaydervisoglu"]
 edition = "2021"
@@ -31,3 +31,9 @@ codegen-units = 1
 lto = true
 opt-level = "s"
 strip = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+semver = "1"
+
+[target.'cfg(windows)'.dependencies]
+tauri-plugin-opener = "=2.5.3"

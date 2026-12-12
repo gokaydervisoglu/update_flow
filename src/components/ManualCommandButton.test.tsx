@@ -5,8 +5,8 @@ import { ManualCommandButton } from "./ManualCommandButton";
 
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: vi.fn() }));
 
-const ALL = "sudo apt update && sudo apt upgrade";
-const CURL = "sudo apt update && sudo apt install --only-upgrade curl";
+const ALL = "sudo apt-get update && sudo apt-get upgrade --no-remove --no-install-recommends --with-new-pkgs";
+const CURL = "sudo apt-get update && sudo apt-get install --no-remove --no-install-recommends --only-upgrade -- curl";
 
 const renderButton = () => render(<ManualCommandButton source="apt" selection={[]} />);
 const trigger = () => screen.getByRole("button", { name: "Komut" });

@@ -127,3 +127,42 @@ describe("App — açılış (D4.2)", () => {
     expect(recheckWinget).toHaveBeenCalledTimes(1);
   });
 });
+
+it.each(["linux", "windows"])("%s dil değişimi ve yeniden açılış", (platform) => {
+  setState({ platform, appVersion: "0.12.0" });
+  const first = renderApp();
+  fireEvent.click(screen.getByText("Ayarlar"));
+  fireEvent.change(screen.getByLabelText("Arayüz dili"), { target: { value: "en" } });
+  expect(screen.getByRole("heading", { name: "Settings" })).toBeVisible();
+  expect(document.documentElement.lang).toBe("en");
+  expect(document.title).toBe("UpdateFlow — Update Center");
+  first.unmount();
+  renderApp();
+  expect(screen.getByText("Overview")).toBeVisible();
+  expect(
+    screen.getByText(platform === "linux" ? "System Packages" : "Drivers / GPU"),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Release notes" }));
+  expect(screen.getByText(/UpdateFlow follows your system language/)).toBeVisible();
+  fireEvent.keyDown(document, { key: "Escape" });
+  fireEvent.click(screen.getByText("Settings"));
+  fireEvent.change(screen.getByLabelText("Interface language"), { target: { value: "tr" } });
+  expect(document.documentElement.lang).toBe("tr");
+});
+
+it("geliştirici araçlarını iki girişten de gizler ve tercihi saklar", () => {
+  setState({ platform: "linux" });
+  const app = renderApp();
+  fireEvent.click(screen.getByText("Ayarlar"));
+  const toggle = screen.getByRole("switch", { name: "Geliştirici Araçları" });
+  expect(toggle).toBeChecked();
+  fireEvent.click(toggle);
+  app.unmount();
+  renderApp();
+  expect(screen.queryByRole("button", { name: /Geliştirici Araçları/ })).toBeNull();
+  fireEvent.click(screen.getByText("Ayarlar"));
+  fireEvent.click(screen.getByRole("switch"));
+  fireEvent.click(screen.getByText("Genel Bakış"));
+  expect(screen.getAllByRole("button", { name: /Geliştirici Araçları/ })).toHaveLength(2);
+  localStorage.removeItem("updateflow.developerEnabled");
+});

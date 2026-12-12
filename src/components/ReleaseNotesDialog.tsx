@@ -1,9 +1,13 @@
+import { t, language } from "../i18n";
+import english from "../i18n/releases.en.json";
 import { useCallback, useEffect, useRef } from "react";
 import type { RefObject } from "react";
 import { X } from "lucide-react";
 import { CHANGELOG } from "../lib/changelog";
 import { useEscape } from "../lib/useEscape";
 import { Badge } from "./ui";
+
+const translations: Record<string, string[]> = english;
 
 /**
  * Sürüm notları penceresi: en yeni sürüm en üstte. Kurulu sürümün girişinde
@@ -61,11 +65,11 @@ export function ReleaseNotesDialog({
       >
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
           <h2 id="release-notes-title" className="text-base font-semibold text-white">
-            Sürüm Notları
+            {t("releaseNotes")}
           </h2>
           <button
             onClick={close}
-            aria-label="Kapat"
+            aria-label={t("close")}
             className="text-slate-500 transition-colors hover:text-slate-300"
           >
             <X size={18} />
@@ -73,17 +77,23 @@ export function ReleaseNotesDialog({
         </div>
         <div className="max-h-[65vh] space-y-5 overflow-y-auto p-5">
           {!known && (
-            <p className="text-sm text-indigo-300">Geliştirme sürümü v{version}</p>
+            <p className="text-sm text-indigo-300">
+              {t("developmentBuildV")}
+              {version}
+            </p>
           )}
           {CHANGELOG.map((release) => (
             <div key={release.version}>
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-sm font-semibold text-white">v{release.version}</p>
                 <span className="text-xs text-slate-500">{release.date}</span>
-                {release.version === version && <Badge tone="green">Bu sürüm</Badge>}
+                {release.version === version && <Badge tone="green">{t("thisVersion")}</Badge>}
               </div>
               <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-300">
-                {release.highlights.map((highlight, i) => (
+                {(language === "en"
+                  ? (translations[release.version] ?? release.highlights)
+                  : release.highlights
+                ).map((highlight, i) => (
                   <li key={i}>{highlight}</li>
                 ))}
               </ul>

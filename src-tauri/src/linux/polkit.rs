@@ -41,16 +41,17 @@ fn resolve_helper_path(override_path: Option<&str>, installed: bool) -> Result<S
         if std::path::Path::new(path).exists() {
             return Ok(path.to_string());
         }
-        return Err(format!(
-            "UPDATEFLOW_HELPER ile verilen helper betiği bulunamadı: {path}"
+        return Err(local_format!(
+            "UPDATEFLOW_HELPER ile verilen helper betiği bulunamadı: {path}",
+            "Helper script specified by UPDATEFLOW_HELPER not found: {path}"
         ));
     }
     if installed {
         return Ok(HELPER_PATH.to_string());
     }
     Err(
-        "Bu kurulum yetkili güncelleme yapamaz: updateflow-helper kurulu değil. \
-         Sistem paketlerini güncellemek için UpdateFlow'u .deb paketiyle kurun."
+        crate::local("Bu kurulum yetkili güncelleme yapamaz: updateflow-helper kurulu değil. \
+         Sistem paketlerini güncellemek için UpdateFlow'u .deb paketiyle kurun.", "The privileged update helper is missing. Install UpdateFlow from the .deb package to update system packages.")
             .to_string(),
     )
 }
@@ -104,18 +105,43 @@ pub fn outcome_from_exit(outcome: StreamOutcome) -> UpgradeOutcome {
     let (status, message) = match outcome.code {
         Some(PKEXEC_DISMISSED) => (
             UpgradeStatus::Cancelled,
-            "Şifre diyaloğu kapatıldı; güncelleme başlatılmadı.".to_string(),
+            crate::local(
+                "Şifre diyaloğu kapatıldı; güncelleme başlatılmadı.",
+                "Authentication dialog closed. Update not started.",
+            )
+            .to_string(),
         ),
         Some(PKEXEC_NOT_AUTHORIZED) => (
             UpgradeStatus::Cancelled,
-            "Yetki verilmedi ya da kimlik doğrulama yapılamadı; güncelleme başlatılmadı."
-                .to_string(),
+            crate::local(
+                "Yetki verilmedi ya da kimlik doğrulama yapılamadı; güncelleme başlatılmadı.",
+                "Permission denied or authentication failed. Update not started.",
+            )
+            .to_string(),
+        ),
+        Some(84) => (
+            UpgradeStatus::Failed,
+            crate::local(
+                "Paket veritabanını denetleyin. Otomatik onarım yapılmadı.",
+                "Check the package database. No automatic repair was attempted.",
+            )
+            .to_string(),
+        ),
+        Some(83) => (
+            UpgradeStatus::Failed,
+            crate::local(
+                "Bağımsız sistem hizmeti başlatılamadı. systemd durumunu kontrol edin.",
+                "Could not start the independent system service. Check systemd.",
+            )
+            .to_string(),
         ),
         code => (
             UpgradeStatus::Failed,
-            format!(
+            local_format!(
                 "Güncelleme hata ile sonlandı (çıkış kodu {}).",
-                code.map(|c| c.to_string()).unwrap_or_else(|| "bilinmiyor".to_string())
+                "Update failed (exit code {}).",
+                code.map(|c| c.to_string())
+                    .unwrap_or_else(|| "bilinmiyor".to_string())
             ),
         ),
     };
@@ -127,7 +153,7 @@ pub fn outcome_from_exit(outcome: StreamOutcome) -> UpgradeOutcome {
 
 /// Helper script'i pkexec ile root olarak çalıştırır ve çıktıyı arayüze akıtır.
 ///
-/// - `action`: helper alt komutu (`"apt-upgrade"` veya `"snap-refresh"`)
+/// - `action`: helper alt komutu (`"apt-upgrade"` veya `"session-snap"`)
 /// - `pkgs`: güncellenecek paket adları; boşsa "tümü" anlamına gelir
 ///
 /// Paket adları doğrulanır; güvenli olmayan bir ad varsa işlem reddedilir.
@@ -143,11 +169,30 @@ pub fn run_helper(
 ) -> Result<UpgradeOutcome, String> {
     // Paket adlarını doğrula — komut satırı enjeksiyonuna karşı.
     for p in pkgs {
-        if !is_valid_pkg(p) {
-            return Err(format!("Geçersiz paket adı reddedildi: {p}"));
+        let name = if action == "session-selected" {
+            p.strip_prefix("apt.")
+                .or_else(|| p.strip_prefix("snap."))
+                .unwrap_or("")
+        } else {
+            p.as_str()
+        };
+        if !is_valid_pkg(name) {
+            return Err(local_format!(
+                "Geçersiz paket adı reddedildi: {p}",
+                "Rejected invalid package name: {p}"
+            ));
         }
     }
 
+    if !matches!(
+        action,
+        "session-apt" | "session-snap" | "session-all" | "session-selected"
+    ) || (action == "session-all" && !pkgs.is_empty())
+    {
+        return Err(
+            crate::local("Geçersiz güncelleme işlemi.", "Invalid update operation.").into(),
+        );
+    }
     let path = helper_path()?;
 
     // pkexec <helper> <action> [paket…]
@@ -156,7 +201,7 @@ pub fn run_helper(
     let mut pkexec_args: Vec<&str> = vec![path.as_str(), action];
     pkexec_args.extend(pkgs.iter().map(String::as_str));
 
-    let outcome = stream::run_and_stream(app, "pkexec", &pkexec_args)?;
+    let outcome = stream::run_and_stream(app, "/usr/bin/pkexec", &pkexec_args)?;
     Ok(outcome_from_exit(outcome))
 }
 
@@ -234,7 +279,10 @@ mod tests {
             status: UpgradeStatus::Success,
             message: None,
         };
-        assert_eq!(serde_json::to_string(&ok).unwrap(), r#"{"status":"success"}"#);
+        assert_eq!(
+            serde_json::to_string(&ok).unwrap(),
+            r#"{"status":"success"}"#
+        );
     }
 
     #[test]
@@ -247,58 +295,104 @@ mod tests {
         assert!(is_valid_pkg("linux-firmware-amd-graphics"));
     }
 
-    /// Gerçek helper betiğini sahte `apt-get` ile çalıştırır: paket adları `--`
-    /// ayırıcısından sonra iletilir, `-` ile başlayan ad hiç iletilmez.
-    #[cfg(target_os = "linux")]
     #[test]
-    fn helper_passes_packages_after_separator() {
+    fn privileged_service_is_detached_and_has_fixed_scope() {
+        let helper = include_str!("../../resources/updateflow-helper");
+        let lines = helper
+            .lines()
+            .filter(|line| !line.trim_start().starts_with('#'))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(lines.contains("--unit=updateflow-upgrade.service --wait --collect"));
+        assert!(lines.contains("StandardOutput=append:"));
+        assert!(lines.contains("SendSIGKILL=no"));
+        assert!(!lines.contains("--pipe") && !lines.contains("--pty"));
+        assert!(lines.contains("/bin/bash /usr/share/updateflow/updateflow-worker"));
+        for code in [83, 84] {
+            let result = outcome_from_exit(StreamOutcome {
+                success: false,
+                code: Some(code),
+            });
+            assert_eq!(result.status, UpgradeStatus::Failed);
+        }
+    }
+
+    #[test]
+    fn isolated_worker_checks_order_and_failure() {
         use std::os::unix::fs::PermissionsExt;
-
-        let dir = std::env::temp_dir().join(format!("updateflow-helper-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let log = dir.join("apt-get-args.log");
-
-        // Sahte apt-get: aldığı argümanları dosyaya yazar.
-        let fake = format!("#!/bin/sh\nprintf '%s\\n' \"$@\" >> {}\n", log.display());
-        let fake_path = dir.join("apt-get");
-        std::fs::write(&fake_path, fake).unwrap();
-        std::fs::set_permissions(&fake_path, std::fs::Permissions::from_mode(0o755)).unwrap();
-
-        let helper =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/updateflow-helper");
-        let path_env = format!(
-            "{}:{}",
-            dir.display(),
-            std::env::var("PATH").unwrap_or_default()
-        );
-        let run = |pkg: &str| {
-            std::process::Command::new("bash")
-                .arg(&helper)
-                .args(["apt-upgrade", pkg])
-                .env("PATH", &path_env)
+        let dir = std::env::temp_dir().join(format!(
+            "uf-worker-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let log = dir.join("calls");
+        for tool in ["apt-get", "dpkg", "snap"] {
+            let file = dir.join(tool);
+            std::fs::write(
+                &file,
+                r#"#!/bin/bash
+echo "${0##*/} $*" >> "$LOG"
+if [[ ${0##*/} == dpkg && $FAIL == audit ]]; then echo pending; fi
+if [[ $1 == upgrade && $FAIL == apt ]]; then exit 10; fi
+exit 0
+"#,
+            )
+            .unwrap();
+            std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let run = |args: &[&str], fail: &str| {
+            std::fs::write(&log, "").unwrap();
+            let status = std::process::Command::new("/bin/bash")
+                .env_clear()
+                .args([
+                    "-c",
+                    include_str!("../../resources/updateflow-worker"),
+                    "worker",
+                ])
+                .args(args)
+                .env("PATH", &dir)
+                .env("LOG", &log)
+                .env("FAIL", fail)
                 .output()
                 .unwrap()
+                .status;
+            (status.code(), std::fs::read_to_string(&log).unwrap())
         };
-
-        let ok = run("linux-firmware-amd-graphics");
-        assert!(
-            ok.status.success(),
-            "helper başarılı olmalı: {}",
-            String::from_utf8_lossy(&ok.stderr)
+        let (status, calls) = run(&["session-selected", "apt.curl", "snap.foo"], "");
+        assert_eq!(status, Some(0));
+        assert!(calls.contains("--only-upgrade -- curl\n"));
+        assert!(calls.ends_with("snap refresh -- foo\n"));
+        for bad in ["apt.--purge", "snap.", "curl", "apt.curl"] {
+            assert_eq!(
+                run(&["session-selected", "apt.curl", bad], ""),
+                (Some(2), String::new())
+            );
+        }
+        let (status, calls) = run(&["session-all"], "");
+        assert_eq!(status, Some(0));
+        assert!(calls.contains("--no-remove") && calls.contains("--with-new-pkgs"));
+        assert!(calls.contains("--force-confold") && !calls.contains("autoremove"));
+        assert!(calls.ends_with("snap refresh\n"));
+        assert!(run(&["session-apt", "linux-firmware"], "")
+            .1
+            .contains("-- linux-firmware"));
+        for bad in ["--purge", "a;id", "a/b", ""] {
+            assert_eq!(run(&["session-apt", bad], ""), (Some(2), String::new()));
+        }
+        assert_eq!(run(&["session-all", "extra"], "").0, Some(2));
+        assert_eq!(run(&["session-all"], "audit").1, "dpkg --audit\n");
+        let (status, calls) = run(&["session-all"], "apt");
+        assert_eq!(status, Some(10));
+        assert!(!calls.contains("snap"));
+        assert_eq!(
+            run(&["session-snap", "firefox"], "").1,
+            "snap refresh -- firefox\n"
         );
-        let args = std::fs::read_to_string(&log).unwrap();
-        assert!(
-            args.contains("--\nlinux-firmware-amd-graphics"),
-            "argümanlar: {args}"
-        );
-
-        let _ = std::fs::remove_file(&log);
-        let rejected = run("--purge");
-        assert_eq!(rejected.status.code(), Some(2));
-        assert!(!log.exists(), "reddedilen paket apt-get'e iletilmemeli");
-
-        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -313,16 +407,13 @@ mod tests {
     #[test]
     fn helper_path_rejects_missing_override() {
         // Yanlış ya da eski UPDATEFLOW_HELPER yolu pkexec'e iletilmez.
-        let err = resolve_helper_path(Some("/olmayan-dizin/updateflow-helper"), true)
-            .unwrap_err();
+        let err = resolve_helper_path(Some("/olmayan-dizin/updateflow-helper"), true).unwrap_err();
         assert!(err.contains("bulunamadı"), "{err}");
         // Boş kılma yok sayılır: kurulu helper kullanılır.
         assert_eq!(resolve_helper_path(Some(""), true).unwrap(), HELPER_PATH);
         // Varolan kılma yolu kurulu helpere yeğlenir.
-        let existing = std::env::temp_dir().join(format!(
-            "updateflow-helper-path-{}.sh",
-            std::process::id()
-        ));
+        let existing =
+            std::env::temp_dir().join(format!("updateflow-helper-path-{}.sh", std::process::id()));
         std::fs::write(&existing, "#!/bin/bash\n").unwrap();
         let got = resolve_helper_path(existing.to_str(), true);
         let _ = std::fs::remove_file(&existing);

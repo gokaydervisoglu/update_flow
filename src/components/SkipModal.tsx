@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { Ban, RotateCcw, X } from "lucide-react";
 import { useStore } from "../store";
 import { useEscape } from "../lib/useEscape";
@@ -5,7 +6,7 @@ import { Badge, Button } from "./ui";
 
 /** Kalıcı atlama listesini gösteren ve geri getirme sağlayan modal. */
 export function SkipModal({ onClose }: { onClose: () => void }) {
-  const { skipped, unskipPackage, unskipAll } = useStore();
+  const { platform, skipped, unskipPackage, unskipAll } = useStore();
   // D5.6: Esc kapatır. Bileşen yalnız açıkken mount edilir.
   useEscape(true, onClose);
 
@@ -26,7 +27,7 @@ export function SkipModal({ onClose }: { onClose: () => void }) {
           <div className="flex items-center gap-2">
             <Ban size={18} className="text-amber-400" />
             <h2 id="skip-modal-title" className="text-base font-semibold text-white">
-              Atlanan Paketler
+              {t("skippedPackages")}
             </h2>
             {skipped.length > 0 && <Badge tone="amber">{skipped.length}</Badge>}
           </div>
@@ -40,8 +41,13 @@ export function SkipModal({ onClose }: { onClose: () => void }) {
 
         {/* İçerik */}
         <div className="max-h-96 overflow-y-auto p-4">
+          {platform === "linux" && (
+            <p className="mb-3 text-xs text-amber-200">
+              {t("updateflowHidesSkippedPackagesAptDependencies")}
+            </p>
+          )}
           {skipped.length === 0 ? (
-            <p className="py-8 text-center text-sm text-slate-500">Atlanan paket yok.</p>
+            <p className="py-8 text-center text-sm text-slate-500">{t("noSkippedPackages")}</p>
           ) : (
             <ul className="space-y-2">
               {skipped.map((entry) => (
@@ -63,7 +69,7 @@ export function SkipModal({ onClose }: { onClose: () => void }) {
                     <div className="mt-1 flex items-center gap-2 pl-4">
                       <span className="truncate text-xs text-slate-500">{entry.id}</span>
                       <Badge tone={entry.reason === "auto-failed" ? "rose" : "amber"}>
-                        {entry.reason === "auto-failed" ? "otomatik" : "manuel"}
+                        {entry.reason === "auto-failed" ? t("autoSkip") : t("manualSkip")}
                       </Badge>
                     </div>
                   </div>
@@ -72,7 +78,7 @@ export function SkipModal({ onClose }: { onClose: () => void }) {
                     className="!px-3 !py-1.5 text-xs"
                     onClick={() => void unskipPackage(entry.id)}
                   >
-                    <RotateCcw size={12} /> Geri Getir
+                    <RotateCcw size={12} /> {t("restore")}
                   </Button>
                 </li>
               ))}
@@ -84,7 +90,7 @@ export function SkipModal({ onClose }: { onClose: () => void }) {
         {skipped.length > 0 && (
           <div className="flex justify-end border-t border-slate-800 px-5 py-3">
             <Button variant="ghost" onClick={() => void unskipAll()}>
-              <RotateCcw size={14} /> Tümünü Geri Getir
+              <RotateCcw size={14} /> {t("restoreAll")}
             </Button>
           </div>
         )}

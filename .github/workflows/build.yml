@@ -49,6 +49,36 @@ jobs:
       - name: Tauri build
         run: npm run tauri build
 
+      - name: Windows çalışma zamanı bağımlılıklarını doğrula
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw "Visual Studio C++ araçları bulunamadı." }
+          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          $deps = & $dumpbin.FullName /dependents src-tauri/target/release/updateflow.exe
+          if ($LASTEXITCODE -ne 0) { throw "PE bağımlılık denetimi başarısız." }
+          $deps
+          if ($deps -match '(?i)(vcruntime|msvcp|concrt)\d+.*\.dll') { throw "Harici VC++ runtime gerekiyor. Kurulum paketi incelenmeli." }
+
+      - name: Windows paketini ve ana pencerenin açılışını doğrula
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe -File -ErrorAction Stop
+          if (!$installer -or $installer.Length -eq 0) { throw "NSIS paketi yok." }
+          $process = Start-Process -FilePath src-tauri/target/release/updateflow.exe -PassThru
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(45)
+            do {
+              Start-Sleep -Milliseconds 500
+              $process.Refresh()
+              if ($process.HasExited) { throw "Uygulama açılışta kapandı." }
+            } until ($process.MainWindowHandle -ne 0 -or [DateTime]::UtcNow -ge $deadline)
+            if ($process.MainWindowHandle -eq 0) { throw "Ana pencere açılamadı." }
+          } finally {
+            if (!$process.HasExited) { $process.Kill() }
+          }
+
       # Her çalışmada: kurulum dosyasını Actions artefaktı olarak sakla
       # (Actions sekmesinden, zip içinde indirilebilir; 30 gün saklanır)
       - name: Installer artefaktını yükle
@@ -110,6 +140,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
       - run: npm ci
+      - name: Yalıtılmış APT güvenlik güncellemesi simülasyonu
+        run: python3 tests/apt-simulation.py
       - name: Rust testleri (parser birim testleri)
         run: cargo test
         working-directory: src-tauri

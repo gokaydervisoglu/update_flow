@@ -1,10 +1,10 @@
 # UpdateFlow Yol Haritası
 
-Kullanıcı geri bildirimlerine göre planlanan geliştirmeler. Her faz ayrı bir branch ve release ile teslim edilir (`D → E → F → G`).
+Kullanıcı geri bildirimlerine göre planlanan geliştirmeler. Her faz ayrı bir branch ve release ile teslim edilir (`D → E → F → G → H → I → J → K`).
 
 ---
 
-## Tamamlanan Fazlar (v0.1.0 – v0.6.0)
+## Tamamlanan Fazlar (v0.1.0 – v0.6.1)
 
 - **v0.1.0** — İlk sürüm: winget, Windows Update ve GPU sürücüleri.
 - **v0.2.0** — Paket bazlı canlı durum, kademeli iptal, oturum özeti, NVIDIA App otomasyonu.
@@ -18,43 +18,92 @@ Kullanıcı geri bildirimlerine göre planlanan geliştirmeler. Her faz ayrı bi
   - Kenar çubuğunda sürüm numarası ve sürüm notları, bölüm/satır bazında elle terminal komutları, açılışta Windows Update taraması.
   - `npm Global` bölümünün kaldırılması; `LogContext` ayrımı ve `StoreContext` `useMemo` optimizasyonu.
 
----
-
-## Faz E — Güvenli Durdurma ve Güvenilir Güncelleme Akışı (v0.7.0)
-
-**Hedef:** Durdurmayı iki platformda olası en güvenli biçimde tasarlamak; Linux'taki yetkili güncelleme akışını arayüzün ömründen bağımsız ve kesintiye dayanıklı hale getirmek; güvenlik güncellemelerinin gerçekten kurulmasını sağlamak (#19).
-
-- **E1 Linux yetkili güncelleme akışı:** arayüzden bağımsız oturum, günlük dosyası, yarım kalan durum için otomatik onarım (`dpkg --configure -a`), tek `pkexec` çağrısı; apt/dpkg hiçbir zaman `SIGKILL` ile öldürülmez ve etkileşimsiz mod zorunludur.
-- **E2 Linux durdurma:** varsayılan "kalan adımları atla" + onaylı nazik kesme; Linux'ta durdurma kontrollerinin açılması.
-- **E3 Windows durdurma:** mevcut üç iptal mekanizmasının, yalnız UpdateFlow'un başlattığı winget süreçlerini hedefleyecek şekilde sertleştirilmesi.
-- **E4 Güvenlik güncellemeleri (#19):** helper'ın apt stratejisi, geri bırakılan paketlerin belirlenmesi ve kopyalanabilir terminal komutuyla gösterilmesi.
-- **E5 Ortak arayüz:** iki platformda tutarlı etiketler, kademeler ve dürüst sonuç mesajları.
+- **v0.6.1** — Winget çözümleme ve Microsoft Store yönlendirmesi.
 
 ---
 
-## Faz F — Windows 10 Uyumluluğu ve Winget Akışı (v0.8.0)
+## Faz E — Geliştirici Araçları ve Bağımsız Paket Yöneticileri (v0.7.0)
+
+[Devir ve yol haritası #24](https://github.com/gokaydervisoglu/update_flow/issues/24) · [Uygulama sınırları ve testler](docs/developer-tools.md)
+
+- **E1** Linux menüsü, ayrı tarama, arama, seçim, komut önizleme, onay ve ortak işlem günlüğü.
+- **E2** NVM sürüm aileleri, Node güvenlik verisi ve sabit başlatıcı uyarıları.
+- **E3** Her Node kurulumunda bağımsız global npm envanteri ve doğrulanmış aktarım. Major ve 0.x minor geçişleri ayrı onaylı.
+- **E4** Claude Code Native için yerel otomatik güncelleme, kanal ve elle güncelleme.
+- **E5** Rust, uv Python ve Flutter/Dart için yerel envanter. Diğer kaynaklar güvenilir yöntem doğrulandıkça değerlendirilecek.
+- **E6** Yalıtılmış başarısızlık, sürüm, seçim, yetki ve regresyon testleri.
+
+## Faz F — Güncelleme Güvenilirliği ve Windows Durdurma (v0.8.0)
+
+[Uygulama kararları](docs/phase-f.md) · Linux durdurma kapsam dışında. Yerel geliştirme tamamlandı, gerçek sistem kabulü ve yayın bekliyor.
+
+- **F1** APT ve Snap için tek yetkilendirme, bağımsız systemd oturumu ve korumalı günlük. Salt okunur dpkg denetimi, elle onarım önerisi ve yeniden başlatma bildirimi.
+- **F2** Windows durdurma yalnız UpdateFlow’un başlattığı winget sürecini hedefler. Hata alan paket otomatik gizlenmez.
+- **F3** #19 kapsamında gerekli bağımlılıklara izin veren, kaldırma yapmayan APT stratejisi. Kalan paketler ve güvenlik durumu yeniden taranır. Simülasyon komutu kopyalanabilir.
+- **F4** İptal, hata, eksik güncelleme ve doğrulanamayan sonuçlar ayrıştırılır.
+
+---
+
+## Faz G — Windows 10 Uyumluluğu ve Winget Akışı (v0.9.0)
 
 **Hedef:** Uygulamanın Windows 10'da sorunsuz kurulması ve çalışması (#18); winget akışındaki tutarsızlıkların giderilmesi.
 
-- **F1 Kurulum:** WebView2 için `embedBootstrapper` ve VC++ runtime bağımlılığının CI'da doğrulanması.
-- **F2 winget sürümü ve yolu:** `winget --version` ayrıştırması, eski sürümlerde bayrak uyumluluğu ve PATH dışı fallback (`%LOCALAPPDATA%\Microsoft\WindowsApps`).
-- **F3 Dış bağlantılar:** `tauri-plugin-opener` ile harici bağlantıların açılması.
-- **F4 Windows Update kurulumu:** `UsoClient` yaklaşımının yeniden değerlendirilmesi.
-- **F5–F8 Winget akışı:** pin'li paketlerin baştan atlanması, uzun adlara dayanıklı tablo ayrıştırıcı, tekli güncellemede tam taramanın kaldırılması ve kurulu olmayan `Nvidia.App` için kurulum desteği.
+Yerel geliştirme yapıldı. Windows kurulum ve çalışma kontrolleri [Faz G doğrulama listesinde](docs/phase-g.md) bekliyor.
+
+- **G1** WebView2 önyükleyicisi kurulum paketine gömüldü. CI, uygulamanın doğrudan VC++ bağımlılıklarını denetler.
+- **G2** WinGet yolu ve sürümü önbelleğe alınır. Eski sürümlerde desteklenmeyen seçenekler kapatılır.
+- **G3–G4** Store ve Windows Update sabit hedeflerle açılır. Yükleme ve yeniden başlatma kararını kullanıcı Ayarlar’da verir.
+- **G5–G7** Askıdaki paketler kuyruktan çıkarılır. Uzun paket adları için tablo ayrıştırma güçlendirildi. Tekil işlem öncesi tam tarama kaldırıldı.
+- **G8** `Nvidia.App` kimliği doğrulanamadığından NVIDIA App için resmî indirme sayfası açılır. WinGet’in listelediği güncellemeler korunur.
 
 ---
 
-## Faz G — Linux'ta Atlama ve Performans (v0.9.0)
+## Faz H — Linux'ta Atlama ve Performans (v0.10.0)
 
 **Hedef:** Linux'a kalıcı atlama getirmek (#21) ve uygulama/paket taramasını hızlandırmak.
 
-- **G1 Kalıcı atlama:** Sistem Paketleri, Snap ve Uygulamalar tablolarında "Atla" ve Atlananlar modalı (arka uç komutları Faz D'den beri ortak kayıtlıdır).
-- **G2 `dpkg-query` optimizasyonu:** her `.desktop` dosyası için ayrı süreç yerine toplu sorgu ve yinelenen `apt list --upgradable` çağrısının kaldırılması.
-- **G3 İkon taraması:** eşleşmede erken çıkış ve tarama başına önbellek.
+Yerel geliştirme ve yalıtılmış testler tamamlandı. Gerçek paket güncellemesi yapılmadı. [Doğrulama notları](docs/phase-h.md)
+
+- **H1 Kalıcı atlama** — APT ve Snap tercihleri ayrı saklanır. Uygulamalar APT tercihini paylaşır. Atlananlar üzerinden geri getirme yeni tarama gerektirmez.
+- **H2 Paket taraması** — İki görünüm tek APT listesini kullanır. Masaüstü dosyalarının paketleri en fazla 128 yol içeren gruplarla sorgulanır.
+- **H3 Simge taraması** — Dizinler tarama başına paylaşılır. En yüksek öncelikli eşleşmeler bulunduğunda arama sonlandırılır.
 
 ---
 
+## Faz I — Tanı ve işlem takibi (v0.11.0)
+
+Yerel geliştirme dalı `feat/phase-i-diagnostics-progress`. Önceki fazların henüz commit edilmemiş dosyaları da bu çalışma ağacında yer alır.
+
+- **#22 Tanı** — Kullanıcının isteğiyle son tarama durumlarını ve yerel kontrolleri gösterir. JSON aktarımı ayrı bir işlemdir. Sabit alanlar dışında veri kabul edilmez.
+- **#23 İşlem Günlüğü** — Linux hizmetinin aşama bildirimleri ve paket doğrulaması, WinGet sıra sayacı ve geliştirici işlemlerinin sonucu görünür. Hareket azaltma tercihine uyulur.
+- **#19 APT** — Yalıtılmış APT simülasyonunda güvenlik paketi ve bağımlılıkları seçildi. Kaldırma gerektiren paket bekledi. Güvenlik sayacı görünür satırlardan yüksekse terminal simülasyonu önerilir.
+- **#18 ve #21** — Windows CI ana pencere açılış denetimi eklendi. Temiz Windows 10/11 kurulumu ve yetkili Linux oturumu doğrulaması bekliyor.
+
+## Faz J — Türkçe ve İngilizce dil desteği (v0.12.0)
+
+Yerel geliştirme dalı `feat/phase-j-localization`. Önceki fazların commit edilmemiş değişiklikleri korunuyor.
+
+- **#25** — [İngilizce README](README.en.md), örnek verili Linux ekran görüntüsü, GitHub açıklaması ve konu etiketleri hazır.
+- Sistem dilini izleme ve kalıcı dil seçimi eklendi. Uygulama metinleri, sürüm notları, Rust mesajları, Windows tepsi menüsü ve bildirimler iki dili destekliyor. Komutlar ve ham paket çıktıları korunuyor.
+- Linux arayüzü yalıtılmış profilde açıldı. Gerçek Windows oturumunda tepsi menüsü, pencere başlığı ve bildirim doğrulaması bekliyor.
+
+### Node.js sürüm yönetimi
+
+Geliştirici Araçları yeni ana sürümleri ayrı kurar. Varsayılan değişikliği global paket karşılaştırması ve başlatıcı uyarılarıyla ayrıca onaylanır. Her iki işlem toplu güncellemenin dışında kalır.
+
+## Faz K — Geliştirici araçlarını genişletme (v0.13.0)
+
+Yerel dal `feat/phase-k-developer-tools`. Araç tablosunda durum filtresi ve tek satırda açılan ayrıntılar var. Kararlı Flutter SDK ve Rust araç zinciri için ayrı onay ve sürüm doğrulaması eklendi. Dart, Flutter ile yönetilir.
+
+Supabase CLI, cloudflared, NVM, uv, Bun ve Deno için standart yollarda sürüm takibi var. Cargo, pipx ve uv uygulamaları yerel kayıtlardan okunur. T3 Code AppImage yalnızca tespit edilir. Bu kaynakların otomatik kurulumu ve güncellenmesi kapsam dışında kaldı. Gerçek SDK güncellemesi ve Windows kabul kontrolü yapılmadı.
+
+## Sonraki fazlar
+
+- [Faz L · v0.14.0 — Akıllı sürüm yönetimi](https://github.com/gokaydervisoglu/update_flow/issues/26)
+- [Faz M · v0.15.0 — Linux paket kaynakları](https://github.com/gokaydervisoglu/update_flow/issues/27)
+- [Faz N · v0.16.0 — Otomatik takip ve bildirimler](https://github.com/gokaydervisoglu/update_flow/issues/28)
+
 ## Backlog (Kapsam Dışı)
 
-- Windows temizlik modülü ve ek güncelleme kaynağı araştırması (#14)
+- #14 [Windows depolama ve ek güncelleme kaynakları araştırması](docs/windows-cleanup-research.md) tamamlandı. Geliştirme kullanıcı kararıyla ertelendi.
 - Otomatik uygulama güncelleme kanalı (Tauri updater) ve kalıcı güncelleme geçmişi

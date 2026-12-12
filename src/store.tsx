@@ -1,3 +1,5 @@
+import { t } from "./i18n";
+import { milestone, type Activity } from "./lib/activity";
 import {
   createContext,
   memo,
@@ -19,6 +21,9 @@ import {
   onUpdateStatus,
 } from "./lib/api";
 import type {
+  LinuxHealth,
+  DeveloperReport,
+  DeveloperItem,
   AptPackage,
   CompletedPackage,
   GpuInfo,
@@ -56,6 +61,8 @@ interface Store {
   togglePin: (id: string) => Promise<void>;
   /** Kalıcı atlama listesi. */
   skipped: SkipEntry[];
+  skipError: string | null;
+  skipReady: boolean;
   /** Atlama listesini yeniden çeker. */
   refreshSkipped: () => Promise<void>;
   /** Paketi kalıcı atlama listesine ekler (UI'dan anında gizler). */
@@ -85,17 +92,26 @@ interface Store {
   aptLoading: boolean;
   aptError: string | null;
   aptSec: SecurityCount | null;
-  refreshApt: () => Promise<void>;
+  refreshApt: () => Promise<{ packages: AptPackage[]; security: number } | null>;
+  linuxHealth: LinuxHealth | null;
+  healthError: boolean;
+  remainingApt: string[];
+  linuxResult: string;
 
   linuxApps: LinuxApplicationUpdate[] | null;
   linuxAppsLoading: boolean;
   linuxAppsError: string | null;
   refreshLinuxApps: () => Promise<void>;
 
+  developer: DeveloperReport | null;
+  developerLoading: boolean;
+  developerResult: string;
+  refreshDeveloper: () => Promise<void>;
+  runDeveloper: (rows: DeveloperItem[], confirmation?: string) => Promise<void>;
   snap: SnapPackage[] | null;
   snapLoading: boolean;
   snapError: string | null;
-  refreshSnap: () => Promise<void>;
+  refreshSnap: () => Promise<SnapPackage[] | null>;
 
   // ─── Ortak ───────────────────────────────────────────────────────────────
   /** Güncelleme sürerken pencere kapatılmak istendi (arka uç `close-requested`). */
@@ -129,7 +145,7 @@ interface Store {
   cancel: (force: boolean) => Promise<void>;
   /** Mevcut paketi atlar, sıradakilere geçer. */
   skipPackage: () => Promise<void>;
-  /** Sahipsiz kalanlar dahil tüm winget süreçlerini durdurur. */
+  /** Yalnız bu kuyruğun etkin winget sürecini durdurur. */
   killWinget: () => Promise<void>;
 
   openNvidiaAfterUpdate: boolean;
@@ -139,12 +155,14 @@ interface Store {
 const StoreContext = createContext<Store | null>(null);
 
 interface LogState {
+  activity: Activity | null;
   logs: LogLine[];
   pushLog: (line: string, kind: LogLine["kind"]) => void;
   clearLogs: () => void;
 }
 
 interface LogActions {
+  setActivity: (activity: Activity) => void;
   pushLog: (line: string, kind: LogLine["kind"]) => void;
   clearLogs: () => void;
 }
@@ -162,18 +180,23 @@ const NVIDIA_SETTING_KEY = "updateflow.openNvidiaApp";
 /** Günlük durumunu ayrı bağlamda tutar: yeni log satırları yalnız `useLogs()`
  *  tüketicilerini yeniden çizer; `StoreContext` aboneleri etkilenmez (D10). */
 function LogProvider({ children }: { children: ReactNode }) {
+  const [activity, setActivity] = useState<Activity | null>(null);
   const [logs, setLogs] = useState<LogLine[]>([]);
 
   const pushLog = useCallback((line: string, kind: LogLine["kind"]) => {
     setLogs((prev) => [...prev, { line, kind }]);
   }, []);
 
-  const clearLogs = useCallback(() => setLogs([]), []);
+  const clearLogs = useCallback(() => {
+    setLogs([]);
+    setActivity(old => old?.state === "running" || old?.state === "checking" ? old : null);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     let unlisten: (() => void) | null = null;
     onUpdateLog((line) => {
+      if (line.line.startsWith("▶")) setActivity(old => milestone(old, line.line));
       setLogs((prev) => {
         // Ardışık ilerleme satırlarını (% / indirme çubuğu) tek satırda güncelle
         const last = prev[prev.length - 1];
@@ -195,8 +218,8 @@ function LogProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const actionsValue = useMemo(() => ({ pushLog, clearLogs }), [pushLog, clearLogs]);
-  const logValue = useMemo(() => ({ logs, pushLog, clearLogs }), [logs, pushLog, clearLogs]);
+  const actionsValue = useMemo(() => ({ pushLog, clearLogs, setActivity }), [pushLog, clearLogs]);
+  const logValue = useMemo(() => ({ logs, activity, pushLog, clearLogs }), [logs, activity, pushLog, clearLogs]);
 
   return (
     <LogActionsContext.Provider value={actionsValue}>
@@ -212,7 +235,7 @@ function useLogActions(): LogActions {
 }
 
 const StoreInner = memo(function StoreInner({ children }: { children: ReactNode }) {
-  const { pushLog } = useLogActions();
+  const { pushLog, setActivity } = useLogActions();
   const [platform, setPlatform] = useState<Platform>("unknown");
   const [appVersion, setAppVersion] = useState<string | null>(null);
 
@@ -221,6 +244,8 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
   const [wingetLoading, setWingetLoading] = useState(false);
   const [wingetError, setWingetError] = useState<string | null>(null);
   const [pinned, setPinned] = useState<Set<string>>(new Set());
+  const [skipError, setSkipError] = useState<string | null>(null);
+  const [skipReady, setSkipReady] = useState(false);
   const [skipped, setSkipped] = useState<SkipEntry[]>([]);
 
   const [wu, setWu] = useState<WindowsUpdateItem[] | null>(null);
@@ -234,18 +259,29 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
   const [wingetCheckError, setWingetCheckError] = useState<string | null>(null);
 
   // Linux state
-  const [apt, setApt] = useState<AptPackage[] | null>(null);
+  const [linuxHealth, setLinuxHealth] = useState<LinuxHealth | null>(null);
+  const [healthError, setHealthError] = useState(false);
+  const [remainingApt, setRemainingApt] = useState<string[]>([]);
+  const [linuxResult, setLinuxResult] = useState("");
+  const [aptRaw, setApt] = useState<AptPackage[] | null>(null);
   const [aptLoading, setAptLoading] = useState(false);
   const [aptError, setAptError] = useState<string | null>(null);
   const [aptSec, setAptSec] = useState<SecurityCount | null>(null);
 
-  const [linuxApps, setLinuxApps] = useState<LinuxApplicationUpdate[] | null>(null);
+  const [linuxAppsRaw, setLinuxApps] = useState<LinuxApplicationUpdate[] | null>(null);
   const [linuxAppsLoading, setLinuxAppsLoading] = useState(false);
   const [linuxAppsError, setLinuxAppsError] = useState<string | null>(null);
 
-  const [snap, setSnap] = useState<SnapPackage[] | null>(null);
+  const [snapRaw, setSnap] = useState<SnapPackage[] | null>(null);
   const [snapLoading, setSnapLoading] = useState(false);
   const [snapError, setSnapError] = useState<string | null>(null);
+
+  // Aynı APT paketi iki görünümde tek tercihi paylaşır. Ham tarama
+  // korunur, geri getirme için yeni bir paket yöneticisi çağrısı gerekmez.
+  const hidden = useMemo(() => new Set(skipped.map((item) => item.id)), [skipped]);
+  const apt = useMemo(() => aptRaw?.filter(p => !hidden.has(`apt:${p.name}`)) ?? null, [aptRaw, hidden]);
+  const linuxApps = useMemo(() => linuxAppsRaw?.filter(p => !hidden.has(`apt:${p.packageName}`)) ?? null, [linuxAppsRaw, hidden]);
+  const snap = useMemo(() => snapRaw?.filter(p => !hidden.has(`snap:${p.name}`)) ?? null, [snapRaw, hidden]);
 
   // Ortak state
   const [upgrading, setUpgrading] = useState(false);
@@ -283,7 +319,7 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
     } catch (e) {
       // Uygulama kapatılamadı: diyalog kapanır, sebep günlükte kalır.
       setCloseRequested(false);
-      pushLog(`Uygulama kapatılamadı: ${errText(e)}`, "error");
+      pushLog(t("couldNotCloseTheApp0", errText(e)), "error");
     }
   }, [pushLog]);
 
@@ -327,8 +363,8 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
           if (/nvidia/i.test(ev.id) && nvidiaOpenRef.current) {
             api
               .launchNvidiaApp()
-              .then(() => pushLog("🚀 NVIDIA App açıldı.", "info"))
-              .catch((e) => pushLog(`NVIDIA App açılamadı: ${errText(e)}`, "error"));
+              .then(() => pushLog(t("nvidiaAppOpened"), "info"))
+              .catch((e) => pushLog(t("couldNotOpenNvidiaApp0", errText(e)), "error"));
           }
         } else if (ev.status === "failed") {
           countsRef.current.failed += 1;
@@ -377,14 +413,14 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
     setWingetLoading(true);
     setWingetError(null);
     try {
-      // Paket listesi ile pin listesini paralel çek. wingetPinList eski
-      // winget'te fail edebilir — boş liste düşer, uygulama crash olmaz.
+      // Askı sorgusu başarısızsa paketleri yanlışlıkla etkin göstermeyin.
       const [pkgs, pinIds] = await Promise.all([
         api.wingetListUpgrades(),
-        api.wingetPinList().catch(() => [] as string[]),
+        api.wingetPinList(),
       ]);
       setWinget(pkgs);
-      setPinned(new Set(pinIds));
+      const pinnedIds = new Set(pinIds.map((id) => id.toLowerCase()));
+      setPinned(new Set(pkgs.filter((p) => pinnedIds.has(p.id.toLowerCase())).map((p) => p.id)));
     } catch (e) {
       setWingetError(errText(e));
     } finally {
@@ -426,8 +462,12 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
   const refreshSkipped = useCallback(async () => {
     try {
       setSkipped(await api.skipListGet());
+      setSkipError(null);
+      setSkipReady(true);
     } catch (e) {
-      pushLog(`Atlama listesi alınamadı: ${errText(e)}`, "error");
+      setSkipError(errText(e));
+      setSkipReady(false);
+      pushLog(t("couldNotLoadTheSkipList", errText(e)), "error");
     }
   }, [pushLog]);
 
@@ -446,33 +486,40 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
   // Windows winget güncelleme — paket bazlı canlı durum (v0.2.0).
   const upgrade = useCallback(
     async (ids: string[]) => {
-      if (upgradingRef.current) return;
+      if (upgradingRef.current || wingetErrorRef.current) return;
+      const queue = (ids.length ? ids : wingetRef.current?.map(p => p.id) ?? []).filter(id => !pinned.has(id));
+      if (!queue.length) {
+        pushLog(t("noEligiblePackagesPinnedPackagesAre"), "info");
+        return;
+      }
       upgradingRef.current = true;
       setUpgrading(true);
       setCancelling(false);
       setLastRun(null);
+      setActivity({ source: "WinGet", stage: t("preparingTheQueue"), state: "running" });
       countsRef.current = { success: 0, failed: 0, cancelled: 0, skipped: 0 };
 
-      // Kuyruk önden biliniyorsa hepsini "sırada" işaretle; bilinmiyorsa
-      // (boş istek + liste yüklenmemiş) backend queued olaylarını yayınlar.
-      const queue = ids.length ? ids : (wingetRef.current?.map((p) => p.id) ?? []);
       setPkgRun(Object.fromEntries(queue.map((id) => [id, { status: "queued" as const }])));
 
       pushLog(
         ids.length === 0
-          ? `▶ Tüm paketler sırayla güncelleniyor (${queue.length || "?"} paket)…`
-          : `▶ Güncelleniyor: ${ids.join(", ")}`,
+          ? t("updatingPackagesInOrder0", queue.length || "?")
+          : t("updating0", ids.join(", ")),
         "info",
       );
       try {
-        const ok = await api.wingetUpgrade(ids);
+        const ok = await api.wingetUpgrade(queue);
+        const counts = countsRef.current;
+        const state = ok ? "success" : counts.cancelled && !counts.failed ? "cancelled" : "failed";
+        setActivity({ source: "WinGet", state, stage: ok ? t("queueComplete") : t("somePackagesWereNotUpdated") });
         pushLog(
           ok
-            ? "✔ Güncelleme tamamlandı."
-            : "⚠ Güncelleme bitti; özet için Uygulamalar paneline bakın.",
+            ? t("updateComplete")
+            : t("updateFinishedSeeApplicationsForA"),
           ok ? "done" : "error",
         );
       } catch (e) {
+        setActivity({ source: "WinGet", stage: t("couldNotCompleteTheQueue"), state: "failed" });
         pushLog(`✖ Hata: ${errText(e)}`, "error");
       } finally {
         upgradingRef.current = false;
@@ -493,7 +540,7 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
         refreshSkipped().catch(() => {});
       }
     },
-    [pushLog, refreshWinget, refreshSkipped],
+    [pushLog, refreshWinget, refreshSkipped, pinned],
   );
 
   const cancel = useCallback(
@@ -503,12 +550,12 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
         await api.cancelUpgrade(force);
         pushLog(
           force
-            ? "⏹ Zorla durduruluyor — aktif kurulum yarım kalabilir."
-            : "⏹ Sıra durduruluyor — mevcut paket tamamlanacak, sonrakiler başlamayacak.",
+            ? t("stoppingWingetIndependentInstallersMayContinue")
+            : t("stoppingTheQueueAfterTheCurrent"),
           "info",
         );
       } catch (e) {
-        pushLog(`İptal başarısız: ${errText(e)}`, "error");
+        pushLog(t("cancellationFailed0", errText(e)), "error");
         setCancelling(false);
       }
     },
@@ -518,9 +565,9 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
   const skipPackage = useCallback(async () => {
     try {
       await api.skipPackage();
-      pushLog("⏭ Paket atlandı, sıradakilere geçiliyor…", "info");
+      pushLog(t("packageSkippedContinuingWithTheQueue"), "info");
     } catch (e) {
-      pushLog(`Atlama başarısız: ${errText(e)}`, "error");
+      pushLog(t("couldNotSkipPackage0", errText(e)), "error");
     }
   }, [pushLog]);
 
@@ -530,7 +577,7 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       const msg = await api.killAllWinget();
       pushLog(`⛔ ${msg}`, "info");
     } catch (e) {
-      pushLog(`winget durdurulamadı: ${errText(e)}`, "error");
+      pushLog(t("couldNotStopWinget0", errText(e)), "error");
       setCancelling(false);
     }
   }, [pushLog]);
@@ -548,10 +595,10 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       try {
         if (wasPinned) {
           await api.wingetPinRemove(id);
-          pushLog(`↩ ${id} sürdürüldü (pin kaldırıldı).`, "info");
+          pushLog(t("resumed0Unpinned", id), "info");
         } else {
           await api.wingetPinAdd(id);
-          pushLog(`📌 ${id} askıya alındı.`, "info");
+          pushLog(t("pinned0", id), "info");
         }
       } catch (e) {
         // Geri al
@@ -561,7 +608,7 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
           else next.delete(id);
           return next;
         });
-        pushLog(`Pin işlemi başarısız: ${errText(e)}`, "error");
+        pushLog(t("couldNotChangePin0", errText(e)), "error");
       }
     },
     [pinned, pushLog],
@@ -569,6 +616,18 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
 
   const skipPackagePermanent = useCallback(
     async (id: string, name: string) => {
+      if (platform === "linux") {
+        if (upgradingRef.current) return;
+        try {
+          await api.skipListAdd(id, name, "manual");
+          setSkipped(prev => [{ id, name, reason: "manual", addedAt: `epoch:${Date.now() / 1000}` },
+            ...prev.filter(item => item.id !== id)]);
+          pushLog(t("skipped0", name), "info");
+        } catch (e) {
+          setLinuxResult(t("couldNotSkipPackage0", errText(e)));
+        }
+        return;
+      }
       // Optimistic: anında listeden gizle.
       setWinget((prev) => (prev ? prev.filter((p) => p.id !== id) : prev));
       setSkipped((prev) => [
@@ -577,14 +636,14 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       ]);
       try {
         await api.skipListAdd(id, name, "manual");
-        pushLog(`⏭ ${name} kalıcı atlama listesine eklendi.`, "info");
+        pushLog(t("added0ToTheSkipList", name), "info");
       } catch (e) {
-        pushLog(`Atlama başarısız: ${errText(e)}`, "error");
+        pushLog(t("couldNotSkipPackage0", errText(e)), "error");
         refreshWinget().catch(() => {});
         refreshSkipped().catch(() => {});
       }
     },
-    [pushLog, refreshWinget, refreshSkipped],
+    [platform, pushLog, refreshWinget, refreshSkipped],
   );
 
   const unskipPackage = useCallback(
@@ -592,14 +651,14 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       setSkipped((prev) => prev.filter((s) => s.id !== id));
       try {
         await api.skipListRemove(id);
-        pushLog("↩ Paket geri getirildi, ana panel yenileniyor…", "info");
-        await refreshWinget();
+        pushLog(t("packageRestored"), "info");
+        if (platform === "windows") await refreshWinget();
       } catch (e) {
-        pushLog(`Geri getirme başarısız: ${errText(e)}`, "error");
+        pushLog(t("couldNotRestorePackage0", errText(e)), "error");
         refreshSkipped().catch(() => {});
       }
     },
-    [pushLog, refreshWinget, refreshSkipped],
+    [platform, pushLog, refreshWinget, refreshSkipped],
   );
 
   const unskipAll = useCallback(async () => {
@@ -609,98 +668,192 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       for (const id of ids) {
         await api.skipListRemove(id);
       }
-      pushLog("↩ Tüm atlanan paketler geri getirildi.", "info");
-      await refreshWinget();
+      pushLog(t("restoredAllSkippedPackages"), "info");
+      if (platform === "windows") await refreshWinget();
     } catch (e) {
-      pushLog(`Geri getirme başarısız: ${errText(e)}`, "error");
+      pushLog(t("couldNotRestorePackage0", errText(e)), "error");
       refreshSkipped().catch(() => {});
     }
-  }, [skipped, pushLog, refreshWinget, refreshSkipped]);
+  }, [skipped, platform, pushLog, refreshWinget, refreshSkipped]);
 
   // ─── Linux action'ları ────────────────────────────────────────────────────
-  const refreshApt = useCallback(async () => {
+  const refreshHealth = useCallback(async () => {
+    try {
+      setLinuxHealth(await api.linuxHealth());
+      setHealthError(false);
+    } catch {
+      setLinuxHealth(null);
+      setHealthError(true);
+    }
+  }, []);
+  // Tek tarama, iki görünüm. Masaüstü eşleştirmesi başarısız olsa da
+  // paketler ve güvenlik sayacı kullanılabilir durumda kalır.
+  const scanApt = useCallback(async () => {
+    const health = refreshHealth();
     setAptLoading(true);
+    setLinuxAppsLoading(true);
     setAptError(null);
+    setLinuxAppsError(null);
     try {
       const [pkgs, sec] = await Promise.all([
         api.aptListUpgrades(),
         api.aptSecurityCount().catch(() => null),
       ]);
       setApt(pkgs);
-      setAptSec(sec);
+      const security = pkgs.filter(p => p.security).length;
+      setAptSec(security > (sec?.security ?? 0) ? { total: pkgs.length, security } : sec);
+      const pending = new Set(pkgs.map(p => p.name));
+      setRemainingApt(old => old.filter(name => pending.has(name)));
+      try {
+        setLinuxApps(pkgs.length ? await api.applicationListUpdates(pkgs) : []);
+      } catch (e) {
+        setLinuxAppsError(errText(e));
+      }
+      return { packages: pkgs, security: sec?.security ?? 0 };
     } catch (e) {
       setAptError(errText(e));
+      setLinuxAppsError(errText(e));
+      return null;
     } finally {
+      await health;
       setAptLoading(false);
+      setLinuxAppsLoading(false);
+    }
+  }, [refreshHealth]);
+
+  const aptFlight = useRef<ReturnType<typeof scanApt> | null>(null);
+  const refreshApt = useCallback(() => {
+    aptFlight.current ??= scanApt().finally(() => { aptFlight.current = null; });
+    return aptFlight.current;
+  }, [scanApt]);
+  const refreshLinuxApps = useCallback(async () => { await refreshApt(); }, [refreshApt]);
+
+  const [developer, setDeveloper] = useState<DeveloperReport | null>(null);
+  const [developerLoading, setDeveloperLoading] = useState(false);
+  const [developerResult, setDeveloperResult] = useState("");
+  const scanningDeveloper = useRef(false);
+  const refreshDeveloper = useCallback(async () => {
+    if (scanningDeveloper.current || upgradingRef.current) return;
+    scanningDeveloper.current = true;
+    setDeveloperLoading(true);
+    try {
+      setDeveloper(await api.developerScan());
+    } catch {
+      setDeveloper({ items: [], errors: [t("couldNotScanDeveloperTools")] });
+    } finally {
+      scanningDeveloper.current = false;
+      setDeveloperLoading(false);
     }
   }, []);
 
-  const refreshLinuxApps = useCallback(async () => {
-    setLinuxAppsLoading(true);
-    setLinuxAppsError(null);
+  const runDeveloper = useCallback(async (rows: DeveloperItem[], confirmation?: string) => {
+    if (upgradingRef.current || scanningDeveloper.current || !rows.length) return;
+    upgradingRef.current = true;
+    setUpgrading(true);
+    setDeveloperResult("");
+    const source = t("developerTitle");
+    const removing = rows[0].nodeAction === "remove";
+    setActivity({ source, stage: removing ? t("removeTitle",rows[0].current) : t("toolsUpdatingAndVerifying", rows.length), state: "running" });
+    const ids = rows.map((r) => r.id);
+    setBusyIds(new Set(ids));
+    pushLog(t("developerLog") + rows.map((r) => r.name + " (" + r.source + ")").join(", "), "info");
     try {
-      setLinuxApps(await api.applicationListUpdates());
+      const lines = removing ? await api.developerUpdate(ids,true,confirmation) : await api.developerUpdate(ids, rows.length === 1 && rows[0].single);
+      lines.forEach((line) => pushLog(line, "done"));
+      setActivity({ source, stage: removing ? lines.join(" ") : t("toolsVerified"), state: "success" });
+      setDeveloperResult(lines.join("\n"));
     } catch (e) {
-      setLinuxAppsError(errText(e));
+      const line = t("couldNotCompleteTheOperation") + errText(e);
+      pushLog(line, "error");
+      setActivity({ source, stage: t("operationIncomplete"), state: "failed" });
+      setDeveloperResult(line);
     } finally {
-      setLinuxAppsLoading(false);
+      upgradingRef.current = false;
+      setUpgrading(false);
+      setBusyIds(new Set());
+      await refreshDeveloper();
     }
-  }, []);
+  }, [pushLog, refreshDeveloper]);
 
   const refreshSnap = useCallback(async () => {
     setSnapLoading(true);
     setSnapError(null);
     try {
-      setSnap(await api.snapList());
+      const pkgs = await api.snapList();
+      setSnap(pkgs);
+      return pkgs;
     } catch (e) {
       setSnapError(errText(e));
+      return null;
     } finally {
       setSnapLoading(false);
     }
   }, []);
 
-  /** Zincirin tek adımı (iç): başlangıç satırını yazar, kaynağı çalıştırır,
-   *  sonucu olduğu gibi günlüğe yazar ve o kaynağı yeniden tarar. `upgrading`'e
-   *  dokunmaz; komut başlatılamadıysa (fırlatılan hata) sonuç "failed" olur. */
-  const runLinuxStep = useCallback(
-    async (
-      source: "apt" | "snap",
-      pkgs: string[],
-      privilege: LinuxPrivilege,
-    ): Promise<UpgradeOutcome> => {
-      pushLog(
-        pkgs.length === 0
-          ? `▶ ${source}: tüm paketler güncelleniyor${privilege === "root" ? " (şifre gerekli)…" : "…"}`
-          : `▶ ${source}: ${pkgs.join(", ")}${privilege === "root" ? " (şifre gerekli)" : ""}`,
-        "info",
-      );
-      let outcome: UpgradeOutcome;
-      try {
-        outcome =
-          source === "apt" ? await api.aptUpgrade(pkgs) : await api.snapRefresh(pkgs);
-      } catch (e) {
-        // Komut hiç başlatılamadı (ör. helper kurulu değil): sonuç "failed".
-        outcome = { status: "failed", message: errText(e) };
-      }
-      // Günlük gerçeği yazar: iptal "tamamlandı" diye gösterilmez.
-      if (outcome.status === "success") {
-        pushLog(`✔ ${source} güncelleme tamamlandı.`, "done");
-      } else if (outcome.status === "cancelled") {
-        pushLog(`⏹ ${source}: ${outcome.message ?? "güncelleme iptal edildi."}`, "info");
+  // İki kaynak varsa tek bir yetkili oturum. Yalnızca talep edilen kaynakları doğrula.
+  const runLinuxStep = useCallback(async (
+    source: "apt" | "snap" | "both", pkgs: string[], privilege: LinuxPrivilege,
+  ): Promise<UpgradeOutcome> => {
+    const label = source === "both" ? "APT + Snap" : source.toUpperCase();
+    const limited = skipped.some(item => source === "both"
+      ? /^(apt|snap):/.test(item.id) : item.id.startsWith(source + ":"));
+    const targets = (kind: "apt" | "snap", rows: { name: string }[] | null) =>
+      source !== "both" && source !== kind ? [] : pkgs.length ? pkgs : limited ? rows?.map(p => p.name) ?? [] : [];
+    const aptNames = targets("apt", apt);
+    const snapNames = targets("snap", snap);
+    if (limited && ((source !== "snap" && !aptNames.length) || (source !== "apt" && !snapNames.length))) {
+      const message = t("noRemainingPackagesToUpdateAfter");
+      setLinuxResult(message);
+      return { status: "cancelled", message };
+    }
+    const scope = pkgs.length ? pkgs.join(", ") : limited ? t("excludingSkippedPackages") : t("allPackagesScope");
+    setActivity({ source: label, stage: t("authorizationAndPreparation"), state: "running" });
+    setLinuxResult("");
+    pushLog(`▶ ${label} · ${scope}${privilege === "root" ? t("authRequired") : ""}`, "info");
+    let outcome: UpgradeOutcome;
+    try {
+      outcome = source === "both" ? await api.linuxUpgradeAll(aptNames, snapNames)
+        : source === "apt" ? await api.aptUpgrade(aptNames) : await api.snapRefresh(snapNames);
+    } catch (e) {
+      outcome = { status: "failed", message: errText(e) };
+    }
+    let line: string;
+    if (outcome.status === "cancelled") {
+      line = outcome.message ?? t("updateCancelled");
+    } else {
+      setActivity({ source: label, stage: t("checkingPackagesAgain"), state: "checking" });
+      const [aptAfter, snapAfter] = await Promise.all([
+        source === "snap" ? { packages: [], security: 0 } : refreshApt(),
+        source === "apt" ? [] : refreshSnap(),
+        source === "snap" ? refreshHealth() : undefined,
+      ]);
+      const relevant = (names: string[]) => {
+        const requested = new Set(names);
+        return (p: { name: string }) => !requested.size || requested.has(p.name);
+      };
+      const left = aptAfter?.packages.filter(relevant(aptNames)) ?? [];
+      const waiting = left.length + (snapAfter?.filter(relevant(snapNames)).length ?? 0);
+      if (source !== "snap" && aptAfter) setRemainingApt(left.map((p) => p.name));
+      if (outcome.status === "failed") {
+        line = outcome.message ?? t("operationFailed");
+      } else if (!aptAfter || !snapAfter) {
+        line = t("theCommandFinishedButTheResult");
+        outcome = { status: "failed", message: line };
+      } else if (!aptNames.length && aptAfter.security > left.length) {
+        line = t("theSecurityCountAndPackageList");
+        outcome = { status: "failed", message: line };
+      } else if (waiting) {
+        line = t("updatesStillPendingAfterTheOperation", waiting);
+        outcome = { status: "failed", message: line };
       } else {
-        pushLog(`✖ ${source}: ${outcome.message ?? "güncelleme hata ile sonlandı."}`, "error");
+        line = t("operationCompleteTheRequestedUpdatesAre");
       }
-      // İlgili kaynağı yeniden tara.
-      if (source === "apt") {
-        refreshApt().catch(() => {});
-        refreshLinuxApps().catch(() => {});
-      } else {
-        refreshSnap().catch(() => {});
-      }
-      return outcome;
-    },
-    [pushLog, refreshApt, refreshLinuxApps, refreshSnap],
-  );
+    }
+    setActivity({ source: label, stage: line, state: outcome.status });
+    setLinuxResult(`${label} · ${line}`);
+    pushLog(`${label} · ${line}`, outcome.status === "success" ? "done" : outcome.status === "cancelled" ? "info" : "error");
+    return outcome;
+  }, [apt, snap, skipped, pushLog, refreshApt, refreshHealth, refreshSnap]);
 
   const upgradeLinux = useCallback(
     async (
@@ -708,7 +861,8 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       pkgs: string[],
       privilege: LinuxPrivilege,
     ): Promise<UpgradeOutcome | null> => {
-      if (upgradingRef.current) return null;
+      if (!skipReady || upgradingRef.current || linuxHealth?.sessionActive ||
+          (source === "apt" && linuxHealth?.auditPending)) return null;
       upgradingRef.current = true;
       setUpgrading(true);
       setBusyIds(new Set(pkgs.length ? pkgs : ["__all__"]));
@@ -720,34 +874,44 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
         setBusyIds(new Set());
       }
     },
-    [runLinuxStep],
+    [runLinuxStep, linuxHealth, skipReady],
   );
 
-  /** Linux "Tümünü Güncelle": root gerektiren (apt, snap) kaynaklar sıralı
-   *  koşar. `upgrading` zincir boyunca bir kez açılır (adımlar arasında yanıp
-   *  sönmez, D4.3). `success` dışı ilk adımda zincir durur: sonraki kaynak
-   *  için yeniden şifre sorulmaz. */
   const upgradeAllLinux = useCallback(async () => {
-    if (upgradingRef.current) return;
-    const steps: Array<["apt" | "snap", LinuxPrivilege]> = [];
-    if (apt && apt.length > 0) steps.push(["apt", "root"]);
-    if (snap && snap.length > 0) steps.push(["snap", "root"]);
-    if (steps.length === 0) return;
-
+    if (!skipReady || upgradingRef.current || linuxHealth?.sessionActive) return;
+    const hasApt = !!apt?.length && !aptError;
+    const hasSnap = !!snap?.length && !snapError;
+    if ((!hasApt && !hasSnap) || (hasApt && linuxHealth?.auditPending)) return;
     upgradingRef.current = true;
     setUpgrading(true);
+    setBusyIds(new Set(["__all__"]));
     try {
-      for (const [source, privilege] of steps) {
-        // busyIds her adımın başında konur, zincirin sonunda bir kez temizlenir.
-        setBusyIds(new Set(["__all__"]));
-        if ((await runLinuxStep(source, [], privilege)).status !== "success") break;
-      }
+      await runLinuxStep(hasApt && hasSnap ? "both" : hasApt ? "apt" : "snap", [], "root");
     } finally {
       upgradingRef.current = false;
       setUpgrading(false);
       setBusyIds(new Set());
     }
-  }, [apt, snap, runLinuxStep]);
+  }, [apt, snap, aptError, snapError, linuxHealth, runLinuxStep, skipReady]);
+
+  // Arayüz kapalıyken başlatılmış hizmeti izler. Bittiğinde verileri yeniler.
+  useEffect(() => {
+    if (!linuxHealth?.sessionActive || upgrading) return;
+    const timer = setTimeout(async () => {
+      try {
+        const state = await api.linuxHealth();
+        setLinuxHealth(state);
+        if (!state.sessionActive) {
+          setLinuxResult(t("thePreviousSessionEndedRescanningPackages"));
+          await Promise.all([refreshApt(), refreshSnap()]);
+        }
+      } catch {
+        setHealthError(true);
+        setLinuxHealth(null);
+      }
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [linuxHealth, upgrading, refreshApt, refreshSnap]);
 
   // İlk açılışta platform'a göre ilgili taramayı başlat. Windows'ta Windows Update
   // de açılışta taranır (D5.2): her kaynağın sonucu bilinmeden Genel Bakış
@@ -759,8 +923,8 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       refreshSkipped().catch(() => {});
       refreshWindowsUpdates().catch(() => {});
     } else if (platform === "linux") {
+      refreshSkipped().catch(() => {});
       refreshApt().catch(() => {});
-      refreshLinuxApps().catch(() => {});
       refreshSnap().catch(() => {});
     }
   }, [
@@ -769,7 +933,6 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
     refreshSkipped,
     refreshWindowsUpdates,
     refreshApt,
-    refreshLinuxApps,
     refreshSnap,
   ]);
 
@@ -783,7 +946,7 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       refreshWinget,
       pinned,
       togglePin,
-      skipped,
+      skipped, skipError, skipReady,
       refreshSkipped,
       skipPackagePermanent,
       unskipPackage,
@@ -799,18 +962,20 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       wingetCheckError,
       recheckWinget,
       apt,
-      aptLoading,
-      aptError,
+      aptLoading: aptLoading || (!skipReady && !skipError),
+      aptError: aptError ?? skipError,
       aptSec,
+      linuxHealth, healthError, remainingApt, linuxResult,
       refreshApt,
       linuxApps,
-      linuxAppsLoading,
-      linuxAppsError,
+      linuxAppsLoading: linuxAppsLoading || (!skipReady && !skipError),
+      linuxAppsError: linuxAppsError ?? skipError,
       refreshLinuxApps,
       snap,
-      snapLoading,
-      snapError,
+      snapLoading: snapLoading || (!skipReady && !skipError),
+      snapError: snapError ?? skipError,
       refreshSnap,
+      developer, developerLoading, developerResult, refreshDeveloper, runDeveloper,
       closeRequested,
       dismissCloseRequest,
       confirmCloseRequest,
@@ -838,7 +1003,7 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       refreshWinget,
       pinned,
       togglePin,
-      skipped,
+      skipped, skipError, skipReady,
       refreshSkipped,
       skipPackagePermanent,
       unskipPackage,
@@ -857,6 +1022,7 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       aptLoading,
       aptError,
       aptSec,
+      linuxHealth, healthError, remainingApt, linuxResult,
       refreshApt,
       linuxApps,
       linuxAppsLoading,
@@ -866,6 +1032,7 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       snapLoading,
       snapError,
       refreshSnap,
+      developer, developerLoading, developerResult, refreshDeveloper, runDeveloper,
       closeRequested,
       dismissCloseRequest,
       confirmCloseRequest,

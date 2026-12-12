@@ -130,6 +130,8 @@ export interface RunSummary {
 export type ViewId =
   | "dashboard"
   | "log"
+  | "diagnostics"
+  | "settings"
   // Windows
   | "winget"
   | "windows-update"
@@ -137,7 +139,8 @@ export type ViewId =
   // Linux
   | "linux-apps"
   | "apt"
-  | "snap";
+  | "snap"
+  | "developer";
 
 /** Kalıcı atlama listesinde bir paket. */
 export interface SkipEntry {
@@ -147,4 +150,53 @@ export interface SkipEntry {
   reason: "manual" | "auto-failed";
   /** Eklendiği zaman (epoch saniye, "epoch:..." biçiminde). */
   addedAt: string;
+}
+
+export interface DeveloperItem {
+  checked?: boolean;
+  checkFailed?: boolean;
+  targetInstalled?: boolean;
+  automatic?: boolean | null;
+  nodeAction?: "setDefault" | "installMajor" | "remove" | null;
+  isDefault?: boolean;
+  id: string;
+  name: string;
+  source: string;
+  current: string;
+  target: string;
+  channel: string;
+  change: string;
+  security: boolean;
+  advisory: string | null;
+  note: string;
+  command: string;
+  single: boolean;
+}
+
+export interface DeveloperReport {
+  items: DeveloperItem[];
+  errors: string[];
+}
+
+export interface LinuxHealth {
+  auditPending: boolean;
+  rebootRequired: boolean;
+  sessionActive: boolean;
+}
+
+export type CheckStatus = "ok" | "failed" | "unknown" | "busy" | "missing";
+export interface Snapshot {
+  packages: CheckStatus;
+  secondary: CheckStatus;
+  system: CheckStatus;
+  preferences: CheckStatus;
+}
+export interface DiagnosticReport {
+  timestamp: number;
+  snapshot: Snapshot;
+  helper?: CheckStatus;
+  worker?: CheckStatus;
+  systemd?: CheckStatus;
+  snap?: CheckStatus;
+  winget?: CheckStatus;
 }

@@ -13,6 +13,9 @@
 set -e
 
 HELPER=/usr/share/updateflow/updateflow-helper
+WORKER=/usr/share/updateflow/updateflow-worker
+chown root:root "$WORKER"
+chmod 0644 "$WORKER"
 POLICY=/usr/share/polkit-1/actions/com.gokaydervisoglu.updateflow.policy
 
 # Root helper çalıştırılabilir ve root'a ait olmalı (pkexec bunu gerektirir).

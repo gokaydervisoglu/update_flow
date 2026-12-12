@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { applyLanguage, readPreference, type Preference, t } from "./i18n";
+import { DiagnosticsView } from "./components/DiagnosticsView";
+import { useEffect, useState } from "react";
 import { StoreProvider, useStore } from "./store";
 import { api } from "./lib/api";
 import { Sidebar } from "./components/Sidebar";
@@ -11,6 +13,7 @@ import { DriversView } from "./components/DriversView";
 // Linux view'ları
 import { AptView } from "./components/AptView";
 import { LinuxApplicationsView } from "./components/LinuxApplicationsView";
+import { DeveloperToolsView } from "./components/DeveloperToolsView";
 import { SnapView } from "./components/SnapView";
 import { LogView } from "./components/LogView";
 import { AlertTriangle, ExternalLink, RefreshCw } from "lucide-react";
@@ -48,18 +51,15 @@ function WingetMissingBanner() {
         <div className="min-w-0 flex-1 text-sm">
           <div>
             <span className="font-medium text-amber-300">
-              winget (App Installer) çalıştırılamadı.
+              {t("couldNotStartWingetAppInstaller")}
             </span>{" "}
-            <span className="text-amber-300/80">
-              Windows Update ve sürücü bilgisi çalışır; paket güncellemeleri için
-              App Installer gereklidir.
-            </span>{" "}
+            <span className="text-amber-300/80">{t("windowsUpdateAndDriverInformationAre")}</span>{" "}
             <button
               type="button"
               onClick={() => void openStore()}
               className="inline-flex cursor-pointer items-center gap-1 font-medium text-amber-300 underline underline-offset-2 hover:text-amber-200"
             >
-              Microsoft Store'dan kur <ExternalLink size={12} />
+              {t("installFromMicrosoftStore")} <ExternalLink size={12} />
             </button>{" "}
             <button
               type="button"
@@ -67,17 +67,13 @@ function WingetMissingBanner() {
               onClick={() => void handleRecheck()}
               className="ml-2 inline-flex cursor-pointer items-center gap-1 rounded-md border border-amber-400/30 bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-200 hover:bg-amber-500/25 disabled:opacity-50"
             >
-              <RefreshCw size={11} className={rechecking ? "animate-spin" : ""} /> Tekrar Dene
+              <RefreshCw size={11} className={rechecking ? "animate-spin" : ""} /> {t("retry")}
             </button>
           </div>
           {wingetCheckError && (
-            <p className="mt-1 whitespace-pre-line text-xs text-amber-200/80">
-              {wingetCheckError}
-            </p>
+            <p className="mt-1 whitespace-pre-line text-xs text-amber-200/80">{wingetCheckError}</p>
           )}
-          {storeError && (
-            <p className="mt-1 text-xs text-rose-300">{storeError}</p>
-          )}
+          {storeError && <p className="mt-1 text-xs text-rose-300">{storeError}</p>}
         </div>
       </div>
     </div>
@@ -88,7 +84,7 @@ function WingetMissingBanner() {
  *  platforma özgü hiçbir görünüm çizilmez. */
 function StartupSkeleton() {
   return (
-    <div role="status" aria-label="Platform algılanıyor" className="space-y-4">
+    <div role="status" aria-label={t("detectingPlatform")} className="space-y-4">
       <div className="h-7 w-48 animate-pulse rounded-lg bg-slate-800/60" />
       <div className="h-4 w-72 animate-pulse rounded-lg bg-slate-800/40" />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -100,22 +96,44 @@ function StartupSkeleton() {
   );
 }
 
+const developerKey = "updateflow.developerEnabled";
 function AppShell() {
+  const [developerEnabled, setDeveloperEnabled] = useState(() => {
+    try {
+      return localStorage.getItem(developerKey) !== "false";
+    } catch {
+      return true;
+    }
+  });
+  const [choice, setChoice] = useState(readPreference);
+  const [locale, setLocale] = useState(() => applyLanguage(choice));
+  useEffect(() => {
+    void api.setLanguage?.(locale).catch(() => {});
+  }, [locale]);
+  useEffect(() => {
+    if (choice !== "system") return;
+    const sync = () => setLocale(applyLanguage("system"));
+    window.addEventListener("languagechange", sync);
+    return () => window.removeEventListener("languagechange", sync);
+  }, [choice]);
+
   const [view, setView] = useState<ViewId>("dashboard");
-  const { platform } = useStore();
+  const { platform, developerLoading, upgrading } = useStore();
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">
       <WingetMissingBanner />
       <div className="flex flex-1 overflow-hidden">
-        <Sidebar view={view} onSelect={setView} />
+        <Sidebar developerEnabled={developerEnabled} view={view} onSelect={setView} />
         <main className="flex-1 overflow-y-auto p-6">
           <div className="mx-auto max-w-5xl">
             {platform === "unknown" ? (
               <StartupSkeleton />
             ) : (
               <>
-                {view === "dashboard" && <Dashboard onNavigate={setView} />}
+                {view === "dashboard" && (
+                  <Dashboard developerEnabled={developerEnabled} onNavigate={setView} />
+                )}
                 {/* Windows — yalnız Windows'ta çizilir */}
                 {platform === "windows" && view === "winget" && <WingetView />}
                 {platform === "windows" && view === "windows-update" && <WindowsUpdateView />}
@@ -124,8 +142,63 @@ function AppShell() {
                 {platform === "linux" && view === "linux-apps" && <LinuxApplicationsView />}
                 {platform === "linux" && view === "apt" && <AptView />}
                 {platform === "linux" && view === "snap" && <SnapView />}
-                {/* Ortak */}
+                {platform === "linux" && developerEnabled && view === "developer" && (
+                  <DeveloperToolsView />
+                )}
+                {view === "settings" && (
+                  <section>
+                    <h1 className="mb-5 text-lg font-semibold text-white">{t("settings")}</h1>
+                    <label className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900 p-4 text-sm">
+                      {t("interfaceLanguage")}
+                      <select
+                        className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2"
+                        value={choice}
+                        onChange={(event) => {
+                          const next = event.target.value as Preference;
+                          setChoice(next);
+                          setLocale(applyLanguage(next, true));
+                        }}
+                      >
+                        <option value="system">{t("systemLanguage")}</option>
+                        <option value="tr" lang="tr">
+                          Türkçe
+                        </option>
+                        <option value="en" lang="en">
+                          English
+                        </option>
+                      </select>
+                    </label>
+                    {platform === "linux" && (
+                      <label className="mt-3 flex items-center justify-between gap-5 rounded-xl border border-slate-800 bg-slate-900 p-4 text-sm">
+                        <span>
+                          <span className="font-medium text-white">{t("developerTitle")}</span>
+                          <span className="mt-1 block text-xs leading-5 text-slate-400">
+                            {t("developerSetting")}
+                          </span>
+                        </span>
+                        <input
+                          type="checkbox"
+                          role="switch"
+                          aria-label={t("developerTitle")}
+                          className="h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full bg-slate-600 p-1 transition-colors before:block before:h-4 before:w-4 before:rounded-full before:bg-white before:transition-transform checked:bg-indigo-500 checked:before:translate-x-5 focus-visible:outline-2 focus-visible:outline-indigo-300 disabled:opacity-50"
+                          checked={developerEnabled}
+                          disabled={developerLoading || upgrading}
+                          onChange={(event) => {
+                            const enabled = event.target.checked;
+                            setDeveloperEnabled(enabled);
+                            try {
+                              localStorage.setItem(developerKey, String(enabled));
+                            } catch {
+                              /* Yalnız bu oturum. */
+                            }
+                          }}
+                        />
+                      </label>
+                    )}
+                  </section>
+                )}
                 {view === "log" && <LogView />}
+                {view === "diagnostics" && <DiagnosticsView />}
               </>
             )}
           </div>

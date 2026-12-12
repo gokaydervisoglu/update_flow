@@ -33,6 +33,28 @@ const curl: AptPackage = {
 };
 
 describe("AptView", () => {
+  it("güvenlik sayacı görünür listeyi aşınca salt okunur komut sunar", () => {
+    setState({ apt: [], aptSec: { total: 1, security: 1 } });
+    render(<AptView />);
+    expect(screen.getByText(/^apt-get --simulate --no-remove/)).toBeInTheDocument();
+    expect(mocks.state.upgradeLinux).not.toHaveBeenCalled();
+  });
+
+  it("Atla ve modal üzerinden geri getirme APT kimliğini kullanır", () => {
+    const skipPackagePermanent = vi.fn();
+    const unskipPackage = vi.fn();
+    setState({ apt: [curl], skipPackagePermanent });
+    const view = render(<AptView />);
+    fireEvent.click(screen.getByRole("button", { name: "Atla" }));
+    expect(skipPackagePermanent).toHaveBeenCalledWith("apt:curl", "curl");
+    setState({ apt: [], platform: "linux", skipped: [{ id: "apt:curl", name: "curl" }], unskipPackage });
+    view.rerender(<AptView />);
+    expect(screen.queryByText("Komut")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Atlananlar/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Geri Getir" }));
+    expect(unskipPackage).toHaveBeenCalledWith("apt:curl");
+  });
+
   it("tarama başarısızsa liste kartında Taranamadı gösterilir; Her şey güncel gösterilmez (D5.1)", () => {
     setState({ aptError: "apt: kilitli" });
     render(<AptView />);
@@ -61,7 +83,31 @@ describe("AptView", () => {
       fireEvent.click(icons[0]);
     });
     expect(writeText).toHaveBeenCalledWith(
-      "sudo apt update && sudo apt install --only-upgrade curl",
+      "sudo apt-get update && sudo apt-get install --no-remove --no-install-recommends --only-upgrade -- curl",
     );
   });
+});
+
+it("kalan güvenlik paketini ve değişiklik yapmayan tanı komutunu gösterir", async () => {
+  setState({ apt: [curl], remainingApt: ["curl"] });
+  render(<AptView />);
+  expect(screen.getByText("1 güvenlik güncellemesi hâlâ bekliyor.")).toBeInTheDocument();
+  await act(async () => { fireEvent.click(screen.getByText("Tanı komutunu kopyala")); });
+  expect(writeText).toHaveBeenCalledWith("apt-get --simulate --no-remove --no-install-recommends --with-new-pkgs upgrade");
+});
+
+it("dpkg uyarısı varsa otomatik onarım ve güncelleme başlatmaz", () => {
+  const upgradeLinux = vi.fn();
+  setState({ apt: [curl], linuxHealth: { auditPending: true }, upgradeLinux });
+  render(<AptView />);
+  expect(screen.getByText("dpkg --audit")).toBeInTheDocument();
+  expect(screen.getByText("Tümünü Güncelle")).toBeDisabled();
+  expect(upgradeLinux).not.toHaveBeenCalled();
+});
+
+it("güvenlik sayacı pozitifken boş listeye güncel demez", () => {
+  setState({ apt: [], aptSec: { security: 2 } });
+  render(<AptView />);
+  expect(screen.getByText("2 güvenlik güncellemesi bekliyor")).toBeInTheDocument();
+  expect(screen.getByText(/Güvenlik sayacı ve paket listesi farklı/)).toBeInTheDocument();
 });

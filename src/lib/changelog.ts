@@ -1,4 +1,4 @@
-/** Bir sürümün notları. Tek veri kaynağı budur (ayrı CHANGELOG.md yok). */
+/** Sürüm tarihleri ve Türkçe notlar. İngilizce karşılıkları i18n/releases.en.json dosyasındadır. */
 export interface ReleaseNotes {
   /** "0.5.1" biçiminde (başında "v" yok). */
   version: string;
@@ -16,6 +16,63 @@ export interface ReleaseNotes {
  * `src-tauri/Cargo.toml` sürümü birlikte artar ve listeye yeni giriş eklenir.
  */
 export const CHANGELOG: ReleaseNotes[] = [
+  {version:"0.13.0", date:"2026-12-13", highlights:[
+    "Geliştirici araçlarını duruma göre filtreleyebilir, ayrıntıları satırdan açabilirsiniz.",
+    "Flutter ve Rust kararlı sürümleri için ayrı onaylı güncelleme eklendi.",
+  ]},
+  {
+    version: "0.12.0",
+    date: "2026-12-12",
+    highlights: [
+      "UpdateFlow sistem dilini izler. Ayarlar’dan Türkçe veya İngilizce seçebilirsiniz.",
+      "Dil tercihi kaydedilir ve Windows tepsi menüsü ile bildirimlere uygulanır.",
+    ],
+  },
+  {
+    version: "0.11.0",
+    date: "2026-12-12",
+    highlights: [
+      "Tanı ekranında tarama durumlarını inceleyebilir ve JSON raporunu kaydedebilirsiniz.",
+      "İşlem Günlüğü güncelleme aşamalarını ve WinGet kuyruğundaki ilerlemeyi gösterir.",
+      "Güvenlik sayacı görünür APT paketlerinden yüksekse değişiklik yapmadan kontrol edebileceğiniz bir komut gösterilir.",
+    ],
+  },
+  {
+    version: "0.10.0",
+    date: "2026-12-12",
+    highlights: [
+      "Linux’ta uygulamaları ve sistem paketlerini Atla ile gizleyebilir, Atlananlar’dan geri getirebilirsiniz.",
+      "Aynı adlı APT ve Snap paketleri için ayrı atlama tercihleri tutulur.",
+      "Uygulamalar ve Sistem Paketleri tek taramayı paylaşır. Simge araması ve paket eşleştirme daha az işlem gerektirir.",
+    ],
+  },
+  {
+    version: "0.9.0",
+    date: "2026-12-12",
+    highlights: [
+      "Windows kurulumuna WebView2 önyükleyicisi eklendi. Eksik çalışma zamanı internetten alınır.",
+      "Askıdaki uygulamalar güncelleme kuyruğuna alınmaz. Tekil işlemlerde gereksiz ön tarama kaldırıldı.",
+      "Windows Update sistem ayarlarında yönetilir. NVIDIA App için resmî indirme sayfası açılır.",
+    ],
+  },
+  {
+    version: "0.8.0",
+    date: "2026-12-12",
+    highlights: [
+      "Linux’ta APT ve Snap tek yetkilendirmeyle arayüzden bağımsız çalışır. Otomatik paket temizliği kaldırıldı.",
+      "Kalan güvenlik paketleri, paket veritabanı uyarıları ve yeniden başlatma gereksinimi görünür.",
+      "Windows’ta zorla durdurma yalnız UpdateFlow’un başlattığı winget ile sınırlı. Başarısız paketler görünür kalır.",
+    ],
+  },
+  {
+    version: "0.7.0",
+    date: "2026-12-12",
+    highlights: [
+      "Linux’ta Geliştirici Araçları ekranı Node.js ailelerini ve her kuruluma ait global npm paketlerini ayrı gösterir.",
+      "Claude Code Native için yerel otomatik güncelleme bilgisi ve onaylı manuel güncelleme eklendi.",
+      "Sabit başlatıcı yolları ve riskli sürüm değişiklikleri için uyarılar eklendi.",
+    ],
+  },
   {
     version: "0.6.1",
     date: "2026-12-06",
