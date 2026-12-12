@@ -70,6 +70,10 @@ mod icons;
 mod skip_list;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod winget;
+// Yönetici iznini kuyruk başında bir kez alma. Komut satırı ayrıştırma saf
+// koddur ve iki platformda test edilir; komutlar yalnız Windows'tadır.
+#[cfg_attr(not(windows), allow(dead_code))]
+mod elevation;
 
 // Windows'a özel süreç ve COM kodu yalnızca Windows derlemelerine girer.
 #[cfg(windows)]
@@ -118,6 +122,12 @@ fn request_exit(app: &tauri::AppHandle) {
 }
 
 pub fn run() {
+    // Yönetici olarak yeniden açıldıysak eski örneğin kapanmasını bekle. Bu,
+    // tek örnek eklentisi kaydedilmeden önce olmalı; yoksa yeni örnek kendini
+    // "ikinci kopya" sanıp kapanır.
+    #[cfg(windows)]
+    let elevated_queue = elevation::startup_request();
+
     // Tek örnek: ikinci kopya açılırsa kapanır ve mevcut pencere öne gelir.
     // Eklentinin ilk kaydedilen eklenti olması gerekir.
     let mut builder =
@@ -142,7 +152,10 @@ pub fn run() {
                     .open_js_links_on_click(false)
                     .build(),
             )
-            .manage(commands::UpgradeState::default());
+            .manage(commands::UpgradeState::default())
+            .manage(elevation::PendingUpgrade(std::sync::Mutex::new(
+                elevated_queue,
+            )));
     }
 
     // Her platformda tam olarak bir invoke_handler çağrısı. Tauri ikinci
@@ -175,6 +188,9 @@ pub fn run() {
         commands::open_app_installer_store,
         commands::gpu_info,
         commands::system_info,
+        elevation::elevation_status,
+        elevation::relaunch_elevated,
+        elevation::take_elevated_upgrade,
     ]);
 
     // Linux komutları yalnızca Linux derlemesinde kaydedilir.

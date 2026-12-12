@@ -179,6 +179,7 @@ src-tauri/                Rust backend (Tauri 2)
 - winget çıktısı yerelleştirildiği için ayrıştırıcı sütun *adlarına* değil tablo *yapısına* dayanır.
 - Güncelleme sırasında komut çıktısı (`\r` tabanlı ilerleme dahil) satırlara bölünüp `update-log` Tauri olayı olarak arayüze yayınlanır; günlük durumu `LogContext` içinde ayrı tutulduğundan yeni satırlar diğer panelleri yeniden çizmez.
 - **Windows:** Windows Update taraması yönetici hakkı gerektirmez (`Microsoft.Update.Session` COM). Yükleme kullanıcı tarafından Windows Ayarları’nda başlatılır.
+- **Windows yönetici izni:** winget kuyruğu başlamadan önce yönetici izni bir kez istenir (Uygulamalar sayfasındaki seçenekle kapatılabilir). Onaylanırsa UpdateFlow aynı kuyrukla yönetici olarak yeniden açılır; winget ve kurulum programları bu yetkiyi devraldığı için paketler tek tek UAC sormaz. Reddedilirse kuyruk eskisi gibi izinsiz çalışır.
 - **Linux:** apt ve snap güncellemeleri root gerektirir; `/usr/share/updateflow/updateflow-helper` script'i `pkexec` ile tek şifre diyaloğunda çalışır. Paket adları Rust ve betik tarafında doğrulanır ve `--` ayırıcısından sonra geçirilir.
 
 ## Yetkilendirme (Linux)

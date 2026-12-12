@@ -12,7 +12,7 @@ vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: vi.fn() }));
 /**
  * WingetView'un okuduğu store alanları: winget, wingetLoading, wingetError, refreshWinget,
  * upgrade, upgrading, pkgRun, completed, lastRun, pinned, togglePin, skipped,
- * skipPackagePermanent. Ayrıca CancelButton (upgrading, cancelling, cancel, killWinget)
+ * skipPackagePermanent, adminOnce, setAdminOnce, elevated. Ayrıca CancelButton (upgrading, cancelling, cancel, killWinget)
  * ve SkipButton (upgrading, skipPackage).
  */
 function setState(patch: Record<string, unknown> = {}) {
@@ -34,6 +34,9 @@ function setState(patch: Record<string, unknown> = {}) {
     cancel: vi.fn(),
     killWinget: vi.fn(),
     skipPackage: vi.fn(),
+    adminOnce: true,
+    setAdminOnce: vi.fn(),
+    elevated: false,
     ...patch,
   };
 }
@@ -73,9 +76,28 @@ describe("WingetView", () => {
 });
 
 it("askıdaki paketi tekil ve toplu işlem dışında bırakır", () => {
-  setState({ winget: [{ id: "Git.Git", name: "Git", version: "1", available: "2", source: "winget" }], pinned: new Set(["Git.Git"]) });
+  // elevated: yönetici seçeneği gizlenir; sayfadaki tek onay kutusu satırınki kalır.
+  setState({ winget: [{ id: "Git.Git", name: "Git", version: "1", available: "2", source: "winget" }], pinned: new Set(["Git.Git"]), elevated: true });
   render(<WingetView />);
   expect(screen.getByRole("checkbox")).toBeDisabled();
   expect(screen.getByText("Tümünü Güncelle")).toBeDisabled();
   expect(screen.getByText("Önce askıdan çıkarın")).toBeInTheDocument();
+});
+
+it("yönetici izni seçeneği tercihi değiştirir; yönetici olarak çalışırken gizlenir", () => {
+  const setAdminOnce = vi.fn();
+  setState({ setAdminOnce });
+  const { unmount } = render(<WingetView />);
+  const toggle = screen.getByRole("checkbox", {
+    name: /Güncellemeden önce yönetici iznini bir kez iste/,
+  });
+  expect(toggle).toBeChecked();
+  fireEvent.click(toggle);
+  expect(setAdminOnce).toHaveBeenCalledWith(false);
+  unmount();
+
+  setState({ elevated: true });
+  render(<WingetView />);
+  expect(screen.queryByRole("checkbox", { name: /yönetici iznini/ })).toBeNull();
+  expect(screen.getByText("UpdateFlow şu an yönetici olarak çalışıyor.")).toBeInTheDocument();
 });

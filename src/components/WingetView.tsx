@@ -70,6 +70,9 @@ export function WingetView() {
     togglePin,
     skipped,
     skipPackagePermanent,
+    adminOnce,
+    setAdminOnce,
+    elevated,
   } = useStore();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -138,6 +141,29 @@ export function WingetView() {
             </Button>
           )}
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-300">
+        {elevated ? (
+          <span className="flex items-center gap-2 text-emerald-300">
+            <Shield size={15} /> {t("runningAsAdministrator")}
+          </span>
+        ) : (
+          <label
+            className="flex cursor-pointer items-center gap-3"
+            title={t("askForAdministratorRightsOnceHint")}
+          >
+            <input
+              type="checkbox"
+              checked={adminOnce}
+              disabled={upgrading}
+              onChange={(e) => setAdminOnce(e.target.checked)}
+              className="h-4 w-4 rounded border-slate-600 bg-slate-800 accent-indigo-500"
+            />
+            <Shield size={15} className="text-slate-400" />
+            {t("askForAdministratorRightsOnce")}
+          </label>
+        )}
       </div>
 
       {lastRun && !upgrading && (
