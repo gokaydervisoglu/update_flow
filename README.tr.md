@@ -195,3 +195,7 @@ Linux'ta sistem paketlerini (apt, snap) güncellemek root yetkisi gerektirir. Up
 6. **Atlama tercihleri** — APT ve Snap birlikte güncellenirken atlama kaydı varsa v0.10.0 ile gelen helper ve işçi gerekir. İki kaynak için de yalnız görünür hedefler tek oturuma iletilir. Eski helper bu isteği reddeder. Atlanan bir paket başka bir paketin bağımlılığı olarak veya sistemin kendi otomatik güncellemesiyle değişebilir. [Faz H davranışı ve testleri](docs/phase-h.md).
 
 Headless/sunucu ortamında (polkit yok) pkexec çalışmaz; bu durumda uygulama net bir hata mesajı gösterir.
+
+## Lisans
+
+UpdateFlow [MIT Lisansı](LICENSE) ile yayınlanır.

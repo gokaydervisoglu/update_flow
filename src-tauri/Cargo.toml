@@ -3,6 +3,7 @@ name = "updateflow"
 version = "0.13.0"
 description = "Modern güncelleme merkezi — Windows (winget, Windows Update, GPU) ve Linux (apt, snap)"
 authors = ["gokaydervisoglu"]
+license = "MIT"
 edition = "2021"
 
 [lib]

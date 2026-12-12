@@ -164,3 +164,7 @@ Updating system packages (APT, Snap) on Linux needs root. UpdateFlow handles thi
 6. **Skip preferences.** When APT and Snap are updated together with skipped packages, the helper and worker from v0.10.0 or later are needed. Only the visible targets of both sources are sent to one session, and an older helper refuses the request. A skipped package can still change as a dependency of another package or through the system's own automatic updates. See [Phase H behavior and tests](docs/phase-h.md) (Turkish).
 
 On headless servers without polkit, pkexec doesn't work and the app shows a clear error message.
+
+## License
+
+UpdateFlow is released under the [MIT License](LICENSE).
