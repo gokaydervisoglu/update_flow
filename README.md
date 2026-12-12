@@ -144,9 +144,10 @@ cd src-tauri && cargo test
 
 `.github/workflows/build.yml`:
 
-- Her push/PR'da `frontend` işi `npm run build` ve `npm test` çalıştırır.
+- PR’larda, ana dala veya v* etiketine gönderimde ve elle başlatıldığında `frontend` işi `npm run build` ve `npm test` çalıştırır.
 - **windows-latest** üzerinde Rust testleri koşar ve NSIS kurulum paketi artefakt olarak yüklenir.
 - **ubuntu-22.04** üzerinde Rust testleri (Linux ayrıştırıcıları ve stream testleri dahil) koşar ve `.deb` + `.AppImage` paketleri artefakt olarak yüklenir.
+- Rust testleri ve paketleme ayrı işlerde paralel yürür. Yayın için her iki platformun ve ön yüzün kontrolleri geçmelidir.
 
 ## Mimari
 
