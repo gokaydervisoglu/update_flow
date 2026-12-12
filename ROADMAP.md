@@ -83,7 +83,7 @@ Yerel geliştirme dalı `feat/phase-i-diagnostics-progress`. Önceki fazların h
 
 Yerel geliştirme dalı `feat/phase-j-localization`. Önceki fazların commit edilmemiş değişiklikleri korunuyor.
 
-- **#25** — [İngilizce README](README.en.md), örnek verili Linux ekran görüntüsü, GitHub açıklaması ve konu etiketleri hazır.
+- **#25** — [İngilizce README](README.md), örnek verili Linux ekran görüntüsü, GitHub açıklaması ve konu etiketleri hazır.
 - Sistem dilini izleme ve kalıcı dil seçimi eklendi. Uygulama metinleri, sürüm notları, Rust mesajları, Windows tepsi menüsü ve bildirimler iki dili destekliyor. Komutlar ve ham paket çıktıları korunuyor.
 - Linux arayüzü yalıtılmış profilde açıldı. Gerçek Windows oturumunda tepsi menüsü, pencere başlığı ve bildirim doğrulaması bekliyor.
 
