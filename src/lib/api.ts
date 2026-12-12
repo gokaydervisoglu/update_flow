@@ -17,6 +17,7 @@ import type {
   UpdateProgressEvent,
   SkipEntry,
   UpgradeOutcome,
+  ElevationOutcome,
 } from "../types";
 
 /** Runtime platform tespiti. Rust `std::env::consts::OS` üzerinden döner. */
@@ -77,6 +78,15 @@ export const api = {
   openAppInstallerStore: () => invoke<void>("open_app_installer_store"),
   gpuInfo: () => invoke<GpuInfo[]>("gpu_info"),
   systemInfo: () => invoke<SystemInfo>("system_info"),
+  /** UpdateFlow yönetici (yükseltilmiş) olarak mı çalışıyor? */
+  elevationStatus: () => invoke<boolean>("elevation_status"),
+  /** Kuyruk başlamadan yönetici iznini bir kez ister. `relaunched`: onay
+   *  verildi, UpdateFlow bu kuyrukla yönetici olarak yeniden açılıyor (bu örnek
+   *  kapanır). `elevated`: zaten yönetici. `declined`: UAC reddedildi. */
+  relaunchElevated: (ids: string[]) =>
+    invoke<ElevationOutcome>("relaunch_elevated", { ids }),
+  /** Yönetici olarak yeniden açılışta devralınan kuyruk (bir kez verilir). */
+  takeElevatedUpgrade: () => invoke<string[] | null>("take_elevated_upgrade"),
 
   // ─── Linux ───────────────────────────────────────────────────────────────
   // ÖNEMLİ: invoke komut adları Rust tarafındaki #[tauri::command] fonksiyon

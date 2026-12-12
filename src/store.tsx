@@ -150,6 +150,12 @@ interface Store {
 
   openNvidiaAfterUpdate: boolean;
   setOpenNvidiaAfterUpdate: (v: boolean) => void;
+
+  /** Windows: kuyruk başlamadan yönetici iznini bir kez iste (varsayılan açık). */
+  adminOnce: boolean;
+  setAdminOnce: (v: boolean) => void;
+  /** Windows: UpdateFlow yönetici olarak mı çalışıyor (null = bilinmiyor). */
+  elevated: boolean | null;
 }
 
 const StoreContext = createContext<Store | null>(null);
@@ -176,6 +182,15 @@ function errText(e: unknown): string {
 
 const PROGRESS_RE = /[█▒░]|\d{1,3}\s?%|\d+(\.\d+)?\s?(KB|MB|GB)\s*\/\s*\d+/;
 const NVIDIA_SETTING_KEY = "updateflow.openNvidiaApp";
+const ADMIN_ONCE_KEY = "updateflow.adminOnce";
+
+function readFlag(key: string): boolean {
+  try {
+    return localStorage.getItem(key) !== "0";
+  } catch {
+    return true;
+  }
+}
 
 /** Günlük durumunu ayrı bağlamda tutar: yeni log satırları yalnız `useLogs()`
  *  tüketicilerini yeniden çizer; `StoreContext` aboneleri etkilenmez (D10). */
@@ -296,6 +311,13 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
     () => localStorage.getItem(NVIDIA_SETTING_KEY) !== "0",
   );
 
+  const [adminOnce, setAdminOnceState] = useState(() => readFlag(ADMIN_ONCE_KEY));
+  const [elevated, setElevated] = useState<boolean | null>(null);
+  const adminOnceRef = useRef(adminOnce);
+  /** Yönetici olarak yeniden açılışta devralınan, henüz başlatılmamış kuyruk. */
+  const pendingElevatedRef = useRef<string[] | null>(null);
+  const [pendingElevated, setPendingElevated] = useState(false);
+
   const upgradingRef = useRef(false);
   const wingetRef = useRef<WingetPackage[] | null>(null);
   const nvidiaOpenRef = useRef(openNvidiaAfterUpdate);
@@ -309,6 +331,16 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
     localStorage.setItem(NVIDIA_SETTING_KEY, v ? "1" : "0");
     nvidiaOpenRef.current = v;
     setOpenNvidiaState(v);
+  }, []);
+
+  const setAdminOnce = useCallback((v: boolean) => {
+    try {
+      localStorage.setItem(ADMIN_ONCE_KEY, v ? "1" : "0");
+    } catch {
+      /* Depolama kapalıysa tercih yalnız bu oturumda geçerli. */
+    }
+    adminOnceRef.current = v;
+    setAdminOnceState(v);
   }, []);
 
   const dismissCloseRequest = useCallback(() => setCloseRequested(false), []);
@@ -454,6 +486,17 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       api.systemInfo().then(setSys).catch(() => {});
       api.gpuInfo().then(setGpus).catch(() => {});
       checkWinget(false).catch(() => {});
+      api.elevationStatus().then(setElevated).catch(() => setElevated(null));
+      // Yönetici olarak yeniden açıldıysak eski örneğin kuyruğunu devral.
+      api
+        .takeElevatedUpgrade()
+        .then((ids) => {
+          if (ids?.length) {
+            pendingElevatedRef.current = ids;
+            setPendingElevated(true);
+          }
+        })
+        .catch(() => {});
     } else if (platform === "linux") {
       api.systemInfoLinux().then(setSys).catch(() => {});
     }
@@ -499,6 +542,26 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       setActivity({ source: "WinGet", stage: t("preparingTheQueue"), state: "running" });
       countsRef.current = { success: 0, failed: 0, cancelled: 0, skipped: 0 };
 
+      // Yönetici izni kuyruk başında bir kez alınır: UpdateFlow yönetici
+      // olarak çalışınca kurulumlar paket paket UAC sormaz.
+      if (adminOnceRef.current) {
+        setActivity({ source: "WinGet", stage: t("requestingAdministratorRights"), state: "running" });
+        try {
+          const outcome = await api.relaunchElevated(queue);
+          if (outcome === "relaunched") {
+            // Yönetici örneği açıldı ve kuyruğu devralacak; bu örnek kapanıyor.
+            pushLog(t("administratorRightsGrantedRelaunching"), "info");
+            setActivity({ source: "WinGet", stage: t("relaunchingAsAdministrator"), state: "running" });
+            return;
+          }
+          if (outcome === "elevated") setElevated(true);
+          else pushLog(t("administratorRightsDeclinedContinuing"), "info");
+        } catch (e) {
+          pushLog(t("couldNotRequestAdministratorRights0", errText(e)), "error");
+        }
+        setActivity({ source: "WinGet", stage: t("preparingTheQueue"), state: "running" });
+      }
+
       setPkgRun(Object.fromEntries(queue.map((id) => [id, { status: "queued" as const }])));
 
       pushLog(
@@ -542,6 +605,19 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
     },
     [pushLog, refreshWinget, refreshSkipped, pinned],
   );
+
+  // Yönetici olarak yeniden açılışta devralınan kuyruğu, paket listesi
+  // yüklenince başlat. Yalnız listede hâlâ güncellemesi görünen paketler
+  // kuyruğa girer; liste yeniden taranırken beklenir.
+  useEffect(() => {
+    const ids = pendingElevatedRef.current;
+    if (!pendingElevated || !ids || winget === null || wingetLoading || upgradingRef.current) return;
+    pendingElevatedRef.current = null;
+    setPendingElevated(false);
+    const known = ids.filter((id) => winget.some((p) => p.id === id));
+    if (known.length) upgrade(known).catch(() => {});
+    else pushLog(t("noEligiblePackagesPinnedPackagesAre"), "info");
+  }, [pendingElevated, winget, wingetLoading, upgrade, pushLog]);
 
   const cancel = useCallback(
     async (force: boolean) => {
@@ -993,6 +1069,9 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       killWinget,
       openNvidiaAfterUpdate,
       setOpenNvidiaAfterUpdate,
+      adminOnce,
+      setAdminOnce,
+      elevated,
     }),
     [
       platform,
@@ -1050,6 +1129,9 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       killWinget,
       openNvidiaAfterUpdate,
       setOpenNvidiaAfterUpdate,
+      adminOnce,
+      setAdminOnce,
+      elevated,
     ],
   );
 

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StoreProvider, useLogs, useStore } from "./store";
-import type { SkipEntry, AptPackage, SnapPackage, UpgradeOutcome } from "./types";
+import type { SkipEntry, AptPackage, SnapPackage, UpgradeOutcome, WingetPackage } from "./types";
 
 // GERÇEK StoreProvider koşar; yalnız Tauri köprüsü (src/lib/api.ts) sahtelenir.
 const mocks = vi.hoisted(() => {
@@ -29,12 +29,16 @@ const mocks = vi.hoisted(() => {
       wingetVersion: resolved("1.8"),
       systemInfoLinux: resolved(sys),
       exitApp: vi.fn(() => Promise.resolve()),
-      wingetListUpgrades: resolved([]),
+      wingetListUpgrades: resolved<WingetPackage[]>([]),
       wingetPinList: resolved([]),
       skipListGet: resolved<SkipEntry[]>([]),
       skipListAdd: resolved(undefined),
       skipListRemove: resolved(undefined),
       windowsUpdatesScan: resolved([]),
+      wingetUpgrade: resolved(true),
+      elevationStatus: resolved(false),
+      relaunchElevated: resolved<"elevated" | "relaunched" | "declined">("declined"),
+      takeElevatedUpgrade: resolved<string[] | null>(null),
       // Tipli varsayılanlar: testler bu mock'ları kendi değerleriyle ezer.
       aptListUpgrades: resolved<AptPackage[]>([]),
       aptSecurityCount: resolved<{ total: number; security: number } | null>(null),
@@ -498,5 +502,92 @@ describe("StoreProvider — winget kontrolü ve Tekrar Dene (v0.6.1)", () => {
     expect(screen.getByText("ver: v1.29.380")).toBeInTheDocument();
     expect(screen.getByText("checkError: null")).toBeInTheDocument();
     expect(mocks.api.wingetListUpgrades).toHaveBeenCalledTimes(2);
+  });
+});
+
+/** winget kuyruğunu başlatan ölçüm bileşeni (Windows). */
+function UpgradeProbe() {
+  const { winget, upgrade, upgrading } = useStore();
+  return (
+    <div>
+      <span>winget: {winget === null ? "null" : winget.length}</span>
+      <span>upgrading: {String(upgrading)}</span>
+      <button onClick={() => void upgrade([])}>Hepsini güncelle</button>
+    </div>
+  );
+}
+
+const GIT: WingetPackage = {
+  name: "Git",
+  id: "Git.Git",
+  version: "2.45.0",
+  available: "2.46.0",
+  source: "winget",
+  iconPath: "",
+};
+
+describe("StoreProvider — yönetici izni kuyruk başında bir kez (Windows)", () => {
+  afterEach(() => {
+    vi.resetAllMocks();
+    localStorage.removeItem("updateflow.adminOnce");
+  });
+
+  async function mountWindows() {
+    mocks.detectPlatform.mockResolvedValue("windows");
+    mocks.api.wingetListUpgrades.mockResolvedValue([GIT]);
+    render(
+      <StoreProvider>
+        <UpgradeProbe />
+      </StoreProvider>,
+    );
+    await act(async () => {});
+    expect(screen.getByText("winget: 1")).toBeInTheDocument();
+  }
+
+  async function runAll() {
+    fireEvent.click(screen.getByRole("button", { name: "Hepsini güncelle" }));
+    await act(async () => {});
+  }
+
+  it("onay verilirse kuyruk bu örnekte başlamaz; yönetici örneği devralır", async () => {
+    mocks.api.relaunchElevated.mockResolvedValue("relaunched");
+    await mountWindows();
+    await runAll();
+    expect(mocks.api.relaunchElevated).toHaveBeenCalledWith(["Git.Git"]);
+    expect(mocks.api.wingetUpgrade).not.toHaveBeenCalled();
+    // Bu örnek kapanırken ikinci bir kuyruk başlatılamasın.
+    expect(screen.getByText("upgrading: true")).toBeInTheDocument();
+  });
+
+  it("UAC reddedilirse kuyruk eskisi gibi izinsiz başlar", async () => {
+    mocks.api.relaunchElevated.mockResolvedValue("declined");
+    await mountWindows();
+    await runAll();
+    expect(mocks.api.wingetUpgrade).toHaveBeenCalledWith(["Git.Git"]);
+  });
+
+  it("UpdateFlow zaten yöneticiyse kuyruk hemen başlar", async () => {
+    mocks.api.relaunchElevated.mockResolvedValue("elevated");
+    await mountWindows();
+    await runAll();
+    expect(mocks.api.wingetUpgrade).toHaveBeenCalledWith(["Git.Git"]);
+  });
+
+  it("seçenek kapalıysa yönetici izni istenmez", async () => {
+    localStorage.setItem("updateflow.adminOnce", "0");
+    await mountWindows();
+    await runAll();
+    expect(mocks.api.relaunchElevated).not.toHaveBeenCalled();
+    expect(mocks.api.wingetUpgrade).toHaveBeenCalledWith(["Git.Git"]);
+  });
+
+  it("yönetici olarak yeniden açılınca devralınan kuyruk kendiliğinden başlar", async () => {
+    mocks.api.takeElevatedUpgrade.mockResolvedValue(["Git.Git", "Artik.Yok"]);
+    mocks.api.relaunchElevated.mockResolvedValue("elevated");
+    await mountWindows();
+    await act(async () => {});
+    // Listede artık görünmeyen paket kuyruğa girmez.
+    expect(mocks.api.wingetUpgrade).toHaveBeenCalledTimes(1);
+    expect(mocks.api.wingetUpgrade).toHaveBeenCalledWith(["Git.Git"]);
   });
 });

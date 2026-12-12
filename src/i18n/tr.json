@@ -375,5 +375,13 @@
   "removeUnknown": "Kullanım doğrulanamadı. Kaldırma engellendi.",
   "removeBlocked": "Bağımlılıklar nedeniyle kaldırma engellendi.",
   "typeVersion": "Onay için {0} yaz.",
-  "removeConfirm": "{0} sürümünü kalıcı olarak kaldır"
+  "removeConfirm": "{0} sürümünü kalıcı olarak kaldır",
+  "requestingAdministratorRights": "Yönetici izni isteniyor",
+  "administratorRightsGrantedRelaunching": "🛡 Yönetici izni verildi. UpdateFlow yönetici olarak yeniden açılıyor; kuyruk orada kendiliğinden başlayacak.",
+  "relaunchingAsAdministrator": "Yönetici olarak yeniden açılıyor",
+  "administratorRightsDeclinedContinuing": "Yönetici izni verilmedi. Kuyruk izinsiz başlıyor; bazı paketler kurulurken ayrıca izin isteyebilir.",
+  "couldNotRequestAdministratorRights0": "Yönetici izni istenemedi: {0}. Kuyruk izinsiz başlıyor.",
+  "askForAdministratorRightsOnce": "Güncellemeden önce yönetici iznini bir kez iste",
+  "askForAdministratorRightsOnceHint": "Açıkken tek bir UAC onayından sonra paketler tek tek izin istemez. UpdateFlow bunun için yönetici olarak yeniden açılır.",
+  "runningAsAdministrator": "UpdateFlow şu an yönetici olarak çalışıyor."
 }

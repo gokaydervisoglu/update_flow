@@ -67,6 +67,9 @@ export interface SecurityCount {
 /** Yetkili Linux güncellemesinin sonucu. */
 export type UpgradeStatus = "success" | "failed" | "cancelled";
 
+/** Windows: kuyruk başında yönetici izni isteğinin sonucu. */
+export type ElevationOutcome = "elevated" | "relaunched" | "declined";
+
 export interface UpgradeOutcome {
   status: UpgradeStatus;
   message?: string;
