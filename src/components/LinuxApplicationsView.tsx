@@ -1,3 +1,6 @@
+import { t } from "../i18n";
+import { LinuxSkip, LinuxSkipped, useLinuxSelection } from "./LinuxSkip";
+import { LinuxNotice } from "./LinuxNotice";
 import { useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -35,19 +38,20 @@ function AppIcon({ path, name }: { path: string; name: string }) {
 }
 
 function categoryLabel(categories: string[]) {
-  if (categories.includes("Network")) return "İnternet";
-  if (categories.includes("Development")) return "Geliştirme";
-  if (categories.includes("Office")) return "Ofis";
-  if (categories.includes("Graphics")) return "Grafik";
-  if (categories.includes("AudioVideo")) return "Medya";
-  if (categories.includes("Game")) return "Oyun";
-  if (categories.includes("System")) return "Sistem";
-  if (categories.includes("Utility")) return "Araç";
-  return "Uygulama";
+  if (categories.includes("Network")) return t("internet");
+  if (categories.includes("Development")) return t("development");
+  if (categories.includes("Office")) return t("office");
+  if (categories.includes("Graphics")) return t("graphics");
+  if (categories.includes("AudioVideo")) return t("media");
+  if (categories.includes("Game")) return t("games");
+  if (categories.includes("System")) return t("system");
+  if (categories.includes("Utility")) return t("utility");
+  return t("app");
 }
 
 export function LinuxApplicationsView() {
   const {
+    linuxHealth,
     linuxApps,
     linuxAppsLoading,
     linuxAppsError,
@@ -56,8 +60,17 @@ export function LinuxApplicationsView() {
     upgrading,
     busyIds,
   } = useStore();
+  const blocked = !!(
+    linuxHealth?.sessionActive ||
+    linuxHealth?.auditPending ||
+    linuxAppsError ||
+    linuxAppsLoading
+  );
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const { selected, setSelected, toggle, limited, commandNames, canCopy } = useLinuxSelection(
+    "apt",
+    linuxApps?.map((row) => row.packageName) ?? [],
+  );
 
   const filtered = useMemo(() => {
     if (!linuxApps) return [];
@@ -79,14 +92,6 @@ export function LinuxApplicationsView() {
     [filtered],
   );
 
-  const toggle = (name: string) =>
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
-      return next;
-    });
-
   const runSelected = async () => {
     const names = [...selected];
     setSelected(new Set());
@@ -99,34 +104,34 @@ export function LinuxApplicationsView() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg font-semibold text-white">Uygulamalar</h1>
-          <p className="text-sm text-slate-400">
-            apt üzerinden güncellenebilir masaüstü uygulamaları
-          </p>
+          <h1 className="text-lg font-semibold text-white">{t("applications")}</h1>
+          <p className="text-sm text-slate-400">{t("desktopAppUpdatesAvailableThroughApt")}</p>
         </div>
         <div className="flex items-center gap-2">
-          <ManualCommandButton source="apt" selection={[...selected]} />
+          <LinuxSkipped />
+          {canCopy && <ManualCommandButton source="apt" selection={commandNames} />}
           <Button
             variant="ghost"
             onClick={() => refreshLinuxApps()}
             busy={linuxAppsLoading}
             disabled={upgrading}
           >
-            <RefreshCw size={15} /> Yeniden Tara
+            <RefreshCw size={15} /> {t("rescan")}
           </Button>
           {selected.size > 0 ? (
-            <Button busy={upgrading} onClick={runSelected}>
-              <Zap size={15} /> Seçilenleri Güncelle ({selected.size})
+            <Button busy={upgrading} disabled={blocked} onClick={runSelected}>
+              <Zap size={15} /> {t("updateSelected")}
+              {selected.size})
             </Button>
           ) : (
             <Button
               busy={upgrading}
-              disabled={!linuxApps || linuxApps.length === 0 || linuxAppsLoading}
+              disabled={!linuxApps || linuxApps.length === 0 || blocked}
               onClick={() =>
                 upgradeLinux("apt", linuxApps?.map((app) => app.packageName) ?? [], "root")
               }
             >
-              <Zap size={15} /> Tümünü Güncelle
+              <Zap size={15} /> {t("updateAll")}
             </Button>
           )}
         </div>
@@ -138,22 +143,19 @@ export function LinuxApplicationsView() {
             <ShieldCheck size={20} />
           </div>
           <div className="text-sm">
-            <p className="font-medium text-rose-200">
-              {secCount} uygulama güvenlik güncellemesi içeriyor
-            </p>
-            <p className="mt-0.5 text-rose-300/70">
-              Bunlar apt güvenlik kaynağından gelen uygulama paketleri.
-            </p>
+            <p className="font-medium text-rose-200">{t("appsWithSecurityUpdates", secCount)}</p>
+            <p className="mt-0.5 text-rose-300/70">{t("thesePackagesComeFromAnApt")}</p>
           </div>
         </Card>
       )}
 
+      <LinuxNotice />
       <div className="relative">
         <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Uygulama veya paket adı ara…"
+          placeholder={t("searchByAppOrPackageName")}
           className="w-full rounded-xl border border-slate-800 bg-slate-900/60 py-2.5 pl-10 pr-4 text-sm text-slate-200 placeholder:text-slate-500 focus:border-indigo-500/60 focus:outline-none"
         />
       </div>
@@ -163,7 +165,7 @@ export function LinuxApplicationsView() {
           <div className="flex items-start gap-3 text-sm text-rose-300">
             <AlertTriangle size={17} className="mt-0.5 shrink-0" />
             <div>
-              <p className="font-medium">Uygulamalar taranamadı</p>
+              <p className="font-medium">{t("couldNotScanApplications")}</p>
               <p className="mt-1 text-rose-300/80">{linuxAppsError}</p>
             </div>
           </div>
@@ -174,24 +176,28 @@ export function LinuxApplicationsView() {
         {linuxAppsLoading ? (
           <EmptyState
             icon={<RefreshCw size={22} className="animate-spin" />}
-            title="Taranıyor…"
-            description="Masaüstü uygulamaları apt güncellemeleriyle eşleştiriliyor."
+            title={t("scanning")}
+            description={t("matchingDesktopApplicationsToAptUpdates")}
           />
         ) : linuxAppsError ? (
           // Başarısız tarama "güncel" gibi gösterilmez (D5.1).
           <EmptyState
             icon={<AlertTriangle size={22} />}
-            title="Taranamadı"
-            description="Tarama tamamlanamadı. Yeniden Tara ile tekrar deneyin."
+            title={t("scanFailed")}
+            description={t("theScanCouldNotFinishSelect")}
           />
         ) : !linuxApps || linuxApps.length === 0 ? (
           <EmptyState
             icon={linuxApps ? <CheckCircle2 size={22} /> : <Package size={22} />}
-            title={linuxApps ? "Uygulama güncellemesi yok" : "Henüz tarama yapılmadı"}
+            title={
+              limited && linuxApps
+                ? t("noAppUpdatesExceptSkippedPackages")
+                : linuxApps
+                  ? t("noAppUpdates")
+                  : t("noScanYet")
+            }
             description={
-              linuxApps
-                ? "Chrome, VS Code gibi masaüstü uygulamaları güncel görünüyor."
-                : "Yeniden Tara ile uygulama güncellemelerini kontrol edin."
+              linuxApps ? t("desktopAppsSuchAsChromeAnd") : t("selectRescanToCheckForApp")
             }
           />
         ) : (
@@ -199,17 +205,16 @@ export function LinuxApplicationsView() {
             <thead>
               <tr className="border-b border-slate-800/80 text-left text-xs uppercase tracking-wider text-slate-500">
                 <th className="w-10 px-4 py-3" />
-                <th className="px-2 py-3 font-medium">Uygulama</th>
-                <th className="px-2 py-3 font-medium">Mevcut</th>
-                <th className="px-2 py-3 font-medium">Yeni</th>
-                <th className="px-2 py-3 font-medium">Kaynak</th>
-                <th className="w-44 px-4 py-3" />
+                <th className="px-2 py-3 font-medium">{t("app")}</th>
+                <th className="px-2 py-3 font-medium">{t("current")}</th>
+                <th className="px-2 py-3 font-medium">{t("new")}</th>
+                <th className="px-2 py-3 font-medium">{t("source")}</th>
+                <th className="w-56 px-4 py-3" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60">
               {sorted.map((app) => {
-                const busy =
-                  upgrading && (busyIds.has(app.packageName) || busyIds.has("__all__"));
+                const busy = upgrading && (busyIds.has(app.packageName) || busyIds.has("__all__"));
                 return (
                   <tr key={app.packageName} className="transition-colors hover:bg-slate-800/30">
                     <td className="px-4 py-3">
@@ -239,21 +244,26 @@ export function LinuxApplicationsView() {
                       <div className="flex flex-wrap items-center gap-1.5">
                         <Badge tone="violet">{app.source}</Badge>
                         <Badge tone={app.security ? "rose" : "default"}>
-                          {app.security ? "güvenlik" : categoryLabel(app.categories)}
+                          {app.security ? t("security") : categoryLabel(app.categories)}
                         </Badge>
                       </div>
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="flex items-center justify-end gap-2">
+                        <LinuxSkip
+                          source="apt"
+                          name={app.packageName}
+                          disabled={upgrading || blocked}
+                        />
                         <CopyCommandIcon source="apt" name={app.packageName} />
                         <Button
                           variant="subtle"
                           className="!px-3 !py-1.5 text-xs"
                           busy={busy}
-                          disabled={upgrading}
+                          disabled={upgrading || blocked}
                           onClick={() => upgradeLinux("apt", [app.packageName], "root")}
                         >
-                          Güncelle
+                          {t("updateAction")}
                         </Button>
                       </div>
                     </td>

@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { useMemo, useState } from "react";
 import {
   Package,
@@ -65,6 +66,7 @@ export function WingetView() {
     completed,
     lastRun,
     pinned,
+    wingetVer,
     togglePin,
     skipped,
     skipPackagePermanent,
@@ -77,9 +79,7 @@ export function WingetView() {
     if (!winget) return [];
     const q = query.trim().toLowerCase();
     if (!q) return winget;
-    return winget.filter(
-      (p) => p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q),
-    );
+    return winget.filter((p) => p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q));
   }, [winget, query]);
 
   const toggle = (id: string) =>
@@ -90,8 +90,10 @@ export function WingetView() {
       return next;
     });
 
+  const ids = [...selected].filter((id) => !pinned.has(id) && winget?.some((p) => p.id === id));
+  const canPin = !wingetVer || !/^v?1\.[0-4](?:\.|$)/.test(wingetVer);
   const runSelected = async () => {
-    const ids = [...selected];
+    if (!ids.length) return;
     setSelected(new Set());
     await upgrade(ids);
   };
@@ -100,16 +102,14 @@ export function WingetView() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg font-semibold text-white">Uygulama Güncellemeleri</h1>
-          <p className="text-sm text-slate-400">
-            winget üzerinden yüklü paketlerin yeni sürümleri
-          </p>
+          <h1 className="text-lg font-semibold text-white">{t("applicationUpdates")}</h1>
+          <p className="text-sm text-slate-400">{t("newVersionsOfPackagesInstalledThrough")}</p>
         </div>
         <div className="flex items-center gap-2">
-          <ManualCommandButton source="winget" selection={[...selected]} />
+          <ManualCommandButton source="winget" selection={ids} />
           {skipped.length > 0 && (
             <Button variant="ghost" onClick={() => setSkipModalOpen(true)}>
-              <Ban size={15} className="text-amber-400" /> Atlananlar
+              <Ban size={15} className="text-amber-400" /> {t("skippedTab")}
               <Badge tone="amber">{skipped.length}</Badge>
             </Button>
           )}
@@ -121,19 +121,20 @@ export function WingetView() {
             busy={wingetLoading}
             disabled={upgrading}
           >
-            <RefreshCw size={15} /> Yeniden Tara
+            <RefreshCw size={15} /> {t("rescan")}
           </Button>
-          {selected.size > 0 ? (
+          {ids.length > 0 ? (
             <Button busy={upgrading} onClick={runSelected}>
-              <Zap size={15} /> Seçilenleri Güncelle ({selected.size})
+              <Zap size={15} /> {t("updateSelected")}
+              {ids.length})
             </Button>
           ) : (
             <Button
               busy={upgrading}
-              disabled={!winget || winget.length === 0 || wingetLoading}
+              disabled={!winget?.some((p) => !pinned.has(p.id)) || wingetLoading || !!wingetError}
               onClick={() => upgrade([])}
             >
-              <Zap size={15} /> Tümünü Güncelle
+              <Zap size={15} /> {t("updateAll")}
             </Button>
           )}
         </div>
@@ -141,23 +142,31 @@ export function WingetView() {
 
       {lastRun && !upgrading && (
         <Card className="flex flex-wrap items-center gap-3 p-4 text-sm">
-          <span className="font-medium text-slate-200">Son çalıştırma:</span>
+          <span className="font-medium text-slate-200">{t("lastRun")}</span>
           {lastRun.success > 0 && (
-            <Badge tone="green">{lastRun.success} güncellendi</Badge>
+            <Badge tone="green">
+              {lastRun.success} {t("updated")}
+            </Badge>
           )}
-          {lastRun.failed > 0 && <Badge tone="rose">{lastRun.failed} başarısız</Badge>}
+          {lastRun.failed > 0 && (
+            <Badge tone="rose">
+              {lastRun.failed} {t("failed")}
+            </Badge>
+          )}
           {lastRun.cancelled > 0 && (
-            <Badge tone="amber">{lastRun.cancelled} iptal edildi</Badge>
+            <Badge tone="amber">
+              {lastRun.cancelled} {t("cancelled")}
+            </Badge>
           )}
           {lastRun.skipped > 0 && (
-            <Badge tone="amber">{lastRun.skipped} atlandı</Badge>
+            <Badge tone="amber">
+              {lastRun.skipped} {t("skipped")}
+            </Badge>
           )}
           {lastRun.success === 0 &&
             lastRun.failed === 0 &&
             lastRun.cancelled === 0 &&
-            lastRun.skipped === 0 && (
-              <span className="text-slate-400">işlem yapılmadı</span>
-            )}
+            lastRun.skipped === 0 && <span className="text-slate-400">{t("noChanges")}</span>}
         </Card>
       )}
 
@@ -166,7 +175,7 @@ export function WingetView() {
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Paket adı veya kimliği ara…"
+          placeholder={t("searchByPackageNameOrId")}
           className="w-full rounded-xl border border-slate-800 bg-slate-900/60 py-2.5 pl-10 pr-4 text-sm text-slate-200 placeholder:text-slate-500 focus:border-indigo-500/60 focus:outline-none"
         />
       </div>
@@ -176,7 +185,7 @@ export function WingetView() {
           <div className="flex items-start gap-3 text-sm text-rose-300">
             <AlertTriangle size={17} className="mt-0.5 shrink-0" />
             <div>
-              <p className="font-medium">winget çalıştırılamadı</p>
+              <p className="font-medium">{t("couldNotStartWinget")}</p>
               <p className="mt-1 text-rose-300/80">{wingetError}</p>
             </div>
           </div>
@@ -187,36 +196,32 @@ export function WingetView() {
         {wingetLoading && !upgrading ? (
           <EmptyState
             icon={<RefreshCw size={22} className="animate-spin" />}
-            title="Taranıyor…"
-            description="winget paket listesi alınıyor, bu birkaç saniye sürebilir."
+            title={t("scanning")}
+            description={t("loadingWingetPackagesThisMayTake")}
           />
         ) : wingetError ? (
           // Başarısız tarama "güncel" gibi gösterilmez (D5.1).
           <EmptyState
             icon={<AlertTriangle size={22} />}
-            title="Taranamadı"
-            description="Tarama tamamlanamadı. Yeniden Tara ile tekrar deneyin."
+            title={t("scanFailed")}
+            description={t("theScanCouldNotFinishSelect")}
           />
         ) : !winget || winget.length === 0 ? (
           <EmptyState
             icon={winget ? <CheckCircle2 size={22} /> : <Package size={22} />}
-            title={winget ? "Her şey güncel 🎉" : "Henüz tarama yapılmadı"}
-            description={
-              winget
-                ? "winget kaynaklı tüm paketler en son sürümde."
-                : "Yeniden Tara düğmesiyle güncellemeleri kontrol edin."
-            }
+            title={winget ? t("everythingIsUpToDate") : t("noScanYet")}
+            description={winget ? t("allWingetPackagesAreUpTo") : t("wingetRescan")}
           />
         ) : (
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-slate-800/80 text-left text-xs uppercase tracking-wider text-slate-500">
                 <th className="w-10 px-4 py-3" />
-                <th className="px-2 py-3 font-medium">Paket</th>
-                <th className="px-2 py-3 font-medium">Mevcut</th>
-                <th className="px-2 py-3 font-medium">Yeni</th>
-                <th className="px-2 py-3 font-medium">Kaynak</th>
-                <th className="w-60 px-4 py-3 text-right font-medium">Durum</th>
+                <th className="px-2 py-3 font-medium">{t("package")}</th>
+                <th className="px-2 py-3 font-medium">{t("current")}</th>
+                <th className="px-2 py-3 font-medium">{t("new")}</th>
+                <th className="px-2 py-3 font-medium">{t("source")}</th>
+                <th className="w-60 px-4 py-3 text-right font-medium">{t("status")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60">
@@ -228,17 +233,15 @@ export function WingetView() {
                   <tr
                     key={p.id}
                     className={
-                      running
-                        ? "bg-violet-500/[0.06]"
-                        : "transition-colors hover:bg-slate-800/30"
+                      running ? "bg-violet-500/[0.06]" : "transition-colors hover:bg-slate-800/30"
                     }
                   >
                     <td className="px-4 py-3">
                       <input
                         type="checkbox"
-                        checked={selected.has(p.id)}
+                        checked={!isPinned && selected.has(p.id)}
                         onChange={() => toggle(p.id)}
-                        disabled={upgrading}
+                        disabled={upgrading || isPinned}
                         className="h-4 w-4 rounded border-slate-600 bg-slate-800 accent-indigo-500"
                       />
                     </td>
@@ -248,19 +251,25 @@ export function WingetView() {
                         <p className="font-medium text-slate-200">{p.name}</p>
                         {isPinned && (
                           <Badge tone="amber">
-                            <Pin size={10} className="mr-1" /> Askıda
+                            <Pin size={10} className="mr-1" /> {t("pinned")}
                           </Badge>
                         )}
                         <button
-                          title={isPinned ? "Sürdür (pin kaldır)" : "Askıya al"}
-                          disabled={upgrading}
+                          title={
+                            !canPin
+                              ? t("updateAppInstallerToEnablePinning")
+                              : isPinned
+                                ? t("resumeUnpin")
+                                : t("pin")
+                          }
+                          disabled={upgrading || !canPin}
                           onClick={() => togglePin(p.id)}
                           className="text-slate-500 transition-colors hover:text-amber-400 disabled:opacity-40"
                         >
                           {isPinned ? <PinOff size={13} /> : <Pin size={13} />}
                         </button>
                         <button
-                          title="Kalıcı olarak atla (gizle)"
+                          title={t("skipPermanentlyHide")}
                           disabled={upgrading}
                           onClick={() => void skipPackagePermanent(p.id, p.name)}
                           className="text-slate-500 transition-colors hover:text-rose-400 disabled:opacity-40"
@@ -289,7 +298,9 @@ export function WingetView() {
                     <td className="px-4 py-3 text-right">
                       <span className="inline-flex items-center gap-2">
                         <CopyCommandIcon source="winget" name={p.id} />
-                        {run ? (
+                        {isPinned ? (
+                          <span className="text-xs text-amber-300">{t("unpinFirst")}</span>
+                        ) : run ? (
                           <>
                             <PkgStatusBadge state={run} />
                             {run.status === "failed" && !upgrading && (
@@ -298,7 +309,7 @@ export function WingetView() {
                                 className="!px-2.5 !py-1 text-xs"
                                 onClick={() => upgrade([p.id])}
                               >
-                                Tekrar dene
+                                {t("retryPackage")}
                               </Button>
                             )}
                           </>
@@ -309,7 +320,7 @@ export function WingetView() {
                             disabled={upgrading}
                             onClick={() => upgrade([p.id])}
                           >
-                            Güncelle
+                            {t("updateAction")}
                           </Button>
                         )}
                       </span>
@@ -327,12 +338,16 @@ export function WingetView() {
           <div className="mb-3 flex items-center gap-2">
             <History size={15} className="text-emerald-400" />
             <h2 className="text-sm font-semibold text-slate-200">
-              Bu oturumda güncellendi ({completed.length})
+              {t("updatedThisSession")}
+              {completed.length})
             </h2>
           </div>
           <ul className="divide-y divide-slate-800/60">
             {[...completed].reverse().map((c) => (
-              <li key={`${c.id}-${c.at}`} className="flex items-center justify-between gap-4 py-2.5">
+              <li
+                key={`${c.id}-${c.at}`}
+                className="flex items-center justify-between gap-4 py-2.5"
+              >
                 <div className="min-w-0">
                   <p className="truncate text-sm text-slate-200">{c.name}</p>
                   <p className="truncate text-xs text-slate-500">{c.id}</p>
@@ -344,7 +359,7 @@ export function WingetView() {
                     </span>
                   )}
                   <span className="text-slate-600">
-                    {new Date(c.at).toLocaleTimeString("tr-TR", {
+                    {new Date(c.at).toLocaleTimeString(document.documentElement.lang || undefined, {
                       hour: "2-digit",
                       minute: "2-digit",
                     })}

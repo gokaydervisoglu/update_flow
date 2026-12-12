@@ -71,3 +71,11 @@ describe("WingetView", () => {
     expect(writeText).toHaveBeenCalledWith("winget upgrade --id Git.Git --exact");
   });
 });
+
+it("askıdaki paketi tekil ve toplu işlem dışında bırakır", () => {
+  setState({ winget: [{ id: "Git.Git", name: "Git", version: "1", available: "2", source: "winget" }], pinned: new Set(["Git.Git"]) });
+  render(<WingetView />);
+  expect(screen.getByRole("checkbox")).toBeDisabled();
+  expect(screen.getByText("Tümünü Güncelle")).toBeDisabled();
+  expect(screen.getByText("Önce askıdan çıkarın")).toBeInTheDocument();
+});

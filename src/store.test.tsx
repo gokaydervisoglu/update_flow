@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StoreProvider, useLogs, useStore } from "./store";
-import type { AptPackage, SnapPackage, UpgradeOutcome } from "./types";
+import type { SkipEntry, AptPackage, SnapPackage, UpgradeOutcome } from "./types";
 
 // GERÇEK StoreProvider koşar; yalnız Tauri köprüsü (src/lib/api.ts) sahtelenir.
 const mocks = vi.hoisted(() => {
@@ -31,13 +31,19 @@ const mocks = vi.hoisted(() => {
       exitApp: vi.fn(() => Promise.resolve()),
       wingetListUpgrades: resolved([]),
       wingetPinList: resolved([]),
-      skipListGet: resolved([]),
+      skipListGet: resolved<SkipEntry[]>([]),
+      skipListAdd: resolved(undefined),
+      skipListRemove: resolved(undefined),
       windowsUpdatesScan: resolved([]),
       // Tipli varsayılanlar: testler bu mock'ları kendi değerleriyle ezer.
       aptListUpgrades: resolved<AptPackage[]>([]),
-      aptSecurityCount: resolved(null),
+      aptSecurityCount: resolved<{ total: number; security: number } | null>(null),
       applicationListUpdates: resolved([]),
       snapList: resolved<SnapPackage[]>([]),
+      linuxHealth: resolved({ auditPending: false, rebootRequired: false, sessionActive: false }),
+      developerScan: resolved({ items: [], errors: [] }),
+      developerUpdate: resolved<string[]>([]),
+      linuxUpgradeAll: resolved<UpgradeOutcome>({ status: "success" }),
       aptUpgrade: resolved<UpgradeOutcome>({ status: "success" }),
       snapRefresh: resolved<UpgradeOutcome>({ status: "success" }),
     },
@@ -97,10 +103,26 @@ const SNAP: SnapPackage[] = [
 
 /** Linux "Tümünü Güncelle" zincirini tetikleyen ve `upgrading`'i yazan ölçüm bileşeni. */
 function ChainProbe() {
-  const { upgrading, upgradeAllLinux } = useStore();
+  const { activity } = useLogs();
+  const {
+    upgrading, upgradeAllLinux, linuxResult, apt, snap, linuxAppsError,
+    refreshApt, refreshLinuxApps, skipPackagePermanent, unskipAll, runDeveloper,
+  } = useStore();
   return (
     <div>
       <span>upgrading: {String(upgrading)}</span>
+      <output>{activity?.state}</output>
+      <span>{linuxResult}</span>
+      <button onClick={() => void runDeveloper([{
+        id: "plan-1", source: "npm", name: "demo", current: "1.0.0", target: "1.0.1",
+        channel: "latest", change: "Patch", security: false, advisory: null,
+        note: "", command: "demo", single: false,
+      }])}>Aracı güncelle</button>
+      <span>{linuxAppsError}</span>
+      <button onClick={() => { void refreshApt(); void refreshLinuxApps(); }}>İkisini tara</button>
+      <span>APT {apt?.length} Snap {snap?.length}</span>
+      <button onClick={() => void skipPackagePermanent("apt:curl", "curl")}>Atla</button>
+      <button onClick={() => void unskipAll()}>Geri getir</button>
       <button onClick={() => void upgradeAllLinux()}>Zinciri başlat</button>
     </div>
   );
@@ -123,6 +145,86 @@ async function mountLinuxChain() {
 const clickStart = () => fireEvent.click(screen.getByRole("button", { name: "Zinciri başlat" }));
 
 describe("StoreProvider", () => {
+  it("E/F/H geliştirici işlemi sürerken sistem kuyruğu ve ikinci araç işlemi başlamaz", async () => {
+    const run = deferred<string[]>();
+    mocks.api.developerUpdate.mockReturnValue(run.promise);
+    await mountLinuxChain();
+    const start = screen.getByText("Aracı güncelle");
+    fireEvent.click(start);
+    clickStart();
+    fireEvent.click(start);
+    expect(mocks.api.developerUpdate).toHaveBeenCalledTimes(1);
+    expect(mocks.api.developerUpdate).toHaveBeenCalledWith(["plan-1"], false);
+    expect(mocks.api.linuxUpgradeAll).not.toHaveBeenCalled();
+    await act(async () => run.resolve(["doğrulandı"]));
+    expect(mocks.api.developerScan).toHaveBeenCalledTimes(1);
+    expect(mocks.api.aptListUpgrades).toHaveBeenCalledTimes(1);
+    expect(mocks.api.snapList).toHaveBeenCalledTimes(1);
+  });
+
+  it("E/F/H sistem kuyruğu geliştirici araçlarını çalıştırmaz", async () => {
+    const run = deferred<UpgradeOutcome>();
+    mocks.api.linuxUpgradeAll.mockReturnValue(run.promise);
+    await mountLinuxChain();
+    clickStart();
+    fireEvent.click(screen.getByText("Aracı güncelle"));
+    await act(async () => run.resolve({ status: "failed" }));
+    expect(mocks.api.developerUpdate).not.toHaveBeenCalled();
+    expect(mocks.api.developerScan).not.toHaveBeenCalled();
+  });
+
+  it("H1 tercihler okunamazsa toplu işlem başlamaz", async () => {
+    mocks.api.skipListGet.mockRejectedValueOnce("bozuk liste");
+    await mountLinuxChain();
+    await act(async () => { clickStart(); });
+    expect(screen.getByText("bozuk liste")).toBeInTheDocument();
+    expect(mocks.api.linuxUpgradeAll).not.toHaveBeenCalled();
+    expect(mocks.api.aptUpgrade).not.toHaveBeenCalled();
+    expect(mocks.api.snapRefresh).not.toHaveBeenCalled();
+  });
+
+  it("H2 iki görünüm tek taramayı paylaşır, eşleştirme hatası APT listesini silmez", async () => {
+    await mountLinuxChain();
+    expect(mocks.api.applicationListUpdates).toHaveBeenCalledWith(APT);
+    mocks.api.applicationListUpdates.mockRejectedValueOnce("dpkg-query hatası");
+    await act(async () => { fireEvent.click(screen.getByText("İkisini tara")); });
+    expect(mocks.api.aptListUpgrades).toHaveBeenCalledTimes(2);
+    expect(mocks.api.applicationListUpdates).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("dpkg-query hatası")).toBeInTheDocument();
+    expect(screen.getByText("APT 1 Snap 1")).toBeInTheDocument();
+  });
+
+  it("H2 boş APT listesi için masaüstü taraması başlatılmaz", async () => {
+    mocks.api.aptListUpgrades.mockResolvedValue([]);
+    await mountOnPlatform("linux");
+    expect(mocks.api.applicationListUpdates).not.toHaveBeenCalled();
+  });
+
+  it("H1 aynı isimli Snap kaydını korur, iki listeyi tek oturuma sınırlar", async () => {
+    mocks.detectPlatform.mockResolvedValue("linux");
+    mocks.api.skipListGet.mockResolvedValue([{ id: "apt:curl", name: "curl", reason: "manual", addedAt: "epoch:1" }]);
+    mocks.api.aptListUpgrades.mockResolvedValue([...APT, { ...APT[0], name: "code" }]);
+    mocks.api.snapList.mockResolvedValue([{ ...SNAP[0], name: "curl" }]);
+    render(<StoreProvider><ChainProbe /></StoreProvider>);
+    await act(async () => {});
+    expect(screen.getByText("APT 1 Snap 1")).toBeInTheDocument();
+    await act(async () => { clickStart(); });
+    expect(mocks.api.linuxUpgradeAll).toHaveBeenCalledWith(["code"], ["curl"]);
+  });
+
+  it("H1 boş kalan kaynağı tümüne genişletmez, geri getirmede tarama yapmaz", async () => {
+    await mountLinuxChain();
+    await act(async () => { fireEvent.click(screen.getByText("Atla")); });
+    expect(screen.getByText("APT 0 Snap 1")).toBeInTheDocument();
+    await act(async () => { clickStart(); });
+    expect(mocks.api.snapRefresh).toHaveBeenCalledWith([]);
+    expect(mocks.api.linuxUpgradeAll).not.toHaveBeenCalled();
+    expect(mocks.api.aptUpgrade).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByText("Geri getir")); });
+    expect(screen.getByText("APT 1 Snap 1")).toBeInTheDocument();
+    expect(mocks.api.aptListUpgrades).toHaveBeenCalledTimes(1);
+    expect(mocks.api.wingetListUpgrades).not.toHaveBeenCalled();
+  });
   afterEach(() => {
     // Her test kendi mock kurulumunu yapar; geçersiz kılmalar sonraki teste taşınmaz.
     vi.resetAllMocks();
@@ -193,55 +295,62 @@ describe("StoreProvider", () => {
   });
 });
 
-describe("StoreProvider — Linux güncelleme zinciri (D4.3)", () => {
-  afterEach(() => {
-    vi.resetAllMocks();
-  });
+describe("StoreProvider — Linux yetkili oturumu", () => {
+  afterEach(() => vi.resetAllMocks());
 
-  it("upgrading zincir boyunca açık kalır ve zincir bitince kapanır", async () => {
-    const aptRun = deferred<UpgradeOutcome>();
-    mocks.api.aptUpgrade.mockReturnValue(aptRun.promise);
-    mocks.api.snapRefresh.mockResolvedValue({ status: "success" });
+  it("iki kaynak için tek oturum açar, iki taramayı da bekler", async () => {
+    const run = deferred<UpgradeOutcome>();
+    mocks.api.linuxUpgradeAll.mockReturnValue(run.promise);
     await mountLinuxChain();
-    expect(screen.getByText("upgrading: false")).toBeInTheDocument();
-
     clickStart();
-    // apt adımı askıda: zincir sürüyor, snap'e geçilmedi.
+    clickStart();
     expect(screen.getByText("upgrading: true")).toBeInTheDocument();
+    expect(mocks.api.linuxUpgradeAll).toHaveBeenCalledTimes(1);
+    expect(mocks.api.aptUpgrade).not.toHaveBeenCalled();
     expect(mocks.api.snapRefresh).not.toHaveBeenCalled();
-
-    await act(async () => {
-      aptRun.resolve({ status: "success" });
-    });
-    // apt başarılı → snap koştu → zincir bitti.
-    expect(mocks.api.snapRefresh).toHaveBeenCalledTimes(1);
+    mocks.api.aptListUpgrades.mockResolvedValue([]);
+    mocks.api.snapList.mockResolvedValue([]);
+    await act(async () => run.resolve({ status: "success" }));
+    expect(mocks.api.snapList).toHaveBeenCalledTimes(2);
+    expect(mocks.api.aptListUpgrades).toHaveBeenCalledTimes(2);
     expect(screen.getByText("upgrading: false")).toBeInTheDocument();
   });
 
-  it("zincirin ilk adımı (apt) hata ile bitince zincir durur; snap başlatılmaz", async () => {
-    mocks.api.aptUpgrade.mockResolvedValue({
-      status: "failed",
-      message: "apt: kilitli",
-    });
+  it("komut başarılı olsa bile bekleyen paketleri doğru bildirir", async () => {
+    mocks.api.linuxUpgradeAll.mockResolvedValue({ status: "success" });
     await mountLinuxChain();
     clickStart();
     await act(async () => {});
-
-    expect(mocks.api.aptUpgrade).toHaveBeenCalledTimes(1);
-    expect(mocks.api.snapRefresh).not.toHaveBeenCalled();
-    expect(screen.getByText("upgrading: false")).toBeInTheDocument();
+    expect(screen.getByText("failed")).toBeInTheDocument();
+    expect(screen.getByText(/2 güncelleme hâlâ listeleniyor/)).toBeInTheDocument();
   });
 
-  it("iptal edilen adımdan sonra zincir durur; snap başlatılmaz", async () => {
-    mocks.api.aptUpgrade.mockResolvedValue({
-      status: "cancelled",
-      message: "Şifre diyaloğu kapatıldı; güncelleme başlatılmadı.",
-    });
+  it("güvenlik sayacı pozitif kaldığında başarı ilan etmez", async () => {
+    mocks.api.linuxUpgradeAll.mockResolvedValue({ status: "success" });
+    await mountLinuxChain();
+    mocks.api.aptListUpgrades.mockResolvedValue([]);
+    mocks.api.snapList.mockResolvedValue([]);
+    mocks.api.aptSecurityCount.mockResolvedValue({ total: 1, security: 1 });
+    clickStart();
+    await act(async () => {});
+    expect(screen.getByText(/Güvenlik sayacı ve paket listesi farklı/)).toBeInTheDocument();
+  });
+
+  it("son tarama başarısızsa başarılı güncelleme ilan etmez", async () => {
+    mocks.api.linuxUpgradeAll.mockResolvedValue({ status: "success" });
+    await mountLinuxChain();
+    mocks.api.aptListUpgrades.mockRejectedValueOnce(new Error("erişim yok"));
+    clickStart();
+    await act(async () => {});
+    expect(screen.getByText(/sonuç doğrulanamadı/)).toBeInTheDocument();
+  });
+
+  it.each(["failed", "cancelled"] as const)("sonuç %s ise ayrı Snap çağrısı yapmaz", async (status) => {
+    mocks.api.linuxUpgradeAll.mockResolvedValue({ status, message: "Kesildi" });
     await mountLinuxChain();
     clickStart();
     await act(async () => {});
-
-    expect(mocks.api.aptUpgrade).toHaveBeenCalledTimes(1);
+    expect(mocks.api.linuxUpgradeAll).toHaveBeenCalledTimes(1);
     expect(mocks.api.snapRefresh).not.toHaveBeenCalled();
     expect(screen.getByText("upgrading: false")).toBeInTheDocument();
   });

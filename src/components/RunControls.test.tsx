@@ -69,3 +69,15 @@ describe("CancelButton (D5.6)", () => {
     expect(queueStop()).toBeNull();
   });
 });
+
+it("sistem genelinde durdurma sunmaz ve zorla durdurmayı tek kuyruğa iletir", () => {
+  const cancel = vi.fn();
+  const killWinget = vi.fn();
+  setState({ cancel, killWinget });
+  render(<CancelButton />);
+  openMenu();
+  expect(screen.queryByText(/Tümünü durdur/)).toBeNull();
+  fireEvent.click(screen.getByText("Zorla durdur"));
+  expect(cancel).toHaveBeenCalledWith(true);
+  expect(killWinget).not.toHaveBeenCalled();
+});

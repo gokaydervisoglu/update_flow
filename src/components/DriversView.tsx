@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { useState } from "react";
 import { Cpu, Zap, Gauge, ExternalLink } from "lucide-react";
 import { api, nvidiaFriendlyVersion } from "../lib/api";
@@ -5,16 +6,13 @@ import { useStore } from "../store";
 import { Badge, Button, Card, EmptyState } from "./ui";
 import { PkgStatusBadge } from "./RunControls";
 
-/** winget'te bilinen GPU/sürücü araçları */
-const NVIDIA_TOOLS = [
-  { id: "Nvidia.App", label: "NVIDIA App" },
-  { id: "Nvidia.GeForceExperience", label: "GeForce Experience" },
-];
-
 export function DriversView() {
   const {
     gpus,
     winget,
+    pinned,
+    wingetError,
+    wingetLoading,
     upgrade,
     upgrading,
     pkgRun,
@@ -43,14 +41,12 @@ export function DriversView() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg font-semibold text-white">Sürücüler / GPU</h1>
-          <p className="text-sm text-slate-400">
-            Ekran kartı sürücü durumu ve NVIDIA araçları
-          </p>
+          <h1 className="text-lg font-semibold text-white">{t("driversGpu")}</h1>
+          <p className="text-sm text-slate-400">{t("graphicsDriverStatusAndNvidiaTools")}</p>
         </div>
         {hasNvidiaGpu && (
           <Button variant="ghost" busy={launching} onClick={openNvidiaApp}>
-            <ExternalLink size={15} /> NVIDIA App'i Aç
+            <ExternalLink size={15} /> {t("openNvidiaApp")}
           </Button>
         )}
       </div>
@@ -63,8 +59,8 @@ export function DriversView() {
         <Card>
           <EmptyState
             icon={<Cpu size={22} />}
-            title="GPU bilgisi alınamadı"
-            description="Ekran kartı bilgisi yalnızca Windows üzerinde okunabilir."
+            title={t("gpuInformationUnavailable")}
+            description={t("graphicsAdapterDetailsAreOnlyAvailable")}
           />
         </Card>
       ) : (
@@ -77,12 +73,15 @@ export function DriversView() {
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <div className="rounded-xl bg-slate-800/70 p-2.5">
-                      <Gauge size={18} className={isNvidia ? "text-emerald-400" : "text-slate-300"} />
+                      <Gauge
+                        size={18}
+                        className={isNvidia ? "text-emerald-400" : "text-slate-300"}
+                      />
                     </div>
                     <div>
                       <p className="font-medium text-slate-200">{g.name}</p>
                       <p className="text-xs text-slate-500">
-                        Sürücü tarihi: {g.driverDate || "bilinmiyor"}
+                        {t("driverDate")} {g.driverDate || t("unknown")}
                       </p>
                     </div>
                   </div>
@@ -103,18 +102,12 @@ export function DriversView() {
       )}
 
       <Card className="p-5">
-        <h2 className="mb-1 text-sm font-semibold text-slate-200">
-          NVIDIA güncellemeleri
-        </h2>
-        <p className="mb-4 text-xs text-slate-500">
-          winget taramasında bulunan NVIDIA paketleri buradan tek tıkla güncellenir.
-          Sürücünün kendisi için NVIDIA App'i kullanmanız önerilir.
-        </p>
-        {nvidiaUpdates.length === 0 ? (
-          <p className="text-sm text-slate-400">
-            Bekleyen NVIDIA paketi güncellemesi yok. NVIDIA App üzerinden sürücü
-            kontrolü yapabilirsiniz.
-          </p>
+        <h2 className="mb-1 text-sm font-semibold text-slate-200">{t("nvidiaUpdates")}</h2>
+        <p className="mb-4 text-xs text-slate-500">{t("updateNvidiaPackagesFoundByWinget")}</p>
+        {wingetError || wingetLoading || !winget ? (
+          <p className="text-sm text-slate-400">{t("nvidiaUpdatesCouldNotBeVerified")}</p>
+        ) : nvidiaUpdates.length === 0 ? (
+          <p className="text-sm text-slate-400">{t("noPendingNvidiaPackageUpdatesCheck")}</p>
         ) : (
           <ul className="divide-y divide-slate-800/60">
             {nvidiaUpdates.map((p) => {
@@ -133,10 +126,10 @@ export function DriversView() {
                     <Button
                       variant="subtle"
                       className="!px-3 !py-1.5 text-xs"
-                      disabled={upgrading}
+                      disabled={upgrading || pinned.has(p.id)}
                       onClick={() => upgrade([p.id])}
                     >
-                      <Zap size={13} /> Güncelle
+                      <Zap size={13} /> {pinned.has(p.id) ? t("pinned") : t("updateAction")}
                     </Button>
                   )}
                 </li>
@@ -152,20 +145,25 @@ export function DriversView() {
               onChange={(e) => setOpenNvidiaAfterUpdate(e.target.checked)}
               className="h-4 w-4 rounded border-slate-600 bg-slate-800 accent-indigo-500"
             />
-            NVIDIA güncellemesi bitince NVIDIA App'i otomatik aç
+            {t("openNvidiaAppAfterAnNvidia")}
           </label>
           <div className="flex flex-wrap gap-2">
-            {NVIDIA_TOOLS.map((t) => (
+            {hasNvidiaGpu && (
               <Button
-                key={t.id}
                 variant="ghost"
-                className="!px-3 !py-1.5 text-xs"
                 disabled={upgrading}
-                onClick={() => upgrade([t.id])}
+                onClick={async () => {
+                  setNvidiaMsg(null);
+                  try {
+                    await api.openNvidiaDownload();
+                  } catch (error) {
+                    setNvidiaMsg(String(error));
+                  }
+                }}
               >
-                {t.label} güncelle / kur
+                <ExternalLink size={15} /> {t("nvidiaAppDownloadPage")}
               </Button>
-            ))}
+            )}
           </div>
         </div>
       </Card>

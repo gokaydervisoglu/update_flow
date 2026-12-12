@@ -111,3 +111,11 @@ describe("LogView", () => {
     expect(holder).toHaveClass("cursor-text");
   });
 });
+
+it("WinGet kuyruğunda biten öğeleri ve etkin paketi ayrı gösterir", () => {
+  setState({ platform: "windows", activity: { source: "WinGet", state: "running", stage: "Hazırlık" },
+    pkgRun: { a: {status: "failed"}, b: {status:"running"}, c: {status:"queued"} } });
+  render(<LogView />);
+  expect(screen.getByText("1/3 işlendi")).toBeInTheDocument();
+  expect(screen.getByText("WinGet · b")).toBeInTheDocument();
+});

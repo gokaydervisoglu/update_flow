@@ -2,7 +2,7 @@ use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -10,25 +10,16 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
 
+use crate::powershell::{json_as_array, run_powershell};
 use crate::process::{
     emit, failure_message, hidden_command, run_scan, stderr_kind, OpGuard, SCAN_TIMEOUT,
 };
-use crate::powershell::{json_as_array, run_powershell};
 use crate::winget::{
     clean_log_line, collect_winget_candidates, extract_percent, format_winget_probe_error,
     is_failed_scan, is_valid_winget_id, parse_pin_list, parse_upgrade_table, WingetPackage,
 };
 
-/// Süren güncelleme kuyruğunun paylaşılan durumu: iptal/atlama bayrakları ve
-/// aktif winget alt sürecinin tanıtıcısı (zorla durdurma için).
-#[derive(Default)]
-pub struct UpgradeState {
-    pub child: Mutex<Option<std::process::Child>>,
-    pub cancel_requested: AtomicBool,
-    pub force_kill: AtomicBool,
-    /// Mevcut paketi atla, sıradakilere geç (cancel'dan farklı: kuyruk durmaz).
-    pub skip_requested: AtomicBool,
-}
+pub use crate::owned_child::UpgradeState;
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -74,14 +65,9 @@ pub struct SystemInfo {
     pub last_boot: String,
 }
 
-const WINGET_COMMON_ARGS: &[&str] = &[
-    "--accept-source-agreements",
-    "--disable-interactivity",
-];
-
-/// Çözümlenmiş çalışan `winget` yolu. "Tekrar Dene" veya sonradan kurulumda
-/// yenilenebilmesi için `OnceLock` yerine `Mutex<Option<PathBuf>>` tutulur.
-static RESOLVED_WINGET: Mutex<Option<PathBuf>> = Mutex::new(None);
+type ResolvedWinget = (PathBuf, String);
+static RESOLVED_WINGET: Mutex<Option<ResolvedWinget>> = Mutex::new(None);
+static PROBE_LOCK: Mutex<()> = Mutex::new(());
 
 const WINGET_PROBE_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -93,24 +79,27 @@ enum ProbeFailure {
 fn probe_winget(program: &OsStr) -> Result<String, ProbeFailure> {
     let mut cmd = hidden_command(program);
     cmd.arg("--version");
-    match run_scan(cmd, "winget --version", WINGET_PROBE_TIMEOUT) {
-        Ok(out) => {
-            let ver = out.stdout.trim().to_string();
-            if out.success() && !ver.is_empty() {
-                Ok(ver)
-            } else {
-                Err(ProbeFailure::ExecFailed(failure_message("winget --version", &out)))
-            }
+    let child = crate::process::start_scan(cmd).map_err(|e| {
+        let path = Path::new(program);
+        if e.kind() == std::io::ErrorKind::NotFound && !(path.is_absolute() && path.exists()) {
+            ProbeFailure::NotFound
+        } else {
+            ProbeFailure::ExecFailed(local_format!(
+                "winget --version başlatılamadı: {e}",
+                "Could not start winget --version: {e}"
+            ))
         }
-        Err(e) => {
-            let path = Path::new(program);
-            let exists = path.is_absolute() && path.exists();
-            if exists || !e.contains("başlatılamadı") {
-                Err(ProbeFailure::ExecFailed(e))
-            } else {
-                Err(ProbeFailure::NotFound)
-            }
-        }
+    })?;
+    let out = crate::process::finish_scan(child, "winget --version", WINGET_PROBE_TIMEOUT)
+        .map_err(ProbeFailure::ExecFailed)?;
+    let ver = out.stdout.trim().to_string();
+    if out.success() && crate::winget::version_pair(&ver).is_some() {
+        Ok(ver)
+    } else {
+        Err(ProbeFailure::ExecFailed(failure_message(
+            "winget --version",
+            &out,
+        )))
     }
 }
 
@@ -127,13 +116,24 @@ fn appx_winget_candidates() -> Vec<PathBuf> {
 }
 
 fn resolve_winget(force_refresh: bool) -> Result<(PathBuf, String), String> {
+    let _probe = PROBE_LOCK.lock().map_err(|_| {
+        crate::local(
+            "winget denetimi kilitlenemedi.",
+            "Could not lock the WinGet check.",
+        )
+    })?;
     if !force_refresh {
-        if let Ok(guard) = RESOLVED_WINGET.lock() {
-            if let Some(cached) = guard.as_ref() {
-                if let Ok(ver) = probe_winget(cached.as_os_str()) {
-                    return Ok((cached.clone(), ver));
-                }
-            }
+        if let Some(cached) = RESOLVED_WINGET
+            .lock()
+            .map_err(|_| {
+                crate::local(
+                    "winget önbelleği okunamadı.",
+                    "Could not read WinGet cache.",
+                )
+            })?
+            .clone()
+        {
+            return Ok(cached);
         }
     }
 
@@ -156,7 +156,7 @@ fn resolve_winget(force_refresh: bool) -> Result<(PathBuf, String), String> {
         match probe_winget(candidate.as_os_str()) {
             Ok(ver) => {
                 if let Ok(mut guard) = RESOLVED_WINGET.lock() {
-                    *guard = Some(candidate.clone());
+                    *guard = Some((candidate.clone(), ver.clone()));
                 }
                 return Ok((candidate.clone(), ver));
             }
@@ -180,7 +180,7 @@ fn resolve_winget(force_refresh: bool) -> Result<(PathBuf, String), String> {
         match probe_winget(extra.as_os_str()) {
             Ok(ver) => {
                 if let Ok(mut guard) = RESOLVED_WINGET.lock() {
-                    *guard = Some(extra.clone());
+                    *guard = Some((extra.clone(), ver.clone()));
                 }
                 return Ok((extra, ver));
             }
@@ -202,40 +202,54 @@ fn resolve_winget(force_refresh: bool) -> Result<(PathBuf, String), String> {
     ))
 }
 
-fn winget_command() -> Result<Command, String> {
-    if let Ok(guard) = RESOLVED_WINGET.lock() {
-        if let Some(cached) = guard.as_ref() {
-            return Ok(hidden_command(cached));
-        }
+fn winget_command() -> Result<(Command, (u32, u32)), String> {
+    let (path, raw) = resolve_winget(false)?;
+    let version = crate::winget::version_pair(&raw).ok_or(crate::local(
+        "winget sürümü okunamadı.",
+        "Could not read WinGet version.",
+    ))?;
+    if version < (1, 2) {
+        return Err(crate::local(
+            "App Installer sürümü çok eski. Microsoft Store üzerinden güncelleyin.",
+            "App Installer is too old. Update it in Microsoft Store.",
+        )
+        .into());
     }
-    let (path, _) = resolve_winget(false)?;
-    Ok(hidden_command(path))
+    Ok((hidden_command(path), version))
 }
-
-// ── Askıya alma (pin/hold) ─────────────────────────────────────────────────
-//
-// winget'in native `pin` komutunu sarmalar. Pin'lenen paketler `winget
-// upgrade --all` tarafından otomatik olarak atlanır; bu yüzden `winget_upgrade`
-// ve `stream_winget` kodu dokunulmaz. Pin kalıcılığını winget kendi saklar,
-// ekstra bir veri katmanı gerekmez.
 
 /// Bir paketi askıya alır. `winget upgrade --all` bu paketi atlar.
 #[tauri::command]
 pub async fn winget_pin_add(id: String) -> Result<(), String> {
     if !is_valid_winget_id(&id) {
-        return Err(format!("Geçersiz paket kimliği reddedildi: {id}"));
+        return Err(local_format!(
+            "Geçersiz paket kimliği reddedildi: {id}",
+            "Rejected invalid package ID: {id}"
+        ));
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let mut cmd = winget_command()?;
+        let (mut cmd, version) = winget_command()?;
+        if version < (1, 5) {
+            return Err(crate::local(
+                "Askıya almak için App Installer uygulamasını güncelleyin.",
+                "Update App Installer to pin packages.",
+            )
+            .into());
+        }
         let out = cmd
             .args(["pin", "add", "--id", &id])
-            .args(WINGET_COMMON_ARGS)
+            .args(crate::winget::common_args(version))
             .output()
-            .map_err(|e| format!("winget pin add çalıştırılamadı: {e}"))?;
+            .map_err(|e| {
+                local_format!(
+                    "winget pin add çalıştırılamadı: {e}",
+                    "Could not run winget pin add: {e}"
+                )
+            })?;
         if !out.status.success() {
             let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
             return Err(if err.is_empty() {
-                format!("{id} askıya alınamadı.")
+                local_format!("{id} askıya alınamadı.", "Could not pin {id}.")
             } else {
                 err
             });
@@ -250,19 +264,37 @@ pub async fn winget_pin_add(id: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn winget_pin_remove(id: String) -> Result<(), String> {
     if !is_valid_winget_id(&id) {
-        return Err(format!("Geçersiz paket kimliği reddedildi: {id}"));
+        return Err(local_format!(
+            "Geçersiz paket kimliği reddedildi: {id}",
+            "Rejected invalid package ID: {id}"
+        ));
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let mut cmd = winget_command()?;
+        let (mut cmd, version) = winget_command()?;
+        if version < (1, 5) {
+            return Err(crate::local(
+                "Askıya almak için App Installer uygulamasını güncelleyin.",
+                "Update App Installer to pin packages.",
+            )
+            .into());
+        }
         let out = cmd
             .args(["pin", "remove", "--id", &id])
-            .args(WINGET_COMMON_ARGS)
+            .args(crate::winget::common_args(version))
             .output()
-            .map_err(|e| format!("winget pin remove çalıştırılamadı: {e}"))?;
+            .map_err(|e| {
+                local_format!(
+                    "winget pin remove çalıştırılamadı: {e}",
+                    "Could not run winget pin remove: {e}"
+                )
+            })?;
         if !out.status.success() {
             let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
             return Err(if err.is_empty() {
-                format!("{id} sürdürülemiyor (pin kaldırılamadı).")
+                local_format!(
+                    "{id} sürdürülemiyor (pin kaldırılamadı).",
+                    "Could not resume {id} (failed to remove pin)."
+                )
             } else {
                 err
             });
@@ -273,22 +305,39 @@ pub async fn winget_pin_remove(id: String) -> Result<(), String> {
     .map_err(|e| e.to_string())?
 }
 
-/// Askıdaki (pin'li) paket ID'lerini döndürür. `winget pin` komutu eski
-/// winget sürümlerinde yoksa boş vektör döner — uygulama crash olmaz.
+fn pin_list_blocking() -> Result<Vec<String>, String> {
+    let (mut cmd, version) = winget_command()?;
+    if version < (1, 5) {
+        return Ok(Vec::new());
+    }
+    cmd.args(["pin", "list"])
+        .args(crate::winget::common_args(version));
+    let out = run_scan(cmd, "winget pin list", SCAN_TIMEOUT)?;
+    if !out.success() {
+        return Err(failure_message(
+            crate::local(
+                "Askıdaki paketler doğrulanamadı",
+                "Could not verify pinned packages",
+            ),
+            &out,
+        ));
+    }
+    let ids = parse_pin_list(&out.stdout)?;
+    if ids.is_empty() && out.stdout.contains("-----") {
+        return Err(crate::local(
+            "Askıdaki paketlerin kimlikleri okunamadı.",
+            "Could not read pinned package IDs.",
+        )
+        .into());
+    }
+    Ok(ids)
+}
+
 #[tauri::command]
 pub async fn winget_pin_list() -> Result<Vec<String>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let mut cmd = winget_command()?;
-        cmd.args(["pin", "list"]).args(WINGET_COMMON_ARGS);
-        let out = run_scan(cmd, "winget pin list", SCAN_TIMEOUT)?;
-        // Eski winget'te `pin` komutu yoktur: başarısızlık boş liste sayılır.
-        if !out.success() {
-            return Ok(Vec::new());
-        }
-        Ok(parse_pin_list(&out.stdout))
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(pin_list_blocking)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -299,22 +348,36 @@ pub async fn winget_version() -> Result<String, String> {
 }
 
 fn list_upgrades_blocking(app: &AppHandle) -> Result<Vec<WingetPackage>, String> {
-    let mut cmd = winget_command()?;
+    let (mut cmd, version) = winget_command()?;
     cmd.args(["upgrade", "--include-unknown"])
-        .args(WINGET_COMMON_ARGS);
+        .args(crate::winget::common_args(version));
     let out = run_scan(cmd, "winget", SCAN_TIMEOUT)?;
     let mut pkgs = parse_upgrade_table(&out.stdout);
     // Tarama başarısız olduysa ve hiç paket çözümlenemediyse "güncel" gibi
     // gösterme; hatayı ilet. Kısmi sonuç varsa elde olan döner.
-    if is_failed_scan(out.success(), &out.stderr, pkgs.len()) {
-        return Err(failure_message("winget taraması", &out));
-    }
+    let partial = is_failed_scan(out.code, &out.stderr);
     // Kalıcı atlama listesindeki paketleri ele (kullanıcı bunları gizledi).
     let (skipped, warning) = crate::skip_list::ids();
     if let Some(warning) = warning {
         emit(app, warning, "error");
     }
     pkgs.retain(|p| !skipped.contains(&p.id));
+    if partial {
+        if pkgs.is_empty() {
+            return Err(failure_message(
+                crate::local("winget taraması", "WinGet scan"),
+                &out,
+            ));
+        }
+        emit(
+            app,
+            crate::local(
+                "WinGet taraması eksik. Yalnız alınabilen sonuçlar gösteriliyor.",
+                "WinGet scan incomplete. Only available results are shown.",
+            ),
+            "error",
+        );
+    }
     // Her pakete publisher bazlı Lucide icon adı çözümle.
     for pkg in &mut pkgs {
         let publisher = pkg.id.split('.').next().unwrap_or("");
@@ -348,41 +411,77 @@ pub async fn winget_upgrade(app: AppHandle, ids: Vec<String>) -> Result<bool, St
     tauri::async_runtime::spawn_blocking(move || {
         for id in &ids {
             if !is_valid_winget_id(id) {
-                return Err(format!("Geçersiz paket kimliği reddedildi: {id}"));
+                return Err(local_format!(
+                    "Geçersiz paket kimliği reddedildi: {id}",
+                    "Rejected invalid package ID: {id}"
+                ));
             }
         }
         // Kuyruk boyunca bir güncelleme sürüyor sayılır (kapatma onayı için).
         let _guard = OpGuard::enter();
         let state = app.state::<UpgradeState>();
         let state = state.inner();
-        state.cancel_requested.store(false, Ordering::SeqCst);
-        state.force_kill.store(false, Ordering::SeqCst);
-        state.skip_requested.store(false, Ordering::SeqCst);
+        let _queue = state.queue.try_lock().map_err(|_| {
+            crate::local(
+                "Bir güncelleme kuyruğu zaten çalışıyor.",
+                "An update queue is already running.",
+            )
+        })?;
+        state.reset();
 
-        // ID → name haritası (otomatik pin için paket adı gerekli).
-        let all_pkgs = list_upgrades_blocking(&app)?;
+        // Açık kullanıcı isteğiyle kalıcı atlama için paket adı.
+        let all_pkgs = if ids.is_empty() {
+            list_upgrades_blocking(&app)?
+        } else {
+            Vec::new()
+        };
         let name_map: std::collections::HashMap<String, String> = all_pkgs
             .iter()
             .map(|p| (p.id.clone(), p.name.clone()))
             .collect();
         let queue: Vec<String> = if ids.is_empty() {
-            let found: Vec<String> = all_pkgs.into_iter().map(|p| p.id).collect();
-            // Arayüz kuyruğu görebilsin diye tüm paketler önce "queued" yayınlanır
-            for id in &found {
-                emit_status(&app, id, "queued", None);
-            }
-            found
+            all_pkgs.into_iter().map(|p| p.id).collect()
         } else {
             ids
         };
 
+        // Seçimden sonra değişen yerel atlama tercihlerini de koru.
+        let (skipped, warning) = crate::skip_list::ids();
+        if let Some(warning) = warning {
+            return Err(warning);
+        }
+        let mut excluded = pin_list_blocking()?;
+        excluded.extend(skipped);
+        let queue = crate::winget::unpinned(queue, &excluded);
+        if queue.is_empty() {
+            emit(
+                &app,
+                crate::local(
+                    "Güncellenecek uygun paket yok. Askıdaki paketler korunur.",
+                    "No eligible packages. Pinned packages will be kept.",
+                ),
+                "info",
+            );
+            return Ok(false);
+        }
+        for id in &queue {
+            emit_status(&app, id, "queued", None);
+        }
         let mut all_ok = true;
         for (i, id) in queue.iter().enumerate() {
             if state.cancel_requested.load(Ordering::SeqCst) {
                 for rest in &queue[i..] {
                     emit_status(&app, rest, "cancelled", Some("Kuyruk iptal edildi"));
                 }
-                emit(&app, "⏹ Güncelleme kuyruğu iptal edildi.".to_string(), "info");
+                emit(
+                    &app,
+                    crate::local(
+                        "⏹ Güncelleme kuyruğu iptal edildi.",
+                        "⏹ Update queue cancelled.",
+                    )
+                    .to_string(),
+                    "info",
+                );
                 return Ok(false);
             }
 
@@ -390,33 +489,70 @@ pub async fn winget_upgrade(app: AppHandle, ids: Vec<String>) -> Result<bool, St
             emit(&app, format!("— {id} —"), "info");
 
             match stream_winget(&app, state, &["upgrade", "--exact", "--id", id], id) {
-                Ok(true) => emit_status(&app, id, "success", None),
+                Ok(true) => {
+                    state.skip_requested.store(false, Ordering::SeqCst);
+                    emit_status(&app, id, "success", None);
+                }
                 Ok(false) => {
                     // Skip öncelikli: kullanıcı bu paketi atladı, sıradakilere geç.
-                    // all_ok değişmez (skip = başarısızlık değil). Kalıcı listeye ekle.
+                    // Atlanan paket başarı sayılmaz. Kalıcı listeye yalnız elle eklenir.
                     if state.skip_requested.swap(false, Ordering::SeqCst) {
+                        all_ok = false;
                         let name = name_map.get(id).cloned().unwrap_or_else(|| id.to_string());
                         add_to_skip_list(&app, id, &name, "manual");
-                        emit(&app, format!("⏭ {} kalıcı atlama listesine eklendi.", id), "info");
-                        emit_status(&app, id, "skipped", Some("Kullanıcı atladı"));
+                        emit(
+                            &app,
+                            local_format!(
+                                "⏭ {} kalıcı atlama listesine eklendi.",
+                                "⏭ Added {} to skipped packages.",
+                                id
+                            ),
+                            "info",
+                        );
+                        emit_status(
+                            &app,
+                            id,
+                            "skipped",
+                            Some(crate::local("Kullanıcı atladı", "Skipped by user")),
+                        );
                         continue;
                     }
                     all_ok = false;
                     if state.force_kill.swap(false, Ordering::SeqCst) {
-                        emit_status(&app, id, "cancelled", Some("Kullanıcı durdurdu"));
+                        emit_status(
+                            &app,
+                            id,
+                            "cancelled",
+                            Some(crate::local("Kullanıcı durdurdu", "Stopped by user")),
+                        );
                     } else {
-                        // BAŞARISIZ → otomatik kalıcı atlama listesine ekle.
-                        let name = name_map.get(id).cloned().unwrap_or_else(|| id.to_string());
-                        add_to_skip_list(&app, id, &name, "auto-failed");
-                        emit(&app, format!("📌 {} başarısız oldu, atlama listesine eklendi.", id), "info");
-                        emit_status(&app, id, "failed", Some("winget hata koduyla sonlandı"));
+                        emit(
+                            &app,
+                            local_format!(
+                                "{id} güncellenemedi. Paket görünür kalacak.",
+                                "Could not update {id}. Package will remain visible."
+                            ),
+                            "error",
+                        );
+                        emit_status(
+                            &app,
+                            id,
+                            "failed",
+                            Some(crate::local(
+                                "winget hata koduyla sonlandı",
+                                "WinGet exited with an error",
+                            )),
+                        );
                     }
                 }
                 Err(e) => {
                     all_ok = false;
-                    let name = name_map.get(id).cloned().unwrap_or_else(|| id.to_string());
-                    add_to_skip_list(&app, id, &name, "auto-failed");
-                    emit(&app, format!("📌 {} hatası, atlama listesine eklendi: {}", id, e), "info");
+                    state.skip_requested.store(false, Ordering::SeqCst);
+                    emit(
+                        &app,
+                        local_format!("{id} güncellenemedi: {e}", "Could not update {id}: {e}"),
+                        "error",
+                    );
                     emit_status(&app, id, "failed", Some(e.as_str()));
                 }
             }
@@ -430,11 +566,19 @@ pub async fn winget_upgrade(app: AppHandle, ids: Vec<String>) -> Result<bool, St
             let _ = app
                 .notification()
                 .builder()
-                .title("Güncelleme tamamlandı")
+                .title(crate::local("Güncelleme tamamlandı", "Update complete"))
                 .body(if all_ok {
-                    "Tüm paketler başarıyla güncellendi.".to_string()
+                    crate::local(
+                        "Tüm paketler başarıyla güncellendi.",
+                        "All packages updated successfully.",
+                    )
+                    .to_string()
                 } else {
-                    "Güncelleme tamamlandı; bazı paketler başarısız olabilir.".to_string()
+                    crate::local(
+                        "Kuyruk sona erdi. Bazı paketler güncellenmedi.",
+                        "Queue finished. Some packages were not updated.",
+                    )
+                    .to_string()
                 })
                 .show();
         }
@@ -450,70 +594,36 @@ pub async fn winget_upgrade(app: AppHandle, ids: Vec<String>) -> Result<bool, St
 #[tauri::command]
 pub async fn cancel_upgrade(app: AppHandle, force: bool) -> Result<(), String> {
     let state = app.state::<UpgradeState>();
-    state.cancel_requested.store(true, Ordering::SeqCst);
     if force {
-        state.force_kill.store(true, Ordering::SeqCst);
-        kill_active_child(&state);
+        state.stop(false)?;
+    } else {
+        state.cancel_requested.store(true, Ordering::SeqCst);
     }
     Ok(())
 }
 
-/// Mevcut paketi atlar: aktif winget sürecini öldürür ve sıradaki pakete geçer.
-/// `cancel_upgrade`'den farklı olarak kuyruk durmaz — sadece bu paket atlanır.
 #[tauri::command]
 pub async fn skip_package(app: AppHandle) -> Result<(), String> {
-    let state = app.state::<UpgradeState>();
-    state.skip_requested.store(true, Ordering::SeqCst);
-    kill_active_child(&state);
+    if !app.state::<UpgradeState>().stop(true)? {
+        return Err(
+            crate::local("Atlanacak etkin paket yok.", "No active package to skip.").into(),
+        );
+    }
     Ok(())
 }
 
-/// Aktif winget alt sürecini, başlattığı kurulum süreçleriyle birlikte
-/// (süreç ağacı) sonlandırır. Uygulama kapanışında da çağrılır.
-pub fn kill_active_child(state: &UpgradeState) {
-    let Ok(mut guard) = state.child.lock() else {
-        return;
-    };
-    if let Some(child) = guard.as_mut() {
-        let pid = child.id().to_string();
-        let _ = hidden_command("taskkill")
-            .args(["/F", "/T", "/PID", &pid])
-            .status();
-        let _ = child.kill();
-    }
-}
-
-/// Sistemdeki TÜM winget süreçlerini (önceki oturumdan sahipsiz kalanlar
-/// dahil) süreç ağaçlarıyla birlikte sonlandırır ve kuyruktaki işlemleri
-/// iptal eder.
+/// Eski IPC adını korur. Yalnız bu oturumun kuyruğunu ve tanıtıcısını hedefler.
 #[tauri::command]
 pub async fn kill_all_winget(app: AppHandle) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<UpgradeState>();
-        let state = state.inner();
-        state.cancel_requested.store(true, Ordering::SeqCst);
-        state.force_kill.store(true, Ordering::SeqCst);
-        kill_active_child(state);
-
-        let out = hidden_command("taskkill")
-            .args(["/F", "/T", "/IM", "winget.exe"])
-            .output()
-            .map_err(|e| format!("taskkill çalıştırılamadı: {e}"))?;
-        if out.status.success() {
-            Ok("Tüm winget süreçleri durduruldu.".to_string())
-        } else if out.status.code() == Some(128) {
-            // 128: eşleşen süreç yok
-            Ok("Çalışan winget süreci bulunamadı.".to_string())
-        } else {
-            let err = String::from_utf8_lossy(&out.stderr);
-            Err(format!(
-                "winget süreçleri durdurulamadı: {}",
-                err.trim()
-            ))
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    if app.state::<UpgradeState>().stop(false)? {
+        Ok(crate::local(
+            "Etkin winget için durdurma istendi. Bağımsız yükleyiciler devam edebilir.",
+            "Requested WinGet to stop. Separate installers may continue.",
+        )
+        .into())
+    } else {
+        Ok("Etkin winget yok. Varsa kuyruk durduruldu.".into())
+    }
 }
 
 fn emit_status(app: &AppHandle, id: &str, status: &str, message: Option<&str>) {
@@ -533,81 +643,72 @@ fn stream_winget(
     args: &[&str],
     pkg_id: &str,
 ) -> Result<bool, String> {
-    let mut cmd = winget_command()?;
-    let mut child = cmd
-        .args(args)
+    let (mut cmd, version) = winget_command()?;
+    cmd.args(args)
         .args([
             "--silent",
             "--accept-package-agreements",
             "--include-unknown",
         ])
-        .args(WINGET_COMMON_ARGS)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("winget başlatılamadı: {e}"))?;
-
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| "winget çıktısı okunamadı".to_string())?;
-    // stderr eşzamanlı okunur: boru tamponu dolarsa winget kilitlenmesin.
-    // stderr satırları başarılı çıkışta da günlüğe düşer.
-    if let Some(stderr) = child.stderr.take() {
-        let stderr_app = app.clone();
-        std::thread::spawn(move || {
-            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                let line = line.trim();
-                if !line.is_empty() {
-                    emit(&stderr_app, line, stderr_kind(&line));
-                }
+        .args(crate::winget::common_args(version))
+        .stdin(Stdio::null());
+    let Some((stdout, stderr)) = state.start(&mut cmd)? else {
+        return Ok(false);
+    };
+    // Kurulum programı boruyu miras alsa da winget bitince bekleme sınırlıdır.
+    let (tx, rx) = std::sync::mpsc::sync_channel(32);
+    let err_tx = tx.clone();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+            if err_tx.send(Err(line)).is_err() {
+                break;
             }
-        });
-    }
-
-    // Zorla iptal edilebilmesi için süreç tanıtıcısı paylaşılan duruma konur
-    *state
-        .child
-        .lock()
-        .map_err(|_| "Süreç durumu kilitlenemedi".to_string())? = Some(child);
-
-    // winget ilerlemeyi \r ile aynı satıra yazar; \r ve \n'i satır sonu sayarak
-    // her parçayı ayrı olay olarak yayınlarız. Spinner (Braille) karakterleri ayıklanır.
-    let reader = std::io::BufReader::new(stdout);
+        }
+    });
+    std::thread::spawn(move || {
+        let mut stdout = stdout;
+        let mut chunk = [0; 8192];
+        while let Ok(n) = stdout.read(&mut chunk) {
+            if n == 0 || tx.send(Ok(chunk[..n].to_vec())).is_err() {
+                break;
+            }
+        }
+    });
     let mut buf: Vec<u8> = Vec::new();
     let mut last_emitted = String::new();
     let mut last_percent: Option<u8> = None;
-    for byte in reader.bytes() {
-        // Skip: kullanıcı bu paketi atlamak istedi. Aktif süreç zaten
-        // skip_package tarafından öldürüldü; kalan çıktıyı okumayı bırak.
-        if state.skip_requested.load(Ordering::SeqCst) {
+    let mut exit: Option<(std::process::ExitStatus, std::time::Instant)> = None;
+    let tick = Duration::from_millis(50);
+    loop {
+        if exit.is_none() {
+            exit = state
+                .poll()?
+                .map(|status| (status, std::time::Instant::now()));
+        }
+        if exit
+            .as_ref()
+            .is_some_and(|(_, at)| at.elapsed() >= Duration::from_millis(500))
+        {
             break;
         }
-        // Süreç zorla öldürüldüğünde okuma hatası normaldir; döngüden çıkılır
-        let b = match byte {
-            Ok(b) => b,
-            Err(_) => break,
-        };
-        if b == b'\n' || b == b'\r' {
-            flush_line(app, &mut buf, &mut last_emitted, pkg_id, &mut last_percent);
-        } else {
-            buf.push(b);
+        match rx.recv_timeout(tick) {
+            Ok(Ok(chunk)) => {
+                for b in chunk {
+                    if b == b'\r' || b == b'\n' {
+                        flush_line(app, &mut buf, &mut last_emitted, pkg_id, &mut last_percent);
+                    } else if buf.len() < 16384 {
+                        buf.push(b);
+                    }
+                }
+            }
+            Ok(Err(line)) => emit(app, &line, stderr_kind(&line)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => (),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) if exit.is_some() => break,
+            Err(_) => std::thread::sleep(tick),
         }
     }
     flush_line(app, &mut buf, &mut last_emitted, pkg_id, &mut last_percent);
-
-    let mut child = state
-        .child
-        .lock()
-        .map_err(|_| "Süreç durumu kilitlenemedi".to_string())?
-        .take()
-        .ok_or_else(|| "winget süreci kayboldu".to_string())?;
-
-    let status = child
-        .wait()
-        .map_err(|e| format!("winget beklenirken hata: {e}"))?;
-
-    Ok(status.success())
+    Ok(exit.is_some_and(|(status, _)| status.success()))
 }
 
 fn flush_line(
@@ -662,7 +763,7 @@ pub async fn launch_nvidia_app() -> Result<String, String> {
             if std::path::Path::new(path).exists() {
                 hidden_command(path)
                     .spawn()
-                    .map_err(|e| format!("NVIDIA App başlatılamadı: {e}"))?;
+                    .map_err(|e| local_format!("NVIDIA App başlatılamadı: {e}", "Could not launch NVIDIA App: {e}"))?;
                 return Ok("started".to_string());
             }
         }
@@ -674,7 +775,7 @@ if ($app) { Start-Process ("shell:AppsFolder\" + $app.AppID); 'started' } else {
         if out.contains("started") {
             Ok("started".to_string())
         } else {
-            Err("NVIDIA App bulunamadı. Sürücüler sekmesinden winget ile kurabilirsiniz (Nvidia.App).".to_string())
+            Err(crate::local("NVIDIA App bulunamadı. Sürücüler sekmesinden resmî indirme sayfasını açabilirsiniz.", "NVIDIA App not found. Open the official download page from Drivers.").to_string())
         }
     })
     .await
@@ -703,8 +804,12 @@ ConvertTo-Json -InputObject $items -Compress
         if out.is_empty() {
             return Ok(Vec::new());
         }
-        let value: serde_json::Value =
-            serde_json::from_str(&out).map_err(|e| format!("Tarama sonucu çözümlenemedi: {e}"))?;
+        let value: serde_json::Value = serde_json::from_str(&out).map_err(|e| {
+            local_format!(
+                "Tarama sonucu çözümlenemedi: {e}",
+                "Could not parse scan result: {e}"
+            )
+        })?;
         let items = json_as_array(value)
             .into_iter()
             .map(|v| WindowsUpdateItem {
@@ -721,54 +826,28 @@ ConvertTo-Json -InputObject $items -Compress
     .map_err(|e| e.to_string())?
 }
 
-/// Windows Update yüklemesini USO istemcisi üzerinden tetikler.
-/// Ayrıntılı ilerleme Windows Ayarlar ekranından izlenir.
-#[tauri::command]
-pub async fn windows_update_start_install() -> Result<bool, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        for phase in ["StartScan", "StartDownload", "StartInstall"] {
-            hidden_command("UsoClient")
-                .arg(phase)
-                .status()
-                .map_err(|e| format!("UsoClient çalıştırılamadı: {e}"))?;
-        }
-        Ok(true)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+// Ön yüzden URL veya kabuk komutu alınmaz.
+fn open_fixed(app: &AppHandle, url: &'static str) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| local_format!("Bağlantı açılamadı: {e}", "Could not open link: {e}"))
 }
 
 #[tauri::command]
-pub async fn open_windows_update_settings() -> Result<(), String> {
-    hidden_command("cmd")
-        .args(["/C", "start", "ms-settings:windowsupdate"])
-        .status()
-        .map_err(|e| format!("Ayarlar açılamadı: {e}"))?;
-    Ok(())
+pub async fn open_windows_update_settings(app: AppHandle) -> Result<(), String> {
+    open_fixed(&app, "ms-settings:windowsupdate")
 }
 
-/// Microsoft Store'da App Installer (winget) sayfasını açar; Store açılamazsa
-/// varsayılan tarayıcıda `https://aka.ms/getwinget` adresine düşer.
 #[tauri::command]
-pub async fn open_app_installer_store() -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let store = hidden_command("cmd")
-            .args(["/C", "start", "", "ms-windows-store://pdp/?ProductId=9NBLGGH4NNS1"])
-            .status();
-        if store.is_ok_and(|s| s.success()) {
-            return Ok(());
-        }
-        let web = hidden_command("cmd")
-            .args(["/C", "start", "", "https://aka.ms/getwinget"])
-            .status()
-            .map_err(|e| format!("Microsoft Store ve tarayıcı açılamadı: {e}"))?;
-        if !web.success() {
-            return Err("Microsoft Store ve tarayıcı açılamadı.".to_string());
-        }
-        Ok(())
-    })
-    .await
-    .map_err(|e| e.to_string())?
+pub async fn open_nvidia_download(app: AppHandle) -> Result<(), String> {
+    open_fixed(&app, "https://www.nvidia.com/en-us/software/nvidia-app/")
+}
+
+#[tauri::command]
+pub async fn open_app_installer_store(app: AppHandle) -> Result<(), String> {
+    open_fixed(&app, "ms-windows-store://pdp/?ProductId=9NBLGGH4NNS1")
+        .or_else(|_| open_fixed(&app, "https://aka.ms/getwinget"))
 }
 
 #[tauri::command]
@@ -788,8 +867,12 @@ ConvertTo-Json -InputObject $gpus -Compress
         if out.is_empty() {
             return Ok(Vec::new());
         }
-        let value: serde_json::Value =
-            serde_json::from_str(&out).map_err(|e| format!("GPU bilgisi çözümlenemedi: {e}"))?;
+        let value: serde_json::Value = serde_json::from_str(&out).map_err(|e| {
+            local_format!(
+                "GPU bilgisi çözümlenemedi: {e}",
+                "Could not parse GPU information: {e}"
+            )
+        })?;
         Ok(json_as_array(value)
             .into_iter()
             .map(|v| GpuInfo {
@@ -817,8 +900,12 @@ $os = Get-CimInstance Win32_OperatingSystem
 } | ConvertTo-Json -Compress
 "#;
         let out = run_powershell(script)?;
-        let v: serde_json::Value =
-            serde_json::from_str(&out).map_err(|e| format!("Sistem bilgisi çözümlenemedi: {e}"))?;
+        let v: serde_json::Value = serde_json::from_str(&out).map_err(|e| {
+            local_format!(
+                "Sistem bilgisi çözümlenemedi: {e}",
+                "Could not parse system information: {e}"
+            )
+        })?;
         Ok(SystemInfo {
             os_name: v["OsName"].as_str().unwrap_or_default().to_string(),
             os_version: v["OsVersion"].as_str().unwrap_or_default().to_string(),

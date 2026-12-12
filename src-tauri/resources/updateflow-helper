@@ -1,89 +1,36 @@
 #!/bin/bash
-#
-# updateflow-helper — UpdateFlow'un pkexec ile root olarak çağırdığı yardımcı
-# betik. apt ve snap güncellemelerini güvenli biçimde gerçekleştirir.
-#
-# Güvenlik:
-#   - Paket adları Rust tarafında doğrulanır: '-' ile başlamaz, yalnız
-#     [a-zA-Z0-9._+-] içerir. Betik aynı kuralı kendisi de uygular
-#     (savunma derinliği).
-#   - Paket adları her komuta "--" ayırıcısından sonra geçirilir; hiçbir ad
-#     seçenek olarak okunamaz.
-#   - Betik `set -euo pipefail` ile katı modda çalışır; hata durumunda durur.
-#   - Betik yalnızca `apt-upgrade` ve `snap-refresh` alt komutlarını kabul
-#     eder; başka hiçbir komut çalıştırmaz.
-#
-# Kurulum: .deb paketiyle /usr/share/updateflow/updateflow-helper olarak kurulur
-# ve çalıştırma izni verilir (0755).
-#
-# Kullanım:
-#   pkexec /usr/share/updateflow/updateflow-helper apt-upgrade [paket...]
-#   pkexec /usr/share/updateflow/updateflow-helper snap-refresh [paket...]
-#
-# Paket listesi boşsa "tümü" güncellenir (apt upgrade / snap refresh).
-
+# pkexec yalnız bu sabit giriş noktasını çalıştırır. İşçi GUI'den bağımsızdır.
 set -euo pipefail
-
-ACTION="${1:-}"
-shift || true
-
-case "$ACTION" in
-  apt-upgrade)
-    # Paket adları '-' ile başlayamaz; aksi halde apt onu seçenek sanır.
-    for pkg in "$@"; do
-      case "$pkg" in
-        -*) echo "✖ Geçersiz paket adı: $pkg" >&2; exit 2 ;;
-      esac
-    done
-
-    # Önce paket listesini güncelle, sonra yükselt.
-    echo "▶ Paket listesi güncelleniyor (apt update)…"
-    apt-get update
-
-    if [ "$#" -gt 0 ]; then
-      echo "▶ Paketler yükseltiliyor: $*"
-      # --only-upgrade: yeni paket kurulmasını engeller, yalnızca mevcut
-      # paketleri yükseltir. Daha güvenli ve öngörülebilir.
-      # "--" ayırıcısı: paket adları hiçbir zaman seçenek olarak okunmaz.
-      apt-get install -y --only-upgrade --no-install-recommends -- "$@"
-    else
-      echo "▶ Tüm paketler yükseltiliyor (apt upgrade)…"
-      apt-get upgrade -y --no-install-recommends
-    fi
-
-    # Artık gerekmez paketleri temizle (opsiyonel, sessiz).
-    apt-get autoremove -y --quiet 2>/dev/null || true
-    echo "✔ apt güncelleme tamamlandı."
-    ;;
-
-  snap-refresh)
-    for pkg in "$@"; do
-      case "$pkg" in
-        -*) echo "✖ Geçersiz paket adı: $pkg" >&2; exit 2 ;;
-      esac
-    done
-    if ! command -v snap >/dev/null 2>&1; then
-      echo "✖ snap kurulu değil." >&2
-      exit 1
-    fi
-    if [ "$#" -gt 0 ]; then
-      echo "▶ Snap'ler yenileniyor: $*"
-      snap refresh -- "$@"
-    else
-      echo "▶ Tüm snap'ler yenileniyor…"
-      snap refresh
-    fi
-    echo "✔ snap yenileme tamamlandı."
-    ;;
-
-  "")
-    echo "✖ Alt komut belirtilmedi. Kullanım: updateflow-helper <apt-upgrade|snap-refresh> [paket…]" >&2
-    exit 2
-    ;;
-
-  *)
-    echo "✖ Bilinmeyen alt komut: $ACTION" >&2
-    echo "  Geçerli alt komutlar: apt-upgrade, snap-refresh" >&2
-    exit 2
-    ;;
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+case "${1:-}" in
+  session-all) [[ $# == 1 ]] || exit 2 ;;
+  session-apt|session-snap|session-selected) ;;
+  *) echo "Geçersiz güncelleme işlemi." >&2; exit 2 ;;
 esac
+for pkg in "${@:2}"; do
+  [[ $pkg =~ ^[a-zA-Z0-9][a-zA-Z0-9._+-]*$ ]] || exit 2
+done
+if [[ ! -d /run/systemd/system || ! -x /usr/bin/systemd-run ]]; then
+  echo "Bağımsız güncelleme için systemd gerekli. İşlem başlatılmadı." >&2
+  exit 83
+fi
+dir=/var/log/updateflow
+install -d -m 0700 -o root -g root "$dir"
+log=$(mktemp "$dir/session-XXXXXXXX.log")
+echo "Oturum günlüğü: $log"
+# Sabit birim adı eşzamanlı ikinci işi reddeder. --pipe kullanılmaz.
+systemd-run --unit=updateflow-upgrade.service --wait --collect --service-type=exec \
+  --property=StandardInput=null --property="StandardOutput=append:$log" \
+  --property=StandardError=inherit --property=SendSIGKILL=no \
+  --property=TimeoutStopSec=infinity --property=WorkingDirectory=/ \
+  /bin/bash /usr/share/updateflow/updateflow-worker "$@" &
+monitor=$!
+# Boru kapanırsa yalnızca izleyici etkilenir. Günlük dosyası hizmete aittir.
+tail -n +1 -f --sleep-interval=0.2 --pid="$monitor" "$log" &
+reader=$!
+code=0
+wait "$monitor" || code=$?
+wait "$reader" || true
+# 126/127 yalnız pkexec kimlik doğrulama hataları için ayrılmıştır.
+case "$code" in 126|127) exit 1 ;; *) exit "$code" ;; esac

@@ -22,7 +22,7 @@ use tauri::{AppHandle, Emitter};
 pub struct SkipEntry {
     pub id: String,
     pub name: String,
-    pub reason: String, // "manual" | "auto-failed"
+    pub reason: String,   // "manual" | "auto-failed"
     pub added_at: String, // epoch saniye ("epoch:...")
 }
 
@@ -42,14 +42,22 @@ pub struct SkipListStore {
 }
 
 impl SkipListStore {
-    /// Gerçek kullanıcı veri dizinindeki depo. Dizin yoksa oluşturur.
+    /// Okumada kullanıcı dizinini oluşturma. İlk yazmada write_locked oluşturur.
     pub fn real() -> Result<Self, String> {
-        let base =
-            dirs::data_dir().ok_or_else(|| "Uygulama veri dizini bulunamadı.".to_string())?;
-        Self::new(base.join("UpdateFlow"))
+        let base = dirs::data_dir().ok_or_else(|| {
+            crate::local(
+                "Uygulama veri dizini bulunamadı.",
+                "Application data directory not found.",
+            )
+            .to_string()
+        })?;
+        Ok(Self {
+            dir: base.join("UpdateFlow"),
+        })
     }
 
     /// Verilen dizini kullanan depo. Dizin yoksa oluşturur. Testler geçici dizin verir.
+    #[cfg(test)]
     pub fn new(dir: impl Into<PathBuf>) -> Result<Self, String> {
         let dir = dir.into();
         fs::create_dir_all(&dir).map_err(|e| format!("Dizin oluşturulamadı: {e}"))?;
@@ -59,6 +67,18 @@ impl SkipListStore {
     /// Liste dosyasının yolu.
     pub fn path(&self) -> PathBuf {
         self.dir.join("skipped.json")
+    }
+
+    /// Linux taraması dosya oluşturmaz. Okuma hatası, boş tercih anlamına gelmez.
+    #[cfg(target_os = "linux")]
+    pub fn read_only(&self) -> Result<SkipList, String> {
+        match fs::read(self.path()) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| {
+                "Atlama listesi geçersiz. skipped.json dosyasını kontrol edin.".into()
+            }),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(SkipList::default()),
+            Err(e) => Err(format!("Atlama listesi okunamadı: {e}")),
+        }
     }
 
     /// Listeyi okur. Liste okunamadığında ya da bozuk çıktığında boş listeyle birlikte
@@ -101,8 +121,7 @@ impl SkipListStore {
 
     /// Bozuk dosyanın yedeğinin yolu.
     fn backup_path(&self) -> PathBuf {
-        self.dir
-            .join(format!("skipped.json.bozuk-{}", unix_secs()))
+        self.dir.join(format!("skipped.json.bozuk-{}", unix_secs()))
     }
 
     /// Listeyi atomik olarak yazar (geçici dosya, sonra yeniden adlandırma).
@@ -112,7 +131,9 @@ impl SkipListStore {
         let text = serde_json::to_string_pretty(list)
             .map_err(|e| format!("JSON serialize edilemedi: {e}"))?;
         // Süreç başına benzersiz geçici ad: eşzamanlı yazmalar birbirini ezmez.
-        let tmp = self.dir.join(format!("skipped.json.{}.tmp", std::process::id()));
+        let tmp = self
+            .dir
+            .join(format!("skipped.json.{}.tmp", std::process::id()));
         fs::write(&tmp, text).map_err(|e| format!("Dosya yazılamadı: {e}"))?;
         if let Err(e) = fs::rename(&tmp, self.path()) {
             let _ = fs::remove_file(&tmp);
@@ -259,9 +280,17 @@ pub async fn skip_list_remove(app: AppHandle, id: String) -> Result<(), String> 
 pub async fn skip_list_get(app: AppHandle) -> Result<Vec<SkipEntry>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let store = SkipListStore::real()?;
-        let (list, warning) = store.read_noted();
-        emit_warning(&app, warning);
-        Ok(list.packages)
+        #[cfg(target_os = "linux")]
+        {
+            let _ = app;
+            Ok(store.read_only()?.packages)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let (list, warning) = store.read_noted();
+            emit_warning(&app, warning);
+            Ok(list.packages)
+        }
     })
     .await
     .map_err(|e| e.to_string())?
@@ -283,10 +312,8 @@ mod tests {
     /// Her test kendi geçici dizininde çalışır — gerçek kullanıcı dosyasına dokunulmaz.
     /// Dönen koruma nesnesi test sonuna kadar tutulur; düşünce dizin silinir.
     fn temp_store(tag: &str) -> (TempDir, SkipListStore) {
-        let dir = std::env::temp_dir().join(format!(
-            "updateflow-skip-list-{tag}-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("updateflow-skip-list-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let store = SkipListStore::new(dir.clone()).expect("geçici depo oluşturulmalı");
         (TempDir(dir), store)
@@ -317,11 +344,24 @@ mod tests {
         read(store).packages.iter().any(|e| e.id == id)
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn scan_rejects_corrupt_preferences_without_writing() {
+        let (_dir, store) = temp_store("read-only");
+        assert!(store.read_only().unwrap().packages.is_empty());
+        fs::write(store.path(), "broken").unwrap();
+        assert!(store.read_only().is_err());
+        assert_eq!(fs::read_dir(&store.dir).unwrap().count(), 1);
+        assert_eq!(fs::read_to_string(store.path()).unwrap(), "broken");
+    }
+
     #[test]
     fn add_contains_remove() {
         let (_dir, store) = temp_store("lifecycle");
         assert!(!has(&store, "Test.Vendor.SkipList"));
-        store.add("Test.Vendor.SkipList", "Test App", "manual").unwrap();
+        store
+            .add("Test.Vendor.SkipList", "Test App", "manual")
+            .unwrap();
         assert!(has(&store, "Test.Vendor.SkipList"));
         store.remove("Test.Vendor.SkipList").unwrap();
         assert!(!has(&store, "Test.Vendor.SkipList"));
@@ -343,7 +383,9 @@ mod tests {
     fn add_updates_existing_entry() {
         let (_dir, store) = temp_store("update");
         store.add("Test.Update.SkipList", "V1", "manual").unwrap();
-        store.add("Test.Update.SkipList", "V2", "auto-failed").unwrap();
+        store
+            .add("Test.Update.SkipList", "V2", "auto-failed")
+            .unwrap();
         let list = read(&store);
         assert_eq!(list.packages.len(), 1);
         assert_eq!(list.packages[0].name, "V2");

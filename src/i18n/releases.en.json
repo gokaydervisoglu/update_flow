@@ -1,0 +1,79 @@
+{
+  "0.13.0": ["Filter developer tools by status and expand individual rows for details.", "Stable Flutter and Rust updates now have separate confirmation."],
+  "0.12.0": [
+    "UpdateFlow follows your system language. Choose Turkish or English in Settings.",
+    "Your choice is saved and applies to the Windows tray menu and notifications."
+  ],
+  "0.11.0": [
+    "Review scans in Diagnostics and save a JSON report.",
+    "Follow update steps and WinGet queue progress in the Activity Log.",
+    "When the security count exceeds the visible APT packages, a read-only command helps explain the difference."
+  ],
+  "0.10.0": [
+    "Skip Linux apps and system packages and restore them from Skipped.",
+    "APT and Snap have separate skip lists for packages with the same name.",
+    "Applications and System Packages share a scan. Icon searches and package matching require less work."
+  ],
+  "0.9.0": [
+    "Windows setup includes a WebView2 bootstrapper to download the runtime if missing.",
+    "Pinned apps stay out of the update queue. Individual updates skip the preliminary scan.",
+    "Manage Windows Update in Settings and open the official NVIDIA App download page."
+  ],
+  "0.8.0": [
+    "APT and Snap run independently of the window with one authorization. Automatic package cleanup was removed.",
+    "Review pending security updates, database warnings and restart requirements.",
+    "Force stop targets only the WinGet process launched by UpdateFlow. Failed packages remain visible."
+  ],
+  "0.7.0": [
+    "Developer Tools lists Linux Node.js versions by major release and global npm packages by installation.",
+    "View local automatic update information and confirm manual updates for native Claude Code.",
+    "Warnings highlight fixed launcher paths and risky version changes."
+  ],
+  "0.6.1": [
+    "UpdateFlow looks for WinGet in PATH and WindowsApps and shows error details and a Retry button on failure.",
+    "Install from Microsoft Store opens the App Installer page with a browser fallback."
+  ],
+  "0.6.0": [
+    "Fixed black windows on Linux. Select log text or copy the full log.",
+    "Failed scans are shown separately from successful scans with no updates.",
+    "Windows Update is checked at startup for the overview.",
+    "Closing during an update requires confirmation. Closing the Linux window exits the app.",
+    "Launching another instance brings the existing window forward.",
+    "Open release notes in the sidebar and copy manual commands in each section.",
+    "Removed npm Global. Long scans time out after three minutes."
+  ],
+  "0.5.1": ["Fixed Linux npm global updates and limited cancellation controls to Windows."],
+  "0.5.0": [
+    "Skip the current package and continue the queue.",
+    "Pin packages to exclude them from Update all. Resume to include them again.",
+    "Skipped packages persist and can be restored individually or together.",
+    "On Windows, closing hides the window in the tray. A notification announces completion.",
+    "The applications list shows package icons."
+  ],
+  "0.4.0": [
+    "The Linux Applications tab is available to all users.",
+    "Added the foundation for pinning packages."
+  ],
+  "0.3.5": ["The Linux Applications tab lists desktop app updates such as Chrome and VS Code."],
+  "0.3.0": [
+    "Ubuntu and Debian support for system packages, Snap and global npm packages.",
+    "Security updates are highlighted.",
+    "The system prompts for authorization when required.",
+    "Linux packages are available as .deb and AppImage."
+  ],
+  "0.2.5": ["Setup downloads missing WebView2. A banner warns when WinGet is unavailable."],
+  "0.2.0": [
+    "Packages update in sequence with individual progress.",
+    "Stop after the current package or interrupt immediately.",
+    "Review packages updated this session and the last run summary.",
+    "Optionally launch NVIDIA App after updating an NVIDIA package.",
+    "Removed unreadable characters from logs."
+  ],
+  "0.1.0": [
+    "View WinGet applications, Windows Update and graphics drivers together.",
+    "Search, select and update multiple applications.",
+    "Scan and start Windows updates.",
+    "Follow each step in the live Activity Log.",
+    "Turkish and English installer."
+  ]
+}

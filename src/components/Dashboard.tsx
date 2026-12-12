@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+import { LinuxNotice } from "./LinuxNotice";
 import {
   Package,
   MonitorCog,
@@ -68,7 +70,13 @@ function StatCard({
   );
 }
 
-export function Dashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
+export function Dashboard({
+  onNavigate,
+  developerEnabled = true,
+}: {
+  developerEnabled?: boolean;
+  onNavigate: (v: ViewId) => void;
+}) {
   const {
     platform,
     winget,
@@ -81,13 +89,14 @@ export function Dashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
     sys,
     upgrading,
     upgrade,
+    pinned,
     wingetVer,
     lastRun,
     pkgRun,
   } = useStore();
 
   if (platform === "linux") {
-    return <LinuxDashboard onNavigate={onNavigate} />;
+    return <LinuxDashboard developerEnabled={developerEnabled} onNavigate={onNavigate} />;
   }
 
   // ─── Windows (v0.2.0: paket bazlı canlı durum + iptal) ─────────────────────
@@ -95,12 +104,13 @@ export function Dashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
   const runningPct = runningId ? pkgRun[runningId]?.percent : undefined;
 
   const wingetCount = winget?.length ?? null;
+  const eligible = winget?.filter((p) => !pinned?.has(p.id)).length ?? 0;
   const wuCount = wu?.length ?? null;
   const wingetScan = scanState({ count: wingetCount, loading: wingetLoading, error: wingetError });
   const wuScan = scanState({ count: wuCount, loading: wuLoading, error: wuError });
   // Başlıktaki toplam yalnız "Tümünü Güncelle"nin kapsadığı paketleri sayar:
   // winget. Windows Update bu düğmeyle güncellenmez, toplama girmez (D5.2).
-  const head = headline([wingetScan, wuScan], wingetCount ?? 0);
+  const head = headline([wingetScan, wuScan], eligible);
   const nvidia = gpus.find((g) => /nvidia/i.test(g.name));
 
   return (
@@ -110,11 +120,11 @@ export function Dashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
         <div className="relative flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-xl font-semibold text-white">
-              Merhaba 👋 {sys ? sys.computerName : ""}
+              {t("welcome")} {sys ? sys.computerName : ""}
             </h1>
             <p className="mt-1 text-sm text-slate-400">
               {upgrading && runningId
-                ? `Güncelleniyor: ${runningId}${runningPct !== undefined ? ` (%${runningPct})` : ""}`
+                ? t("updating01", runningId, runningPct !== undefined ? ` (%${runningPct})` : "")
                 : head.text}
             </p>
             {wingetVer && <p className="mt-1 text-xs text-slate-500">winget {wingetVer}</p>}
@@ -124,17 +134,17 @@ export function Dashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
                 yoksa (head.fresh); güncelleme sürerken asla. */}
             {head.fresh && !upgrading && (
               <Badge tone="green">
-                <CheckCircle2 size={13} className="mr-1" /> Güncel
+                <CheckCircle2 size={13} className="mr-1" /> {t("upToDate")}
               </Badge>
             )}
             <CancelButton />
             <Button
               busy={upgrading}
-              disabled={wingetLoading || (wingetCount ?? 0) === 0}
+              disabled={wingetLoading || !!wingetError || eligible === 0}
               onClick={() => upgrade([])}
             >
               <Zap size={15} />
-              Tümünü Güncelle
+              {t("updateAll")}
             </Button>
           </div>
         </div>
@@ -142,25 +152,37 @@ export function Dashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
 
       {lastRun && !upgrading && (
         <Card className="flex flex-wrap items-center gap-3 p-4 text-sm">
-          <span className="font-medium text-slate-200">Son çalıştırma:</span>
-          {lastRun.success > 0 && <Badge tone="green">{lastRun.success} güncellendi</Badge>}
-          {lastRun.failed > 0 && <Badge tone="rose">{lastRun.failed} başarısız</Badge>}
+          <span className="font-medium text-slate-200">{t("lastRun")}</span>
+          {lastRun.success > 0 && (
+            <Badge tone="green">
+              {lastRun.success} {t("updated")}
+            </Badge>
+          )}
+          {lastRun.failed > 0 && (
+            <Badge tone="rose">
+              {lastRun.failed} {t("failed")}
+            </Badge>
+          )}
           {lastRun.cancelled > 0 && (
-            <Badge tone="amber">{lastRun.cancelled} iptal edildi</Badge>
+            <Badge tone="amber">
+              {lastRun.cancelled} {t("cancelled")}
+            </Badge>
           )}
           {/* D5.3: yalnız atlama olduysa "işlem yapılmadı" denmez. */}
-          {lastRun.skipped > 0 && <Badge tone="amber">{lastRun.skipped} atlandı</Badge>}
+          {lastRun.skipped > 0 && (
+            <Badge tone="amber">
+              {lastRun.skipped} {t("skipped")}
+            </Badge>
+          )}
           {lastRun.success === 0 &&
             lastRun.failed === 0 &&
             lastRun.cancelled === 0 &&
-            lastRun.skipped === 0 && (
-              <span className="text-slate-400">işlem yapılmadı</span>
-            )}
+            lastRun.skipped === 0 && <span className="text-slate-400">{t("noChanges")}</span>}
           <button
             onClick={() => onNavigate("winget")}
             className="ml-auto text-xs text-indigo-400 hover:text-indigo-300"
           >
-            Ayrıntılar →
+            {t("details")}
           </button>
         </Card>
       )}
@@ -168,23 +190,27 @@ export function Dashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <StatCard
           icon={<Package size={18} />}
-          title="Uygulama güncellemesi"
+          title={t("appUpdates")}
           value={countLabel(wingetScan, wingetCount)}
-          hint="winget kaynaklı paketler"
+          hint={
+            wingetCount && wingetCount > eligible
+              ? t("pinnedPackages0", wingetCount - eligible)
+              : t("wingetPackages")
+          }
           tone={cardTone(wingetScan)}
           onClick={() => onNavigate("winget")}
         />
         <StatCard
           icon={<MonitorCog size={18} />}
-          title="Windows güncellemesi"
-          value={wuScan === "unscanned" ? "Tara" : countLabel(wuScan, wuCount)}
-          hint="Microsoft Update kataloğu"
+          title={t("windowsUpdates")}
+          value={wuScan === "unscanned" ? t("scan") : countLabel(wuScan, wuCount)}
+          hint={t("microsoftUpdateCatalog")}
           tone={cardTone(wuScan)}
           onClick={() => onNavigate("windows-update")}
         />
         <StatCard
           icon={<Cpu size={18} />}
-          title="GPU sürücüsü"
+          title={t("gpuDriver")}
           value={
             nvidia
               ? (nvidiaFriendlyVersion(nvidia.driverVersion) ?? nvidia.driverVersion)
@@ -192,7 +218,7 @@ export function Dashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
                 ? gpus[0].driverVersion
                 : "—"
           }
-          hint={nvidia?.name ?? gpus[0]?.name ?? "Ekran kartı bilgisi"}
+          hint={nvidia?.name ?? gpus[0]?.name ?? t("graphicsAdapterDetails")}
           tone="neutral"
           onClick={() => onNavigate("drivers")}
         />
@@ -201,15 +227,13 @@ export function Dashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
       {winget && winget.length > 0 && (
         <Card className="p-5">
           <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-200">
-              Bekleyen uygulama güncellemeleri
-            </h2>
+            <h2 className="text-sm font-semibold text-slate-200">{t("pendingAppUpdates")}</h2>
             <Button
               variant="ghost"
               className="!px-3 !py-1.5 text-xs"
               onClick={() => onNavigate("winget")}
             >
-              Tümünü gör <ArrowRight size={13} />
+              {t("viewAll")} <ArrowRight size={13} />
             </Button>
           </div>
           <ul className="divide-y divide-slate-800/70">
@@ -235,17 +259,28 @@ export function Dashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
 
 // ─── Linux Dashboard ─────────────────────────────────────────────────────────
 
-function LinuxDashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
+function LinuxDashboard({
+  onNavigate,
+  developerEnabled = true,
+}: {
+  developerEnabled?: boolean;
+  onNavigate: (v: ViewId) => void;
+}) {
   const {
     apt,
     aptLoading,
     aptError,
     aptSec,
+    skipped,
+    linuxHealth,
+    healthError,
     linuxApps,
     linuxAppsLoading,
     linuxAppsError,
     snap,
     snapLoading,
+    developer,
+    developerLoading,
     snapError,
     sys,
     upgrading,
@@ -266,8 +301,20 @@ function LinuxDashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
   // Uygulamalar, Sistem Paketleri'nin alt kümesidir; toplamda ayrı sayılmaz (D5.2).
   const updatable = (aptCount ?? 0) + (snapCount ?? 0);
   const coveredLoading = aptScan === "loading" || snapScan === "loading";
-  const head = headline([appsScan, aptScan, snapScan], updatable);
-  const secCount = aptSec?.security ?? apt?.filter((p) => p.security).length ?? 0;
+  const summary = headline([appsScan, aptScan, snapScan], updatable);
+  const secCount = Math.max(aptSec?.security ?? 0, apt?.filter((p) => p.security).length ?? 0);
+  const problem = linuxHealth?.sessionActive
+    ? t("busySummary")
+    : linuxHealth?.auditPending
+      ? t("checkThePackageDatabase")
+      : healthError
+        ? t("systemCheckFailed")
+        : skipped?.length
+          ? t("noPendingUpdatesExceptSkippedPackages")
+          : secCount && !aptCount
+            ? t("couldNotVerifySecurityUpdates")
+            : "";
+  const head = summary.fresh && problem ? { fresh: false, text: problem } : summary;
 
   return (
     <div className="space-y-6">
@@ -276,7 +323,7 @@ function LinuxDashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
         <div className="relative flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-xl font-semibold text-white">
-              Merhaba 👋 {sys ? sys.computerName : ""}
+              {t("welcome")} {sys ? sys.computerName : ""}
             </h1>
             <p className="mt-1 text-sm text-slate-400">{head.text}</p>
             {sys && <p className="mt-1 text-xs text-slate-500">{sys.osName}</p>}
@@ -285,16 +332,21 @@ function LinuxDashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
             {/* "Güncel" yalnız üç kaynağın hepsi başarıyla tarandıysa ve boşsa. */}
             {head.fresh && !upgrading && (
               <Badge tone="green">
-                <CheckCircle2 size={13} className="mr-1" /> Güncel
+                <CheckCircle2 size={13} className="mr-1" /> {t("upToDate")}
               </Badge>
             )}
             <Button
               busy={upgrading}
-              disabled={coveredLoading || updatable === 0}
+              disabled={
+                coveredLoading ||
+                updatable === 0 ||
+                !!linuxHealth?.sessionActive ||
+                (!!aptCount && !!linuxHealth?.auditPending)
+              }
               onClick={() => upgradeAllLinux()}
             >
               <Zap size={15} />
-              Tümünü Güncelle
+              {t("updateAll")}
             </Button>
           </div>
         </div>
@@ -307,9 +359,9 @@ function LinuxDashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
             <ShieldAlert size={20} />
           </div>
           <div className="text-sm">
-            <p className="font-medium text-rose-200">{secCount} güvenlik güncellemesi bekliyor</p>
+            <p className="font-medium text-rose-200">{t("pendingSecurityUpdates", secCount)}</p>
             <p className="mt-0.5 text-rose-300/70">
-              Güvenlik güncellemeleri öncelikli olarak uygulanması önerilir.
+              {t("weRecommendInstallingSecurityUpdatesFirst")}
             </p>
           </div>
         </Card>
@@ -318,42 +370,60 @@ function LinuxDashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <StatCard
           icon={<AppWindow size={18} />}
-          title="Uygulama güncellemesi"
+          title={t("appUpdates")}
           value={countLabel(appsScan, appCount)}
-          hint="Sistem Paketleri'nin bir alt kümesi; apt ile güncellenir, toplamda ayrı sayılmaz"
+          hint={t("includedInSystemPackagesAndCounted")}
           tone={cardTone(appsScan)}
           onClick={() => onNavigate("linux-apps")}
         />
         <StatCard
           icon={<HardDrive size={18} />}
-          title="Sistem paketi (apt)"
+          title={t("systemPackagesApt")}
           value={countLabel(aptScan, aptCount)}
-          hint={secCount > 0 ? `${secCount} güvenlik güncellemesi` : "apt kaynaklı paketler"}
+          hint={secCount > 0 ? t("securityUpdates0", secCount) : t("aptPackages")}
           tone={cardTone(aptScan)}
           onClick={() => onNavigate("apt")}
         />
         <StatCard
           icon={<Boxes size={18} />}
-          title="Snap paketi"
+          title={t("snapPackages")}
           value={countLabel(snapScan, snapCount)}
-          hint="snap refresh ile yenilenebilir"
+          hint={t("availableThroughSnapRefresh")}
           tone={cardTone(snapScan)}
           onClick={() => onNavigate("snap")}
         />
       </div>
 
+      <LinuxNotice />
+      {developerEnabled && (
+        <Button
+          variant="ghost"
+          className="w-full !justify-between"
+          onClick={() => onNavigate("developer")}
+        >
+          {t("developerTools")}{" "}
+          {developerLoading
+            ? t("scanning")
+            : !developer
+              ? t("scanSeparately")
+              : t(
+                  "versionDifferences",
+                  developer.items.filter((r) => r.target && !r.nodeAction && !r.targetInstalled)
+                    .length,
+                ) + (developer.errors.length ? " · " + t("incompleteScan") : "")}
+          <ArrowRight size={16} />
+        </Button>
+      )}
       {linuxApps && linuxApps.length > 0 && (
         <Card className="p-5">
           <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-200">
-              Bekleyen uygulama güncellemeleri
-            </h2>
+            <h2 className="text-sm font-semibold text-slate-200">{t("pendingAppUpdates")}</h2>
             <Button
               variant="ghost"
               className="!px-3 !py-1.5 text-xs"
               onClick={() => onNavigate("linux-apps")}
             >
-              Tümünü gör <ArrowRight size={13} />
+              {t("viewAll")} <ArrowRight size={13} />
             </Button>
           </div>
           <ul className="divide-y divide-slate-800/70">
@@ -377,15 +447,13 @@ function LinuxDashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
       {apt && apt.length > 0 && (
         <Card className="p-5">
           <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-200">
-              Bekleyen sistem paketleri
-            </h2>
+            <h2 className="text-sm font-semibold text-slate-200">{t("pendingSystemPackages")}</h2>
             <Button
               variant="ghost"
               className="!px-3 !py-1.5 text-xs"
               onClick={() => onNavigate("apt")}
             >
-              Tümünü gör <ArrowRight size={13} />
+              {t("viewAll")} <ArrowRight size={13} />
             </Button>
           </div>
           <ul className="divide-y divide-slate-800/70">
@@ -400,9 +468,7 @@ function LinuxDashboard({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
                     <p className="truncate text-xs text-slate-500">{p.origin}</p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2 text-xs">
-                    {p.security && (
-                      <Badge tone="rose">güvenlik</Badge>
-                    )}
+                    {p.security && <Badge tone="rose">{t("security")}</Badge>}
                     <span className="text-slate-500">{p.current || "—"}</span>
                     <RefreshCw size={11} className="text-slate-600" />
                     <span className="font-medium text-emerald-400">{p.available}</span>

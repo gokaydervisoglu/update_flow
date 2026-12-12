@@ -1,3 +1,6 @@
+import { displayLine } from "../lib/activity";
+import { t } from "../i18n";
+import { ActivityCard } from "./ActivityCard";
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, ScrollText, Trash2 } from "lucide-react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
@@ -42,11 +45,9 @@ export function LogView() {
     <div className="flex h-full flex-col space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-lg font-semibold text-white">İşlem Günlüğü</h1>
+          <h1 className="text-lg font-semibold text-white">{t("activityLog")}</h1>
           <p className="text-sm text-slate-400">
-            {platform === "linux"
-              ? "apt ve snap çıktıları gerçek zamanlı akar"
-              : "winget çıktıları gerçek zamanlı akar"}
+            {platform === "linux" ? t("liveAptAndSnapOutput") : t("liveWingetOutput")}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -59,7 +60,7 @@ export function LogView() {
             </>
           ) : (
             <span className="text-xs text-slate-500">
-              Linux güncellemeleri (apt/snap) yetki ister; çalışırken iptal desteklenmez.
+              {t("aptAndSnapRequireAuthorizationRunning")}
             </span>
           )}
           {/* D7: tüm günlük panoya. Sonuç ekran okuyucuya da bildirilir. */}
@@ -67,24 +68,25 @@ export function LogView() {
             <Button variant="ghost" onClick={copyAll} disabled={logs.length === 0}>
               {copyState === "done" ? <Check size={15} /> : <Copy size={15} />}
               {copyState === "done"
-                ? "Kopyalandı"
+                ? t("copied")
                 : copyState === "failed"
-                  ? "Kopyalanamadı"
-                  : "Tümünü Kopyala"}
+                  ? t("copyFailed")
+                  : t("copyAll")}
             </Button>
           </span>
           <Button variant="ghost" onClick={clearLogs} disabled={logs.length === 0}>
-            <Trash2 size={15} /> Temizle
+            <Trash2 size={15} /> {t("clear")}
           </Button>
         </div>
       </div>
 
+      <ActivityCard />
       <Card className="flex-1 overflow-hidden">
         {logs.length === 0 ? (
           <EmptyState
             icon={<ScrollText size={22} />}
-            title="Günlük boş"
-            description="Bir güncelleme başlattığınızda çıktılar burada görünür."
+            title={t("noLogEntries")}
+            description={t("updateOutputWillAppearHere")}
           />
         ) : (
           // select-text: gövdedeki select-none burada geçersiz kılınır; fareyle
@@ -101,7 +103,7 @@ export function LogView() {
                   l.kind === "progress" && "text-slate-400",
                 )}
               >
-                {l.line}
+                {platform === "linux" ? displayLine(l.line) : l.line}
               </p>
             ))}
             {upgrading && <p className="animate-pulse text-slate-500">▌</p>}

@@ -20,8 +20,9 @@ pub fn run_powershell(script: &str) -> Result<String, String> {
     if !out.success() {
         let msg = out.stderr.trim();
         return Err(if msg.is_empty() {
-            format!(
+            local_format!(
                 "PowerShell {} koduyla sonlandı",
+                "PowerShell exited with code {}",
                 out.code
                     .map(|c| c.to_string())
                     .unwrap_or_else(|| "bilinmeyen".to_string())

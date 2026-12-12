@@ -30,12 +30,12 @@ function argument(source: ManualSource, name: string): string {
  * çalıştırdığı `-y`'li komutlar gösterilmez).
  */
 export function manualCommand(source: ManualSource, selection: readonly string[]): string {
-  if (source === "windows-update") return "UsoClient StartInteractiveScan";
+  if (source === "windows-update") return "Start-Process ms-settings:windowsupdate";
   const names = selection.map((name) => argument(source, name)).join(" ");
   if (source === "apt") {
     return names
-      ? `sudo apt update && sudo apt install --only-upgrade ${names}`
-      : "sudo apt update && sudo apt upgrade";
+      ? `sudo apt-get update && sudo apt-get install --no-remove --no-install-recommends --only-upgrade -- ${names}`
+      : "sudo apt-get update && sudo apt-get upgrade --no-remove --no-install-recommends --with-new-pkgs";
   }
   if (source === "snap") {
     return names ? `sudo snap refresh ${names}` : "sudo snap refresh";

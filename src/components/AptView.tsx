@@ -1,3 +1,6 @@
+import { t } from "../i18n";
+import { LinuxSkip, LinuxSkipped, useLinuxSelection } from "./LinuxSkip";
+import { LinuxNotice } from "./LinuxNotice";
 import { useMemo, useState } from "react";
 import {
   Package,
@@ -13,10 +16,22 @@ import { Badge, Button, Card, EmptyState } from "./ui";
 import { CopyCommandIcon, ManualCommandButton } from "./ManualCommandButton";
 
 export function AptView() {
-  const { apt, aptLoading, aptError, aptSec, refreshApt, upgradeLinux, upgrading, busyIds } =
-    useStore();
+  const {
+    linuxHealth,
+    apt,
+    aptLoading,
+    aptError,
+    aptSec,
+    refreshApt,
+    upgradeLinux,
+    upgrading,
+    busyIds,
+  } = useStore();
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const { selected, setSelected, toggle, limited, commandNames, canCopy } = useLinuxSelection(
+    "apt",
+    apt?.map((row) => row.name) ?? [],
+  );
 
   const filtered = useMemo(() => {
     if (!apt) return [];
@@ -34,65 +49,70 @@ export function AptView() {
     [filtered],
   );
 
-  const toggle = (name: string) =>
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
-      return next;
-    });
-
   const runSelected = async () => {
     const names = [...selected];
     setSelected(new Set());
     await upgradeLinux("apt", names, "root");
   };
 
-  const secCount = apt?.filter((p) => p.security).length ?? 0;
+  const secCount = Math.max(aptSec?.security ?? 0, apt?.filter((p) => p.security).length ?? 0);
+  const blocked = !!(
+    linuxHealth?.auditPending ||
+    linuxHealth?.sessionActive ||
+    aptError ||
+    aptLoading
+  );
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg font-semibold text-white">Sistem Paketleri</h1>
-          <p className="text-sm text-slate-400">
-            apt üzerinden güncellenebilir paketler ve güvenlik güncellemeleri
-          </p>
+          <h1 className="text-lg font-semibold text-white">{t("systemPackages")}</h1>
+          <p className="text-sm text-slate-400">{t("aptPackagesAndSecurityUpdates")}</p>
         </div>
         <div className="flex items-center gap-2">
-          <ManualCommandButton source="apt" selection={[...selected]} />
-          <Button variant="ghost" onClick={() => refreshApt()} busy={aptLoading} disabled={upgrading}>
-            <RefreshCw size={15} /> Yeniden Tara
+          <LinuxSkipped />
+          {canCopy && <ManualCommandButton source="apt" selection={commandNames} />}
+          <Button
+            variant="ghost"
+            onClick={() => refreshApt()}
+            busy={aptLoading}
+            disabled={upgrading}
+          >
+            <RefreshCw size={15} /> {t("rescan")}
           </Button>
           {selected.size > 0 ? (
-            <Button busy={upgrading} onClick={runSelected}>
-              <Zap size={15} /> Seçilenleri Güncelle ({selected.size})
+            <Button busy={upgrading} disabled={blocked} onClick={runSelected}>
+              <Zap size={15} /> {t("updateSelected")}
+              {selected.size})
             </Button>
           ) : (
             <Button
               busy={upgrading}
-              disabled={!apt || apt.length === 0 || aptLoading}
+              disabled={!apt || apt.length === 0 || blocked}
               onClick={() => upgradeLinux("apt", [], "root")}
             >
-              <Zap size={15} /> Tümünü Güncelle
+              <Zap size={15} /> {t("updateAll")}
             </Button>
           )}
         </div>
       </div>
 
+      <LinuxNotice aptDetails />
+
       {/* Güvenlik özeti kartı — apt-check yoksa da (aptSec null) listedeki
           güvenlik paketlerinden gösterilir (D5.5). */}
-      {secCount > 0 && (
+      {!aptError && !aptLoading && secCount > 0 && (
         <Card className="flex items-center gap-3 border-rose-500/30 p-4">
           <div className="rounded-xl bg-rose-500/15 p-2.5 text-rose-300">
             <ShieldCheck size={20} />
           </div>
           <div className="text-sm">
-            <p className="font-medium text-rose-200">
-              {aptSec?.security || secCount} güvenlik güncellemesi bekliyor
-            </p>
+            <p className="font-medium text-rose-200">{t("pendingSecurityUpdates", secCount)}</p>
             <p className="mt-0.5 text-rose-300/70">
-              Güvenlik güncellemeleri öncelikli olarak uygulanması önerilir.
+              {limited
+                ? t("theCountIncludesSkippedPackagesCheck")
+                : t("updateAllIncludesApplicableAptSecurity")}
             </p>
           </div>
         </Card>
@@ -103,7 +123,7 @@ export function AptView() {
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Paket adı ara…"
+          placeholder={t("searchByPackageName")}
           className="w-full rounded-xl border border-slate-800 bg-slate-900/60 py-2.5 pl-10 pr-4 text-sm text-slate-200 placeholder:text-slate-500 focus:border-indigo-500/60 focus:outline-none"
         />
       </div>
@@ -113,7 +133,7 @@ export function AptView() {
           <div className="flex items-start gap-3 text-sm text-rose-300">
             <AlertTriangle size={17} className="mt-0.5 shrink-0" />
             <div>
-              <p className="font-medium">apt çalıştırılamadı</p>
+              <p className="font-medium">{t("couldNotStartApt")}</p>
               <p className="mt-1 text-rose-300/80">{aptError}</p>
             </div>
           </div>
@@ -124,22 +144,36 @@ export function AptView() {
         {aptLoading ? (
           <EmptyState
             icon={<RefreshCw size={22} className="animate-spin" />}
-            title="Taranıyor…"
-            description="apt paket listesi alınıyor, bu birkaç saniye sürebilir."
+            title={t("scanning")}
+            description={t("loadingAptPackagesThisMayTake")}
           />
         ) : aptError ? (
           // Başarısız tarama "güncel" gibi gösterilmez (D5.1).
           <EmptyState
             icon={<AlertTriangle size={22} />}
-            title="Taranamadı"
-            description="Tarama tamamlanamadı. Yeniden Tara ile tekrar deneyin."
+            title={t("scanFailed")}
+            description={t("theScanCouldNotFinishSelect")}
           />
         ) : !apt || apt.length === 0 ? (
           <EmptyState
             icon={apt ? <CheckCircle2 size={22} /> : <Package size={22} />}
-            title={apt ? "Her şey güncel 🎉" : "Henüz tarama yapılmadı"}
+            title={
+              limited && apt
+                ? t("noUpdatesExceptSkippedPackages")
+                : secCount
+                  ? t("securityCountAndPackageListDiffer")
+                  : apt
+                    ? t("noPendingPackagesInTheLocal")
+                    : t("noScanYet")
+            }
             description={
-              apt ? "Tüm sistem paketleri en son sürümde." : "Yeniden Tara ile güncellemeleri kontrol edin."
+              limited
+                ? t("skippedPackagesMayIncludeSecurityUpdates")
+                : secCount
+                  ? t("theListedPackagesDoNotAccount")
+                  : apt
+                    ? t("thisScanUsesTheLocalApt")
+                    : t("selectRescanToCheckForUpdates")
             }
           />
         ) : (
@@ -147,11 +181,11 @@ export function AptView() {
             <thead>
               <tr className="border-b border-slate-800/80 text-left text-xs uppercase tracking-wider text-slate-500">
                 <th className="w-10 px-4 py-3" />
-                <th className="px-2 py-3 font-medium">Paket</th>
-                <th className="px-2 py-3 font-medium">Mevcut</th>
-                <th className="px-2 py-3 font-medium">Yeni</th>
-                <th className="px-2 py-3 font-medium">Tür</th>
-                <th className="w-44 px-4 py-3" />
+                <th className="px-2 py-3 font-medium">{t("package")}</th>
+                <th className="px-2 py-3 font-medium">{t("current")}</th>
+                <th className="px-2 py-3 font-medium">{t("new")}</th>
+                <th className="px-2 py-3 font-medium">{t("type")}</th>
+                <th className="w-56 px-4 py-3" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60">
@@ -176,22 +210,23 @@ export function AptView() {
                     <td className="px-2 py-3 font-medium text-emerald-400">{p.available}</td>
                     <td className="px-2 py-3">
                       {p.security ? (
-                        <Badge tone="rose">güvenlik</Badge>
+                        <Badge tone="rose">{t("security")}</Badge>
                       ) : (
                         <Badge tone="default">normal</Badge>
                       )}
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="flex items-center justify-end gap-2">
+                        <LinuxSkip source="apt" name={p.name} disabled={upgrading || blocked} />
                         <CopyCommandIcon source="apt" name={p.name} />
                         <Button
                           variant="subtle"
                           className="!px-3 !py-1.5 text-xs"
                           busy={busy}
-                          disabled={upgrading}
+                          disabled={upgrading || blocked}
                           onClick={() => upgradeLinux("apt", [p.name], "root")}
                         >
-                          Güncelle
+                          {t("updateAction")}
                         </Button>
                       </div>
                     </td>

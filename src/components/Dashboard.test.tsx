@@ -167,3 +167,11 @@ describe("Dashboard — Windows (D5.2, D5.3)", () => {
     expect(screen.queryByText("işlem yapılmadı")).toBeNull();
   });
 });
+
+it("devam eden sistem oturumunda ikinci güncellemeyi engeller", () => {
+  setState({ linuxHealth: { sessionActive: true, rebootRequired: true }, apt: [aptPkg("curl")] });
+  renderDashboard();
+  expect(screen.getByText("Tümünü Güncelle")).toBeDisabled();
+  expect(screen.getByText(/Sistem yeniden başlatma istiyor/)).toBeInTheDocument();
+  expect(screen.getByText(/Önceki güncelleme sistem hizmetinde sürüyor/)).toBeInTheDocument();
+});

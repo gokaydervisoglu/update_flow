@@ -1,12 +1,6 @@
+import { t } from "../i18n";
 import { useState } from "react";
-import {
-  MonitorCog,
-  RefreshCw,
-  ExternalLink,
-  Download,
-  CheckCircle2,
-  AlertTriangle,
-} from "lucide-react";
+import { MonitorCog, RefreshCw, ExternalLink, CheckCircle2, AlertTriangle } from "lucide-react";
 import { api } from "../lib/api";
 import { useStore } from "../store";
 import { Badge, Button, Card, EmptyState } from "./ui";
@@ -17,16 +11,14 @@ export function WindowsUpdateView() {
   const [installMsg, setInstallMsg] = useState<string | null>(null);
   const [installing, setInstalling] = useState(false);
 
-  const startInstall = async () => {
+  const openSettings = async () => {
     setInstalling(true);
     setInstallMsg(null);
     try {
-      await api.windowsUpdateStartInstall();
-      setInstallMsg(
-        "Yükleme isteği Windows Update'e iletildi. İlerlemeyi Ayarlar > Windows Update ekranından izleyebilirsiniz.",
-      );
+      await api.openWindowsUpdateSettings();
+      setInstallMsg(t("manageInstallationAndRestartOptionsIn"));
     } catch (e) {
-      setInstallMsg(`Yükleme başlatılamadı: ${e instanceof Error ? e.message : e}`);
+      setInstallMsg(t("couldNotOpenSettings0", e instanceof Error ? e.message : e));
     } finally {
       setInstalling(false);
     }
@@ -37,24 +29,15 @@ export function WindowsUpdateView() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold text-white">Windows Update</h1>
-          <p className="text-sm text-slate-400">
-            Microsoft Update kataloğundaki bekleyen sistem güncellemeleri
-          </p>
+          <p className="text-sm text-slate-400">{t("pendingSystemUpdatesFromTheMicrosoft")}</p>
         </div>
         <div className="flex items-center gap-2">
           <ManualCommandButton source="windows-update" selection={[]} />
-          <Button variant="ghost" onClick={() => api.openWindowsUpdateSettings()}>
-            <ExternalLink size={15} /> Ayarları Aç
-          </Button>
           <Button variant="ghost" busy={wuLoading} onClick={() => refreshWindowsUpdates()}>
-            <RefreshCw size={15} /> Tara
+            <RefreshCw size={15} /> {t("scan")}
           </Button>
-          <Button
-            busy={installing}
-            disabled={!wu || wu.length === 0}
-            onClick={startInstall}
-          >
-            <Download size={15} /> Yüklemeyi Başlat
+          <Button busy={installing} onClick={openSettings}>
+            <ExternalLink size={15} /> {t("openWindowsUpdate")}
           </Button>
         </div>
       </div>
@@ -68,7 +51,7 @@ export function WindowsUpdateView() {
           <div className="flex items-start gap-3 text-sm text-rose-300">
             <AlertTriangle size={17} className="mt-0.5 shrink-0" />
             <div>
-              <p className="font-medium">Windows Update taraması başarısız</p>
+              <p className="font-medium">{t("windowsUpdateScanFailed")}</p>
               <p className="mt-1 text-rose-300/80">{wuError}</p>
             </div>
           </div>
@@ -79,20 +62,20 @@ export function WindowsUpdateView() {
         {wuLoading ? (
           <EmptyState
             icon={<RefreshCw size={22} className="animate-spin" />}
-            title="Windows Update taranıyor…"
-            description="Microsoft Update sunucusuna soruluyor; bu işlem bir dakikaya kadar sürebilir."
+            title={t("checkingWindowsUpdate")}
+            description={t("contactingMicrosoftUpdateThisMayTake")}
           />
         ) : wu === null ? (
           <EmptyState
             icon={<MonitorCog size={22} />}
-            title="Henüz tarama yapılmadı"
-            description="Tara düğmesine basarak bekleyen Windows güncellemelerini kontrol edin."
+            title={t("noScanYet")}
+            description={t("selectScanToCheckForWindows")}
           />
         ) : wu.length === 0 ? (
           <EmptyState
             icon={<CheckCircle2 size={22} />}
-            title="Windows güncel 🎉"
-            description="Bekleyen sistem güncellemesi bulunamadı."
+            title={t("windowsIsUpToDate")}
+            description={t("noPendingSystemUpdatesFound")}
           />
         ) : (
           <ul className="divide-y divide-slate-800/60">
@@ -107,7 +90,7 @@ export function WindowsUpdateView() {
                         {u.severity}
                       </Badge>
                     )}
-                    {u.mandatory && <Badge tone="violet">Zorunlu</Badge>}
+                    {u.mandatory && <Badge tone="violet">{t("required")}</Badge>}
                   </div>
                 </div>
                 {u.sizeMb > 0 && (

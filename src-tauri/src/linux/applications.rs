@@ -6,7 +6,8 @@
 //! `code` veya `google-chrome-stable` gibi apt paketleri kullanıcıya logo ve
 //! görünen adla ayrı bir uygulama listesinde gösterilebilir.
 
-use std::collections::HashMap;
+use crate::process;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -39,9 +40,19 @@ struct DesktopEntry {
     categories: Vec<String>,
 }
 
-pub fn enrich_apt_updates(updates: &[AptPackage]) -> Vec<LinuxApplicationUpdate> {
-    let desktop_by_package = load_desktop_entries();
-    updates
+pub fn enrich_apt_updates(updates: &[AptPackage]) -> Result<Vec<LinuxApplicationUpdate>, String> {
+    if updates.is_empty() {
+        return Ok(Vec::new());
+    }
+    let wanted = updates.iter().map(|p| p.name.as_str()).collect();
+    let desktop_by_package = load_desktop_entries(&wanted)?;
+    let icons = resolve_icons(
+        desktop_by_package
+            .values()
+            .map(|entry| entry.icon_name.as_str()),
+        &icon_dirs(),
+    );
+    Ok(updates
         .iter()
         .filter_map(|pkg| {
             let entry = desktop_by_package.get(&pkg.name)?;
@@ -55,28 +66,46 @@ pub fn enrich_apt_updates(updates: &[AptPackage]) -> Vec<LinuxApplicationUpdate>
                 source: "apt".to_string(),
                 desktop_id: entry.desktop_id.clone(),
                 icon_name: entry.icon_name.clone(),
-                icon_path: resolve_icon_path(&entry.icon_name).unwrap_or_default(),
+                icon_path: icons.get(&entry.icon_name).cloned().unwrap_or_default(),
                 summary: entry.summary.clone(),
                 categories: entry.categories.clone(),
             })
         })
-        .collect()
+        .collect())
 }
 
-fn load_desktop_entries() -> HashMap<String, DesktopEntry> {
+fn load_desktop_entries(wanted: &HashSet<&str>) -> Result<HashMap<String, DesktopEntry>, String> {
     let mut result = HashMap::new();
-    for path in desktop_files() {
+    let paths = desktop_files();
+    let owners = query_owners(&paths, |batch| {
+        let mut cmd = process::hidden_command("dpkg-query");
+        cmd.env("LC_ALL", "C").args(["-S", "--"]).args(batch);
+        let out = process::run_scan(cmd, "dpkg-query -S", std::time::Duration::from_secs(10))?;
+        // 1: bazı yollar paket yöneticisine ait değil (ör. kullanıcı kısayolu).
+        if !matches!(out.code, Some(0 | 1)) {
+            return Err(crate::local(
+                "Masaüstü dosyalarının paketleri sorgulanamadı.",
+                "Could not query packages for desktop files.",
+            )
+            .into());
+        }
+        Ok(out.stdout)
+    })?;
+    for path in paths {
+        let Some(package_name) = owners
+            .get(&path)
+            .filter(|name| wanted.contains(name.as_str()))
+        else {
+            continue;
+        };
         let Ok(content) = std::fs::read_to_string(&path) else {
             continue;
         };
         let Some(entry) = parse_desktop_entry(&content, &path) else {
             continue;
         };
-        let Some(package_name) = owning_package(&path) else {
-            continue;
-        };
         result
-            .entry(package_name)
+            .entry(package_name.clone())
             .and_modify(|current: &mut DesktopEntry| {
                 if desktop_rank(&entry) > desktop_rank(current) {
                     *current = entry.clone();
@@ -84,7 +113,7 @@ fn load_desktop_entries() -> HashMap<String, DesktopEntry> {
             })
             .or_insert(entry);
     }
-    result
+    Ok(result)
 }
 
 fn desktop_files() -> Vec<PathBuf> {
@@ -194,18 +223,38 @@ fn parse_desktop_entry(content: &str, path: &Path) -> Option<DesktopEntry> {
     })
 }
 
-fn owning_package(path: &Path) -> Option<String> {
-    let path_text = path.to_string_lossy().to_string();
-    let out = std::process::Command::new("dpkg-query")
-        .args(["-S", path_text.as_str()])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
+fn query_owners(
+    paths: &[PathBuf],
+    mut query: impl FnMut(&[&Path]) -> Result<String, String>,
+) -> Result<HashMap<PathBuf, String>, String> {
+    let mut owners = HashMap::new();
+    // -S joker karakter yorumlar. Yalnız tam ve tek satırlık yolları gönder.
+    let safe: Vec<_> = paths
+        .iter()
+        .map(PathBuf::as_path)
+        .filter(|p| {
+            p.is_absolute()
+                && p.to_str()
+                    .is_some_and(|s| !s.contains(['*', '?', '[', '\\', '\n', '\r']))
+        })
+        .collect();
+    for batch in safe.chunks(128) {
+        let requested: HashSet<_> = batch.iter().copied().collect();
+        for line in query(batch)?.lines() {
+            let Some((packages, path)) = line.split_once(": ") else {
+                continue;
+            };
+            let path = Path::new(path);
+            if !requested.contains(path) {
+                continue;
+            }
+            let name = packages.split([',', ':']).next().unwrap_or("").trim();
+            if !name.is_empty() && !name.contains(' ') {
+                owners.insert(path.to_owned(), name.to_owned());
+            }
+        }
     }
-    let text = String::from_utf8_lossy(&out.stdout);
-    let (package, _) = text.trim().split_once(':')?;
-    Some(package.split(',').next()?.trim().to_string())
+    Ok(owners)
 }
 
 fn desktop_rank(entry: &DesktopEntry) -> i32 {
@@ -216,40 +265,41 @@ fn desktop_rank(entry: &DesktopEntry) -> i32 {
     if !entry.summary.is_empty() {
         score += 4;
     }
-    if entry.categories.iter().any(|c| c == "Development" || c == "Network") {
+    if entry
+        .categories
+        .iter()
+        .any(|c| c == "Development" || c == "Network")
+    {
         score += 2;
     }
     score
 }
 
-fn resolve_icon_path(icon_name: &str) -> Option<String> {
-    if icon_name.is_empty() {
-        return None;
+// Tarama başına yalnız istenen simgeleri tut. Aynı adı kullanan
+// uygulamalar ve bulunamayan simgeler için dizinler yeniden gezilmez.
+fn resolve_icons<'a>(
+    names: impl Iterator<Item = &'a str>,
+    roots: &[PathBuf],
+) -> HashMap<String, String> {
+    let mut found = HashMap::new();
+    let mut pending = HashSet::new();
+    for name in names.filter(|s| !s.is_empty()) {
+        let path = Path::new(name);
+        if path.is_absolute() {
+            if path.is_file() {
+                found.insert(name.to_string(), name.to_string());
+            }
+        } else if !name.contains('/') {
+            pending.insert(name);
+        }
     }
-    let icon_path = Path::new(icon_name);
-    if icon_path.is_absolute() && icon_path.is_file() {
-        return Some(icon_path.to_string_lossy().to_string());
+    for root in roots {
+        if pending.is_empty() {
+            break;
+        }
+        collect_icon_matches(root, 0, &mut pending, &mut found);
     }
-
-    let mut matches = Vec::new();
-    let file_names = if icon_name.contains('.') {
-        vec![icon_name.to_string()]
-    } else {
-        vec![
-            format!("{icon_name}.png"),
-            format!("{icon_name}.svg"),
-            format!("{icon_name}.xpm"),
-        ]
-    };
-
-    for dir in icon_dirs() {
-        collect_icon_matches(&dir, &file_names, 0, &mut matches);
-    }
-
-    matches.sort_by_key(|path| -icon_rank(path));
-    matches
-        .first()
-        .map(|path| path.to_string_lossy().to_string())
+    found
 }
 
 fn icon_dirs() -> Vec<PathBuf> {
@@ -267,27 +317,53 @@ fn icon_dirs() -> Vec<PathBuf> {
 
 fn collect_icon_matches(
     dir: &Path,
-    file_names: &[String],
     depth: usize,
-    matches: &mut Vec<PathBuf>,
+    pending: &mut HashSet<&str>,
+    found: &mut HashMap<String, String>,
 ) {
-    if depth > 6 {
+    if depth > 6 || pending.is_empty() {
         return;
     }
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect_icon_matches(&path, file_names, depth + 1, matches);
-            continue;
+        if pending.is_empty() {
+            break;
         }
-        let Some(file_name) = path.file_name().map(|s| s.to_string_lossy()) else {
+        let Ok(kind) = entry.file_type() else {
             continue;
         };
-        if file_names.iter().any(|name| name == file_name.as_ref()) {
-            matches.push(path);
+        if kind.is_dir() {
+            collect_icon_matches(&entry.path(), depth + 1, pending, found);
+            continue;
+        }
+        let file = entry.file_name();
+        let Some(name) = file.to_str() else {
+            continue;
+        };
+        // Noktalı masaüstü kimlikleri de uzantısız bir simge adı olabilir.
+        let stem = name
+            .rsplit_once('.')
+            .and_then(|(stem, ext)| matches!(ext, "svg" | "png" | "xpm").then_some(stem));
+        for key in [Some(name), stem].into_iter().flatten() {
+            if !pending.contains(key) {
+                continue;
+            }
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let rank = icon_rank(&path);
+            if found
+                .get(key)
+                .is_none_or(|prev| icon_rank(Path::new(prev)) < rank)
+            {
+                found.insert(key.to_owned(), path.to_string_lossy().into_owned());
+            }
+            if rank == 1000 {
+                pending.remove(key);
+            }
         }
     }
 }
@@ -308,6 +384,25 @@ fn icon_rank(path: &Path) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn batches_exact_paths_and_keeps_partial_multiarch_matches() {
+        let mut paths: Vec<_> = (0..129)
+            .map(|n| PathBuf::from(format!("/apps/{n}.desktop")))
+            .collect();
+        paths.push("/apps/*.desktop".into());
+        let mut sizes = Vec::new();
+        let owners = query_owners(&paths, |batch| {
+            sizes.push(batch.len());
+            Ok("code:amd64: /apps/0.desktop\nother: /apps/unrelated.desktop\n".into())
+        })
+        .unwrap();
+        assert_eq!(sizes, [128, 1]);
+        assert_eq!(owners.len(), 1);
+        assert_eq!(owners[&paths[0]], "code");
+        assert!(query_owners(&paths, |_| Err("timeout".into())).is_err());
+        assert!(enrich_apt_updates(&[]).unwrap().is_empty());
+    }
 
     #[test]
     fn parses_visible_desktop_entry() {
@@ -336,6 +431,29 @@ mod tests {
             Path::new("hidden.desktop"),
         )
         .is_none());
+    }
+
+    #[test]
+    fn icons_share_a_scan_and_stop_at_the_best_match() {
+        let root = std::env::temp_dir().join(format!("updateflow-icons-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let svg = root.join("org.demo.svg");
+        std::fs::write(&svg, "").unwrap();
+        std::fs::write(root.join("org.demo.png"), "").unwrap();
+        let mut pending = HashSet::from(["org.demo", "org.demo.svg"]);
+        let mut found = HashMap::new();
+        collect_icon_matches(&root, 0, &mut pending, &mut found);
+        assert!(pending.is_empty());
+        assert_eq!(found["org.demo"], svg.to_string_lossy());
+        assert_eq!(found["org.demo.svg"], found["org.demo"]);
+        std::fs::remove_file(svg).unwrap();
+        let next = resolve_icons(
+            ["org.demo", "org.demo", "missing"].into_iter(),
+            std::slice::from_ref(&root),
+        );
+        assert_eq!(next.len(), 1);
+        assert!(next["org.demo"].ends_with(".png"));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

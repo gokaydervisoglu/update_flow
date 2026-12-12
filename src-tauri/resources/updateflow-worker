@@ -1,0 +1,53 @@
+#!/bin/bash
+# Sistem hizmetinin sabit işçisi. Parametrelerden komut oluşturulmaz.
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
+action=${1:-}
+shift || exit 2
+case "$action" in
+  session-all) [[ $# == 0 ]] || exit 2 ;;
+  session-apt|session-snap|session-selected) ;;
+  *) exit 2 ;;
+esac
+for pkg in "$@"; do
+  [[ $pkg =~ ^[a-zA-Z0-9][a-zA-Z0-9._+-]*$ ]] || exit 2
+done
+apt_names=()
+snap_names=()
+case "$action" in
+  session-selected)
+    for pkg in "$@"; do
+      [[ $pkg =~ ^(apt|snap)\.([a-zA-Z0-9][a-zA-Z0-9._+-]*)$ ]] || exit 2
+      if [[ ${BASH_REMATCH[1]} == apt ]]; then
+        apt_names+=("${BASH_REMATCH[2]}")
+      else
+        snap_names+=("${BASH_REMATCH[2]}")
+      fi
+    done
+    (( ${#apt_names[@]} && ${#snap_names[@]} )) || exit 2 ;;
+  session-apt) apt_names=("$@") ;;
+  session-snap) snap_names=("$@") ;;
+esac
+if [[ $action != session-snap ]]; then
+  echo "▶ APT · Paket veritabanı denetleniyor."
+  audit=$(dpkg --audit) || exit 84
+  if [[ -n $audit ]]; then
+    echo "dpkg tutarsızlık bildirdi. Önce dpkg --audit çıktısını inceleyin." >&2
+    exit 84
+  fi
+  echo "▶ APT · Paket dizini yenileniyor."
+  apt-get -o APT::Update::Error-Mode=any update
+  echo "▶ APT · Paketler yükseltiliyor."
+  opts=(-y --no-remove --no-install-recommends -o Dpkg::Options::=--force-confold -o Dpkg::Use-Pty=0)
+  if (( ${#apt_names[@]} )); then
+    apt-get install "${opts[@]}" --only-upgrade -- "${apt_names[@]}"
+  else
+    apt-get upgrade "${opts[@]}" --with-new-pkgs
+  fi
+  echo "✔ APT komutu tamamlandı."
+fi
+if [[ $action != session-apt ]]; then
+  echo "▶ Snap · Paketler yenileniyor."
+  if (( ${#snap_names[@]} )); then snap refresh -- "${snap_names[@]}"; else snap refresh; fi
+  echo "✔ Snap komutu tamamlandı."
+fi

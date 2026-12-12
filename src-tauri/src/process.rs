@@ -91,18 +91,32 @@ impl ScanOutput {
 /// Torunlarından biri boruyu açık tutan bir taramanın okuyucu iş parçacıkları,
 /// o boru kapanana kadar arka planda kalır (kabul edilmiş; tarama başına en
 /// fazla iki).
-pub fn run_scan(mut cmd: Command, label: &str, timeout: Duration) -> Result<ScanOutput, String> {
+pub fn run_scan(cmd: Command, label: &str, timeout: Duration) -> Result<ScanOutput, String> {
+    let child = start_scan(cmd)
+        .map_err(|e| local_format!("{label} başlatılamadı: {e}", "Could not start {label}: {e}"))?;
+    finish_scan(child, label, timeout)
+}
+
+// WinGet aramasında başlatma hatası çevrilmiş mesajdan çıkarılmamalı.
+pub(crate) fn start_scan(mut cmd: Command) -> io::Result<Child> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = cmd
+        .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("{label} başlatılamadı: {e}"))?;
+}
 
+pub(crate) fn finish_scan(
+    mut child: Child,
+    label: &str,
+    timeout: Duration,
+) -> Result<ScanOutput, String> {
     let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
         let _ = child.kill();
         reap(&mut child);
-        return Err(format!("{label} çıktısı okunamadı"));
+        return Err(local_format!(
+            "{label} çıktısı okunamadı",
+            "Could not read output from {label}"
+        ));
     };
 
     // Okuyucular hiç `join` edilmez, sonuçları kanaldan gelir: torunlarından
@@ -141,8 +155,9 @@ pub fn run_scan(mut cmd: Command, label: &str, timeout: Duration) -> Result<Scan
             let _ = child.kill();
             reap(&mut child);
             // Kısmi çıktı verilmez: borular hâlâ açık olabilir, tamamlanmış satır yok.
-            return Err(format!(
+            return Err(local_format!(
                 "{label} yanıt vermedi: komut {} saniye içinde bitmedi. Tekrar deneyin.",
+                "{label} timed out after {} seconds. Try again.",
                 timeout.as_secs()
             ));
         }
@@ -165,22 +180,32 @@ pub fn run_scan(mut cmd: Command, label: &str, timeout: Duration) -> Result<Scan
     while captured.iter().any(Option::is_none) {
         match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
             Ok((stream, Ok(text))) => captured[stream as usize] = Some(text),
-            Ok((_, Err(e))) => return Err(format!("{label} çıktısı okunamadı: {e}")),
+            Ok((_, Err(e))) => {
+                return Err(local_format!(
+                    "{label} çıktısı okunamadı: {e}",
+                    "Could not read output from {label}: {e}"
+                ))
+            }
             Err(RecvTimeoutError::Timeout) => {
-                return Err(format!(
-                    "{label} yanıt vermedi: süreç bitti ama çıktısı {} saniye içinde okunamadı (arka planda kalan bir süreç boruyu açık tutuyor olabilir).",
+                return Err(local_format!("{label} yanıt vermedi: süreç bitti ama çıktısı {} saniye içinde okunamadı (arka planda kalan bir süreç boruyu açık tutuyor olabilir).", "{label} exited but its output could not be read within {} seconds. A background process may still hold the pipe open.",
                     timeout.as_secs()
                 ));
             }
             // Bir sonuç hâlâ eksik ama okuyuculardan artık veri gelmeyecek.
             Err(RecvTimeoutError::Disconnected) => {
-                return Err(format!("{label} çıktısı okunamadı"));
+                return Err(local_format!(
+                    "{label} çıktısı okunamadı",
+                    "Could not read output from {label}"
+                ));
             }
         }
     }
 
     let (Some(stdout_text), Some(stderr_text)) = (captured[0].take(), captured[1].take()) else {
-        return Err(format!("{label} çıktısı okunamadı"));
+        return Err(local_format!(
+            "{label} çıktısı okunamadı",
+            "Could not read output from {label}"
+        ));
     };
     Ok(ScanOutput {
         stdout: stdout_text,
@@ -205,11 +230,17 @@ pub fn require_success(label: &str, out: &ScanOutput) -> Result<(), String> {
 pub fn failure_message(label: &str, out: &ScanOutput) -> String {
     let code = match out.code {
         Some(code) => code.to_string(),
-        None => "sinyal".to_string(),
+        None => crate::local("sinyal", "signal").to_string(),
     };
     match last_line(&out.stderr).or_else(|| last_line(&out.stdout)) {
-        Some(detail) => format!("{label} başarısız oldu (çıkış kodu {code}): {detail}"),
-        None => format!("{label} başarısız oldu (çıkış kodu {code})."),
+        Some(detail) => local_format!(
+            "{label} başarısız oldu (çıkış kodu {code}): {detail}",
+            "{label} failed (exit code {code}): {detail}"
+        ),
+        None => local_format!(
+            "{label} başarısız oldu (çıkış kodu {code}).",
+            "{label} failed (exit code {code})."
+        ),
     }
 }
 
@@ -263,8 +294,9 @@ fn read_capped(mut reader: impl Read) -> io::Result<String> {
             return Ok(String::from_utf8_lossy(&bytes).into_owned());
         }
         if bytes.len() + read > MAX_CAPTURE_BYTES {
-            return Err(io::Error::other(format!(
-                "çıktı çok büyük (akış başına en fazla {MAX_CAPTURE_BYTES} bayt)"
+            return Err(io::Error::other(local_format!(
+                "çıktı çok büyük (akış başına en fazla {MAX_CAPTURE_BYTES} bayt)",
+                "output too large (maximum {MAX_CAPTURE_BYTES} bytes per stream)"
             )));
         }
         bytes.extend_from_slice(&buf[..read]);
@@ -277,7 +309,10 @@ fn read_capped(mut reader: impl Read) -> io::Result<String> {
 fn fail_after_read_error(child: &mut Child, label: &str, e: io::Error) -> String {
     let _ = child.kill();
     reap(child);
-    format!("{label} çıktısı okunamadı: {e}")
+    local_format!(
+        "{label} çıktısı okunamadı: {e}",
+        "Could not read output from {label}: {e}"
+    )
 }
 
 /// `kill()`'dan sonra sürecin çekilmesini (`try_wait()`) en fazla `REAP_GRACE` bekler.
@@ -316,6 +351,10 @@ pub fn stderr_kind(line: &str) -> &'static str {
         "info"
     }
 }
+
+// Sayaç süreç genelinde olduğundan yalnız sayacı ölçen testleri sırala.
+#[cfg(test)]
+pub(crate) static GUARD_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 static ACTIVE_OPS: AtomicUsize = AtomicUsize::new(0);
 
@@ -413,6 +452,7 @@ mod tests {
 
     #[test]
     fn op_guard_counts_active_operations() {
+        let _lock = GUARD_TEST.lock().unwrap();
         let before = active_ops();
         {
             let _g1 = OpGuard::enter();
@@ -434,8 +474,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn scan_reports_spawn_error() {
-        let err =
-            run_scan(hidden_command("bu-program-yok-updateflow"), "yok", SCAN_TIMEOUT).unwrap_err();
+        let err = run_scan(
+            hidden_command("bu-program-yok-updateflow"),
+            "yok",
+            SCAN_TIMEOUT,
+        )
+        .unwrap_err();
         assert!(err.contains("başlatılamadı"), "{err}");
     }
 
@@ -452,7 +496,10 @@ mod tests {
         let started = Instant::now();
         let err = scan(&script, Duration::from_secs(2)).unwrap_err();
         assert!(err.contains("yanıt vermedi"), "{err}");
-        assert!(started.elapsed() < Duration::from_secs(6), "zaman aşımı gecikti");
+        assert!(
+            started.elapsed() < Duration::from_secs(6),
+            "zaman aşımı gecikti"
+        );
 
         let pid: u32 = std::fs::read_to_string(&pid_file)
             .expect("PID dosyası yazılmalıydı")
@@ -489,7 +536,10 @@ mod tests {
         let started = Instant::now();
         let err = scan("sleep 5 >&2 & echo tamam", Duration::from_millis(300)).unwrap_err();
         assert!(err.contains("yanıt vermedi"), "{err}");
-        assert!(started.elapsed() < Duration::from_secs(5), "son tarih aşıldı");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "son tarih aşıldı"
+        );
     }
 
     #[cfg(unix)]
@@ -521,7 +571,10 @@ mod tests {
         .err()
         .expect("sınır aşılınca Err dönmeli");
         assert!(err.contains("çok büyük"), "{err}");
-        assert!(started.elapsed() < Duration::from_secs(20), "sınır denetimi gecikti");
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "sınır denetimi gecikti"
+        );
     }
 
     #[cfg(unix)]
@@ -554,10 +607,16 @@ mod tests {
     #[test]
     fn stderr_kind_marks_error_looking_lines() {
         assert_eq!(stderr_kind("E: Unable to fetch some archives"), "error");
-        assert_eq!(stderr_kind("dpkg: error processing package foo (--install):"), "error");
+        assert_eq!(
+            stderr_kind("dpkg: error processing package foo (--install):"),
+            "error"
+        );
         assert_eq!(stderr_kind("tool error code EACCES"), "error");
         assert_eq!(stderr_kind("tool ERR! command failed"), "error");
-        assert_eq!(stderr_kind("Error executing command as another user: Not authorized"), "error");
+        assert_eq!(
+            stderr_kind("Error executing command as another user: Not authorized"),
+            "error"
+        );
         assert_eq!(stderr_kind("error: no snaps refreshed"), "error");
         assert_eq!(stderr_kind("✖ snap kurulu değil."), "error");
         assert_eq!(stderr_kind("Killed"), "error");
@@ -570,11 +629,23 @@ mod tests {
 
     #[test]
     fn stderr_kind_keeps_warnings_and_notices_info() {
-        assert_eq!(stderr_kind("debconf: unable to initialize frontend: Dialog"), "info");
-        assert_eq!(stderr_kind("tool warn deprecated Package: subname@1.0.0"), "info");
+        assert_eq!(
+            stderr_kind("debconf: unable to initialize frontend: Dialog"),
+            "info"
+        );
+        assert_eq!(
+            stderr_kind("tool warn deprecated Package: subname@1.0.0"),
+            "info"
+        );
         assert_eq!(stderr_kind("tool notice"), "info");
-        assert_eq!(stderr_kind("tool notice new major version available! 10 -> 11"), "info");
-        assert_eq!(stderr_kind("update-alternatives: warning: skip creation"), "info");
+        assert_eq!(
+            stderr_kind("tool notice new major version available! 10 -> 11"),
+            "info"
+        );
+        assert_eq!(
+            stderr_kind("update-alternatives: warning: skip creation"),
+            "info"
+        );
         assert_eq!(stderr_kind(""), "info");
     }
 

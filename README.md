@@ -1,5 +1,7 @@
 # UpdateFlow ⚡
 
+[Türkçe](README.md) · [English](README.en.md)
+
 **Windows ve Linux için modern güncelleme merkezi.** Dağınık güncelleme deneyimini tek bir şık ve modern arayüzde toplar.
 
 - **Windows**: `winget`, Windows Update, NVIDIA sürücüleri
@@ -7,7 +9,13 @@
 
 > Tauri 2 + React + TypeScript + Tailwind CSS ile geliştirilmiştir. Electron yerine işletim sisteminin yerleşik WebView'ünü kullanır (Windows: WebView2, Linux: WebKitGTK). Uygulama açılışta işletim sistemini algılar ve platforma uygun panelleri gösterir.
 
+## Dil seçimi
+
+UpdateFlow Türkçe sistemlerde Türkçe, diğer sistemlerde İngilizce açılır. **Ayarlar → Arayüz dili** bölümünden sistem dilini izleyebilir veya Türkçe ve İngilizce arasında seçim yapabilirsiniz. İngilizce arayüzde **Settings → Interface language → Türkçe** yolunu izleyin. Tercihiniz sonraki açılışlar için saklanır. Önceki tarama mesajları yeniden taramaya kadar ilk dilinde kalır. Kopyalanan günlükte ham komut çıktısı korunur.
+
 ## Özellikler
+
+**Tanı** ekranı son tarama durumlarını ve yerel bileşenleri denetler. JSON raporunu İndirilenler klasörüne kaydedebilirsiniz. **İşlem Günlüğü** güncelleme aşamalarını ve sonucu gösterir.
 
 ### Her iki platformda ortak
 
@@ -22,17 +30,19 @@
 
 - 📦 **Uygulama güncellemeleri (winget)** — yüklü paketlerin yeni sürümlerini listeler; arama, tekli/çoklu seçim, askıya alma (`pin`), kalıcı atlama veya toplu güncelleme. Türkçe ve İngilizce winget çıktısıyla uyumludur.
 - 🚦 **Paket bazlı canlı durum** — toplu güncellemede her paket sırayla işlenir; satırında *Sırada → Güncelleniyor (% ilerleme) → Güncellendi/Başarısız/İptal/Atlandı* rozeti görünür, biten paketler "Bu oturumda güncellendi" listesinde kalır.
-- ⏹ **İptal ve Atla** — süren güncelleme kademeli durdurulabilir (*Sırayı durdur*, *Zorla durdur*, *Tümünü durdur*) veya aktif paket **Atla** ile geçilir.
+- ⏹ **İptal ve Atla** — süren güncelleme kademeli durdurulabilir (*Sırayı durdur*, *Zorla durdur*) veya aktif paket **Atla** ile geçilir. Yalnız UpdateFlow’un başlattığı winget durdurulur. Bağımsız yükleyiciler çalışmaya devam edebilir. Başarısız paketler otomatik gizlenmez.
 - 🔔 **Sistem tepsisi (tray)** — Windows'ta pencere X ile tepsiye gizlenir, güncelleme bitince bildirim gönderilir.
 - 🚀 **NVIDIA App otomasyonu** — NVIDIA paketi güncellenince NVIDIA App otomatik açılır (kapatılabilir); Sürücüler sekmesinden tek tıkla da açılır.
-- 🪟 **Windows Update** — Microsoft Update kataloğunu COM API üzerinden açılışta tarar (KB numarası, boyut, önem derecesi); yüklemeyi USO istemcisiyle tetikler veya Ayarlar sayfasını açar.
-- 🎮 **Sürücüler / GPU** — ekran kartlarını ve sürücü sürümlerini gösterir; NVIDIA WDDM sürümünü bilinen `560.94` biçimine çevirir, NVIDIA App / GeForce Experience'ı winget üzerinden günceller.
+- 🪟 **Windows Update** — Microsoft Update kataloğunu COM API üzerinden açılışta tarar (KB numarası, boyut, önem derecesi); yükleme ve yeniden başlatma için Windows Ayarları’nı açar.
+- 🎮 **Sürücüler / GPU** — ekran kartlarını ve sürücü sürümlerini gösterir; NVIDIA WDDM sürümünü bilinen `560.94` biçimine çevirir, WinGet’in bulduğu NVIDIA paketlerini günceller ve NVIDIA App’in resmî indirme sayfasını açabilir.
 
 ### Linux (Ubuntu/Debian)
 
 - 🖥️ **Uygulamalar** — Chrome, VS Code gibi `.desktop` girdili masaüstü uygulamalarının apt güncellemelerini simgeleriyle birlikte tek listede sunar.
 - 🛡️ **Sistem paketleri (apt)** — `apt list --upgradable` ile güncellenebilir paketleri listeler; güvenlik güncellemelerini (`-security` origin) rozetle ayırt eder ve `/usr/lib/update-notifier/apt-check` bilgisini gösterir.
 - 📦 **Snap paketleri** — `snap refresh --list` ile yenilenebilir snap'leri listeler; tekli veya toplu yeniler. `snapd` kurulu değilse sessizce boş liste gösterir.
+- **Atla ve Atlananlar** — Uygulamalar ve Sistem Paketleri aynı APT tercihini paylaşır. Snap bağımsızdır. Atlanan paketler UpdateFlow’un doğrudan hedeflerinden çıkar. Sistem çapında sürüm kilidi oluşmaz.
+- **Geliştirici Araçları** — Linux’ta Ayarlar’dan açıp kapatabilirsiniz. Sürüm yönetimi sekmesinde Node.js sürümünü seçip geçişi inceleyebilirsiniz. NVM, runtime başına global npm ve Claude Code Native için ayrı tarama ve onaylı işlemler. Kararlı Rust ve Flutter için ayrı onaylı güncelleme, bağlı Dart sürümü ve diğer araçlar için sürüm takibi. [Güvenlik sınırları ve destek tablosu](docs/developer-tools.md).
 - 🔐 **pkexec + polkit yetkilendirmesi** — apt ve snap güncellemeleri root gerektirir; GNOME/KDE'nin yerel şifre penceresi açılır. Linux'ta sistem tepsisi yoktur; X düğmesi uygulamadan gerçekten çıkarır.
 
 ## Ekran Yapısı
@@ -47,7 +57,7 @@
 │ Sürücüler  │                                            │
 │ Günlük     │  ┌─────────┐ ┌─────────┐ ┌─────────┐     │
 │            │  │ 4       │ │ 12      │ │ 2       │     │  (Linux)
-│ v0.6.0     │  │ Uygulama│ │ apt     │ │ snap    │     │
+│ v0.13.0    │  │ Uygulama│ │ apt     │ │ snap    │     │
 └────────────┴─────────────────────────────────────────┘
 ```
 
@@ -56,14 +66,14 @@
 ### Windows
 
 - Windows 10 1809+ veya Windows 11
-- [App Installer / winget](https://aka.ms/getwinget) (Windows 11'de yerleşik)
-- [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) (Windows 11'de yerleşik; NSIS kurulumu gerekirse otomatik indirir)
+- [App Installer / winget](https://aka.ms/getwinget) 1.2+ (askıya alma için 1.5+, [uyumluluk notları](docs/phase-g.md))
+- [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) — NSIS paketine önyükleyici dahildir. Runtime eksikse internet gerekir.
 
 ### Linux (Ubuntu/Debian)
 
 - Ubuntu 22.04+ / Debian 12+ (veya türevleri: Linux Mint, Pop!_OS)
 - `policykit-1` (pkexec — GNOME/KDE masaüstlerinde varsayılan)
-- `apt` (her zaman yüklü)
+- `apt` ve çalışan `systemd` (240 veya üzeri, yetkili güncellemeler için)
 - `snapd` (opsiyonel — snap paketleri için; Ubuntu masaüstünde varsayılan)
 - WebKitGTK (Tauri çalışma zamanı bağımlılığı; `.deb` kurulumuyla gelir)
 
@@ -134,9 +144,10 @@ cd src-tauri && cargo test
 
 `.github/workflows/build.yml`:
 
-- Her push/PR'da `frontend` işi `npm run build` ve `npm test` çalıştırır.
+- PR’larda, ana dala veya v* etiketine gönderimde ve elle başlatıldığında `frontend` işi `npm run build` ve `npm test` çalıştırır.
 - **windows-latest** üzerinde Rust testleri koşar ve NSIS kurulum paketi artefakt olarak yüklenir.
 - **ubuntu-22.04** üzerinde Rust testleri (Linux ayrıştırıcıları ve stream testleri dahil) koşar ve `.deb` + `.AppImage` paketleri artefakt olarak yüklenir.
+- Rust testleri ve paketleme ayrı işlerde paralel yürür. Yayın için her iki platformun ve ön yüzün kontrolleri geçmelidir.
 
 ## Mimari
 
@@ -149,8 +160,8 @@ src/                      React arayüzü (TypeScript + Tailwind v4)
 src-tauri/                Rust backend (Tauri 2)
  ├─ src/lib.rs            Platforma göre tek invoke_handler, tek örnek kilidi, Windows tray
  ├─ src/process.rs        Tarama zaman aşımı (SCAN_TIMEOUT), gizli komut, aktif işlem sayacı
- ├─ src/skip_list.rs      Kalıcı atlama listesi deposu (Windows arayüzü + yalıtılmış testler)
- ├─ src/commands.rs       Windows komutları (winget, WUA COM, UsoClient, GPU)
+ ├─ src/skip_list.rs      Kalıcı atlama listesi deposu (Windows ve Linux + yalıtılmış testler)
+ ├─ src/commands.rs       Windows komutları (winget, WUA COM, Ayarlar, GPU)
  ├─ src/powershell.rs     PowerShell yürütücü (UTF-8 zorlamalı)
  ├─ src/winget.rs         winget tablo ayrıştırıcısı ve kimlik doğrulaması
  └─ src/linux/            Linux komutları (cfg(target_os = "linux") ile korumalı)
@@ -167,7 +178,7 @@ src-tauri/                Rust backend (Tauri 2)
 - Uygulama açılışta `@tauri-apps/plugin-os` ile platformu algılar; Sidebar ve Dashboard ilgili panelleri gösterir. Windows ve Linux kodları birbirinden `#[cfg(target_os = ...)]` ile yalıtılmıştır; her platform binary'sine yalnızca kendi kodu girer.
 - winget çıktısı yerelleştirildiği için ayrıştırıcı sütun *adlarına* değil tablo *yapısına* dayanır.
 - Güncelleme sırasında komut çıktısı (`\r` tabanlı ilerleme dahil) satırlara bölünüp `update-log` Tauri olayı olarak arayüze yayınlanır; günlük durumu `LogContext` içinde ayrı tutulduğundan yeni satırlar diğer panelleri yeniden çizmez.
-- **Windows:** Windows Update taraması yönetici hakkı gerektirmez (`Microsoft.Update.Session` COM). Yükleme `UsoClient` ile tetiklenir.
+- **Windows:** Windows Update taraması yönetici hakkı gerektirmez (`Microsoft.Update.Session` COM). Yükleme kullanıcı tarafından Windows Ayarları’nda başlatılır.
 - **Linux:** apt ve snap güncellemeleri root gerektirir; `/usr/share/updateflow/updateflow-helper` script'i `pkexec` ile tek şifre diyaloğunda çalışır. Paket adları Rust ve betik tarafında doğrulanır ve `--` ayırıcısından sonra geçirilir.
 
 ## Yetkilendirme (Linux)
@@ -176,6 +187,9 @@ Linux'ta sistem paketlerini (apt, snap) güncellemek root yetkisi gerektirir. Up
 
 1. **Tarama root gerektirmez** — paket listesi okuma işlemidir.
 2. **Güncelleme root gerektirir** — `pkexec` GNOME/KDE'nin yerel şifre penceresini açar.
-3. **Tek şifre diyaloğu** — `.deb` ile kurulan `updateflow-helper` script'i tek `pkexec` çağrısında güncellemeleri yapar; polkit `auth_admin_keep` kuralı 5 dakika tekrar sormayı engeller.
+3. **Tek yetkilendirme isteği** — APT ve Snap birlikte seçildiğinde tek bir `pkexec` çağrısı yapılır. Parola istemi sistemin polkit politikasına bağlıdır.
+4. **Bağımsız oturum** — v0.8.0 ile gelen helper ve işçi gerekir. İş sistem hizmetine aktarıldıktan sonra pencere kapansa da devam eder. Oturum günlükleri `/var/log/updateflow/` altında yalnız root erişimiyle saklanır. Uygulama yeniden açıldığında etkin hizmet kontrol edilir.
+5. **APT kapsamı** — Gerekli bağımlılıklar kurulabilir. Kaldırma gerektiren işlemler reddedilir. Otomatik temizleme ve onarım yoktur. Güncelleme sonrası listede kalan paketler, güvenlik uyarıları ve salt okunur tanı komutları Sistem Paketleri ekranındadır. [Faz F kararları](docs/phase-f.md).
+6. **Atlama tercihleri** — APT ve Snap birlikte güncellenirken atlama kaydı varsa v0.10.0 ile gelen helper ve işçi gerekir. İki kaynak için de yalnız görünür hedefler tek oturuma iletilir. Eski helper bu isteği reddeder. Atlanan bir paket başka bir paketin bağımlılığı olarak veya sistemin kendi otomatik güncellemesiyle değişebilir. [Faz H davranışı ve testleri](docs/phase-h.md).
 
 Headless/sunucu ortamında (polkit yok) pkexec çalışmaz; bu durumda uygulama net bir hata mesajı gösterir.
