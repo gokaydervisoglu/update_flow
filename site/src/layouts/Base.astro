@@ -3,7 +3,7 @@ import '../styles/global.css';
 import type { Dict, Lang } from '../i18n';
 interface Props { t: Dict; lang: Lang }
 const { t, lang } = Astro.props;
-const site = Astro.site ?? new URL('https://updateflow.vercel.app');
+const site = Astro.site ?? new URL('https://getupdateflow.vercel.app');
 const canonical = new URL(`/${lang}/`, site).href;
 const other = lang === 'tr' ? 'en' : 'tr';
 ---

@@ -3,7 +3,7 @@ import react from '@astrojs/react';
 import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig({
-  site: 'https://updateflow.vercel.app',
+  site: 'https://getupdateflow.vercel.app',
   output: 'static',
   integrations: [react()],
   vite: { plugins: [tailwindcss()] },
