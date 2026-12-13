@@ -12,23 +12,23 @@ const SCAN = 6, SEL = 11, PERM = 17, STEP = 12, N = 4;
 const T = {
   tr: {
     steps: ['Tara', 'Seç', 'Bir kez izin ver', 'Gerisini bırak'],
-    scanning: 'Taranıyor', found: 'Bulundu', queued: 'Sırada', updated: 'Güncellendi', pinned: 'Sabitlendi', skipped: 'Atlandı',
-    pinnedVer: 'Sabitlendi · winget pin', skippedVer: 'Atlandı · kalıcı olarak',
+    scanning: 'Taranıyor', found: 'Bulundu', queued: 'Sırada', updated: 'Güncellendi', pinned: 'Askıda', skipped: 'Atlandı',
+    pinnedVer: 'Askıya alındı · winget pin', skippedVer: 'Atlandı · kalıcı olarak',
     sub: {
       scanWin: 'Taranıyor: WinGet ve Windows Update', scanLin: 'Taranıyor: APT ve Snap',
-      selectWin: '4 güncelleme seçildi, 1 paket sabit', selectLin: '4 güncelleme seçildi, 1 paket atlanıyor',
+      selectWin: '4 güncelleme seçildi, 1 paket askıda', selectLin: '4 güncelleme seçildi, 1 paket atlanıyor',
       permWin: 'Tek yönetici izni bekleniyor', permLin: 'Tek parola sorusu bekleniyor',
       updating: 'Güncelleniyor: ', next: 'Sıradaki pakete geçiliyor', done: 'Tüm güncellemeler kuruldu',
     },
     btn: { scan: 'Taranıyor', select: 'Seçilenleri güncelle', perm: 'İzin bekleniyor', installed: ' / 4 kuruldu', done: 'Güncel' },
     log: {
-      scanning: '  Taranıyor…', foundWin: '  4 yükseltme bulundu, 1 sabit', foundLin: '  3 paket · 1 snap yenilemesi',
+      scanning: '  Taranıyor…', foundWin: '  4 yükseltme bulundu, 1 askıda', foundLin: '  3 paket · 1 snap yenilemesi',
       askWin: '  Yönetici izni isteniyor (UAC)', okWin: '  Yönetici izni alındı · 1 kez',
       askLin: '  Kimlik doğrulaması isteniyor (polkit)', okLin: '  Yetkilendirme alındı · 1 kez',
       installed: '  Başarıyla yüklendi', setting: '  Ayarlanıyor: ', security: 'güvenlik',
-      doneWin: '✓ 4 güncellendi · 1 sabitlendi', doneLin: '✓ 4 güncellendi · 1 atlandı',
+      doneWin: '✓ 4 güncellendi · 1 askıda', doneLin: '✓ 4 güncellendi · 1 atlandı',
     },
-    nav: { overview: 'Genel bakış', apps: 'Uygulamalar', wu: 'Windows Update', drivers: 'Sürücüler / GPU', activity: 'Etkinlik günlüğü', settings: 'Ayarlar', sys: 'Sistem paketleri', snap: 'Snap', dev: 'Geliştirici araçları' },
+    nav: { overview: 'Genel Bakış', apps: 'Uygulamalar', wu: 'Windows Update', drivers: 'Sürücüler / GPU', activity: 'İşlem Günlüğü', diag: 'Tanı', settings: 'Ayarlar', sys: 'Sistem Paketleri', snap: 'Snap', dev: 'Geliştirici Araçları' },
     caps: {
       queue: ['Bir kez seç, gerisini bırak.', 'Tarar, seçtiklerini sıraya koyar, tek izinle hepsini kurar.'],
       permWin: ['Kuyruk başına tek soru.', 'Kuyruk başlamadan bir UAC sorusu; paketler tek tek sormaz.'],
@@ -38,9 +38,9 @@ const T = {
       srcLin: ['Dört kaynak, tek liste.', 'APT, Snap ve geliştirici araçları aynı ekranda.'],
     },
     labels: { queue: 'Kuyruk', perm: 'Tek izin', log: 'Günlük', src: 'Kaynaklar' },
-    panel: { queue: 'Uygulamalar', perm: 'Tek izin', log: 'Etkinlik günlüğü', src: 'Kaynaklar' },
+    panel: { queue: 'Uygulamalar', perm: 'Tek izin', log: 'İşlem Günlüğü', src: 'Kaynaklar' },
     src: {
-      win: [['WinGet', '4 güncelleme'], ['Windows Update', '2 bekliyor'], ['Sürücüler / GPU', 'Güncel'], ['Sabitlenen', 'NVIDIA App']],
+      win: [['WinGet', '4 güncelleme'], ['Windows Update', '2 bekliyor'], ['Sürücüler / GPU', 'Güncel'], ['Askıdaki', 'NVIDIA App']],
       lin: [['APT', '3 paket'], ['Snap', '1 yenileme'], ['Geliştirici araçları', 'Node.js 22 LTS'], ['Atlanan', 'linux-firmware']],
     },
     progress: ' / 4 tamamlandı', buildWin: 'Derleme 26100', buildLin: 'Çekirdek 6.8.0-49',
@@ -66,7 +66,7 @@ const T = {
       installed: '  Successfully installed', setting: '  Setting up: ', security: 'security',
       doneWin: '✓ 4 updated · 1 pinned', doneLin: '✓ 4 updated · 1 skipped',
     },
-    nav: { overview: 'Overview', apps: 'Apps', wu: 'Windows Update', drivers: 'Drivers / GPU', activity: 'Activity log', settings: 'Settings', sys: 'System packages', snap: 'Snap', dev: 'Developer tools' },
+    nav: { overview: 'Overview', apps: 'Applications', wu: 'Windows Update', drivers: 'Drivers / GPU', activity: 'Activity Log', diag: 'Diagnostics', settings: 'Settings', sys: 'System Packages', snap: 'Snap', dev: 'Developer Tools' },
     caps: {
       queue: ['Pick once, let it run.', 'It scans, queues what you picked and installs it all with one approval.'],
       permWin: ['One prompt per queue.', 'A single UAC prompt before the queue starts; packages don’t ask one by one.'],
@@ -76,7 +76,7 @@ const T = {
       srcLin: ['Four sources, one list.', 'APT, Snap and developer tools on the same screen.'],
     },
     labels: { queue: 'Queue', perm: 'One approval', log: 'Log', src: 'Sources' },
-    panel: { queue: 'Apps', perm: 'One approval', log: 'Activity log', src: 'Sources' },
+    panel: { queue: 'Applications', perm: 'One approval', log: 'Activity Log', src: 'Sources' },
     src: {
       win: [['WinGet', '4 updates'], ['Windows Update', '2 pending'], ['Drivers / GPU', 'Up to date'], ['Pinned', 'NVIDIA App']],
       lin: [['APT', '3 packages'], ['Snap', '1 refresh'], ['Developer tools', 'Node.js 22 LTS'], ['Skipped', 'linux-firmware']],
@@ -89,7 +89,7 @@ const T = {
 };
 
 export const STATIC: Record<string, string> = {
-  'Etkinlik günlüğü': 'Activity log', 'Güncelleme merkezi': 'Update center', 'Kuyruk': 'Queue', 'Uygulamalar': 'Apps',
+  'İşlem Günlüğü': 'Activity Log', 'Güncelleme Merkezi': 'Update Center', 'Kuyruk': 'Queue', 'Uygulamalar': 'Applications',
   'Vazgeç': 'Cancel', 'izin isteği': 'approval request', 'paket kuyrukta': 'packages queued', 'İzin ver': 'Allow',
 };
 
@@ -150,7 +150,7 @@ export function compute(st: StoryState, set: (p: Partial<StoryState>) => void, l
   const after = (i: number) => t >= PERM + i * STEP;
   const fin = (i: number) => t >= PERM + (i + 1) * STEP;
   const log = win ? [
-    line('› winget upgrade --all --include-unknown', '#cbd5e1'),
+    line('› winget upgrade --include-unknown', '#cbd5e1'),
     line(t >= SCAN ? L.log.foundWin : L.log.scanning),
     line(phase === 'perm' ? L.log.askWin : (t >= PERM ? L.log.okWin : ''), t >= PERM ? '#6ee7b7' : '#fcd34d'),
     line(after(0) ? '› winget upgrade --id Google.Chrome -e' : '', '#cbd5e1'),
@@ -177,8 +177,8 @@ export function compute(st: StoryState, set: (p: Partial<StoryState>) => void, l
   const navItem = (label: string, active?: boolean, count?: number | null) => ({ label, hasCount: !!count, count, style: 'display: flex; align-items: center; gap: 10px; border-radius: 12px; padding: 9px 12px; font-size: 13px; ' + (active ? 'background: rgba(99,102,241,.15); color: #a5b4fc; font-weight: 500' : 'color: #94a3b8') });
   const left = 4 - doneCount;
   const nav = win
-    ? [navItem(L.nav.overview), navItem(L.nav.apps, true, left || null), navItem(L.nav.wu, false, 2), navItem(L.nav.drivers), navItem(L.nav.activity), navItem(L.nav.settings)]
-    : [navItem(L.nav.overview), navItem(L.nav.apps, true, left || null), navItem(L.nav.sys, false, 12), navItem(L.nav.snap, false, 1), navItem(L.nav.dev), navItem(L.nav.settings)];
+    ? [navItem(L.nav.overview), navItem(L.nav.apps, true, left || null), navItem(L.nav.wu, false, 2), navItem(L.nav.drivers), navItem(L.nav.activity), navItem(L.nav.diag), navItem(L.nav.settings)]
+    : [navItem(L.nav.overview), navItem(L.nav.apps, true, left || null), navItem(L.nav.sys, false, 12), navItem(L.nav.snap, false, 1), navItem(L.nav.dev), navItem(L.nav.activity), navItem(L.nav.diag), navItem(L.nav.settings)];
   const caps = { queue: L.caps.queue, perm: win ? L.caps.permWin : L.caps.permLin, log: L.caps.log, src: win ? L.caps.srcWin : L.caps.srcLin }[view];
   const srcRows = (win ? L.src.win : L.src.lin).map(([k, v]) => ({ k, v }));
   const dock = (on: boolean) => 'width: 52px; height: 52px; border-radius: 15px; display: flex; align-items: center; justify-content: center; transition: background-color .2s ease; ' + (on ? 'background: linear-gradient(180deg, #3a3b42, #1d1e22); color: #fff; border: 1px solid rgba(255,255,255,.22); box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 10px 24px -8px rgba(0,0,0,.9)' : 'background: linear-gradient(180deg, #1c1d21, #131417); color: #a1a1aa; border: 1px solid rgba(255,255,255,.08)');

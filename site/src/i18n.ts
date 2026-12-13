@@ -7,12 +7,12 @@ export const dict = {
   tr: {
     htmlLang: 'tr',
     title: 'UpdateFlow · Windows ve Linux güncellemeleri tek pencerede',
-    description: 'WinGet, Windows Update, APT ve Snap güncellemelerini toplar, seçtiklerini tek izinle sırayla kurar. Ücretsiz ve açık kaynak.',
+    description: 'WinGet, Windows Update, APT ve Snap güncellemelerini tek pencerede toplar, seçtiğin paketleri tek izinle sırayla kurar. Ücretsiz ve açık kaynak.',
     nav: { how: 'Nasıl çalışır', sources: 'Kaynaklar', notes: 'Sürüm notları', github: 'GitHub', download: 'İndir', other: 'EN', otherHref: '/en/', otherLabel: 'Switch to English', menu: 'Menüyü aç' },
     hero: {
       badge: 'Açık kaynak, MIT lisanslı',
       h1: 'Windows ve Linux güncellemeleri, tek pencerede.',
-      sub: 'WinGet, Windows Update, APT ve Snap güncellemelerini toplar, seçtiklerini tek izinle sırayla kurar.',
+      sub: 'WinGet, Windows Update, APT ve Snap güncellemelerini tek pencerede toplar, seçtiğin paketleri tek izinle sırayla kurar.',
     },
     dl: {
       win: 'Windows için indir', linux: 'Linux için indir', deb: '.deb indir', appimage: 'AppImage indir',
@@ -42,11 +42,11 @@ export const dict = {
       f3: ['Açık kaynak.', 'MIT lisanslı.'], f4: ['Çift platform.', 'Windows ve Linux.'], f5: ['Şeffaf.', 'Her komut günlükte.'],
     },
     sources: {
-      h2: 'Her kaynak için bir görünüm.', lead: 'Uygulamayı açmadan neyin eskidiğini gör.',
+      h2: 'Her kaynak için bir görünüm.', lead: 'Beş ayrı uygulama açmadan neyin eskidiğini gör.',
       list: [
-        ['WG', 'WinGet', 'Windows', 'Kurulu uygulamaların yeni sürümleri; istemediğini sabitle ya da atla.', '#3b82f6'],
-        ['WU', 'Windows Update', 'Windows', 'Bekleyen sistem güncelleştirmeleri, ayarlar sayfasına gitmeden.', '#0ea5e9'],
-        ['GPU', 'Sürücüler ve GPU', 'Windows', 'Ekran kartı sürücüsü ve sürücü güncellemeleri ayrı bir bölümde.', '#22c55e'],
+        ['WG', 'WinGet', 'Windows', 'Kurulu uygulamaların yeni sürümleri; istemediğini askıya al ya da atla.', '#3b82f6'],
+        ['WU', 'Windows Update', 'Windows', 'Bekleyen sistem güncelleştirmelerini gösterir, kurulum için Ayarlar’ı senin yerine açar.', '#0ea5e9'],
+        ['GPU', 'Sürücüler ve GPU', 'Windows', 'Ekran kartı ve sürücü sürümü; NVIDIA paket güncellemeleri ve NVIDIA App aynı yerde.', '#22c55e'],
         ['APT', 'APT', 'Linux', 'Sistem paketleri ve güvenlik güncellemeleri, tek parola sorusuyla.', '#f97316'],
         ['SN', 'Snap', 'Linux', 'Snap uygulamalarının yenilemeleri aynı kuyrukta.', '#ec4899'],
         ['DEV', 'Geliştirici araçları', 'Linux', 'Node.js (NVM), npm, Rust ve Flutter sürümleri; her adım ayrı onayla.', '#8b5cf6'],
@@ -58,12 +58,12 @@ export const dict = {
   en: {
     htmlLang: 'en',
     title: 'UpdateFlow · Windows and Linux updates in one window',
-    description: 'Collects WinGet, Windows Update, APT and Snap updates and installs the ones you pick in order, with one approval. Free and open source.',
+    description: 'Collects WinGet, Windows Update, APT and Snap updates in one window and installs the packages you pick in order, with one approval. Free and open source.',
     nav: { how: 'How it works', sources: 'Sources', notes: 'Release notes', github: 'GitHub', download: 'Download', other: 'TR', otherHref: '/tr/', otherLabel: 'Türkçeye geç', menu: 'Open menu' },
     hero: {
       badge: 'Open source, MIT licensed',
       h1: 'Windows and Linux updates, in one window.',
-      sub: 'Collects WinGet, Windows Update, APT and Snap updates and installs the ones you pick in order, with one approval.',
+      sub: 'Collects WinGet, Windows Update, APT and Snap updates in one window and installs the packages you pick in order, with one approval.',
     },
     dl: {
       win: 'Download for Windows', linux: 'Download for Linux', deb: 'Download .deb', appimage: 'Download AppImage',
@@ -96,8 +96,8 @@ export const dict = {
       h2: 'A view for every source.', lead: 'See what’s out of date without opening five apps.',
       list: [
         ['WG', 'WinGet', 'Windows', 'New versions of installed apps; pin or skip the ones you don’t want.', '#3b82f6'],
-        ['WU', 'Windows Update', 'Windows', 'Pending system updates, without going to the Settings page.', '#0ea5e9'],
-        ['GPU', 'Drivers and GPU', 'Windows', 'Graphics and other driver updates in their own section.', '#22c55e'],
+        ['WU', 'Windows Update', 'Windows', 'Shows pending system updates and opens Settings for you to install them.', '#0ea5e9'],
+        ['GPU', 'Drivers and GPU', 'Windows', 'Your graphics card and driver version; NVIDIA package updates and NVIDIA App in one place.', '#22c55e'],
         ['APT', 'APT', 'Linux', 'System packages and security updates, with a single password prompt.', '#f97316'],
         ['SN', 'Snap', 'Linux', 'Snap app refreshes in the same queue.', '#ec4899'],
         ['DEV', 'Developer tools', 'Linux', 'Node.js (NVM), npm, Rust and Flutter versions; each step approved on its own.', '#8b5cf6'],
