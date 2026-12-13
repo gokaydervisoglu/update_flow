@@ -1,0 +1,17 @@
+---
+// Vercel sends visitors to /tr/ or /en/ by their browser language (vercel.json).
+// This page is only the fallback for other hosts.
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UpdateFlow</title>
+    <script is:inline>
+      location.replace(/^tr\b/i.test(navigator.language || '') ? '/tr/' : '/en/');
+    </script>
+    <style>body{margin:0;background:#07080a;color:#a1a1aa;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh}a{color:#fff;margin:0 10px}</style>
+  </head>
+  <body><p><a href="/tr/">Türkçe</a><a href="/en/">English</a></p></body>
+</html>

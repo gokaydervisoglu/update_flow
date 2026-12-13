@@ -1,0 +1,22 @@
+---
+import type { Dict } from '../../i18n';
+interface Props { t: Dict }
+const { t } = Astro.props;
+const s = t.sources;
+---
+<section id="kaynaklar" class="uf-container uf-section" style="scroll-margin-top:80px">
+  <h2 class="uf-h2">{s.h2}</h2>
+  <p class="uf-lead">{s.lead}</p>
+  <div style="margin-top:36px;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px">
+    {s.list.map(([mono, name, os, desc, color]) => (
+      <div style="border:1px solid #1f2024;background:linear-gradient(180deg,#111215,#0c0d10);border-radius:16px;padding:18px">
+        <div style="display:flex;align-items:center;gap:12px">
+          <span aria-hidden="true" style={`width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;color:#fff;flex:none;background:${color}`}>{mono}</span>
+          <h3 style="flex:1;margin:0;font-size:15px;font-weight:600;color:#fff">{name}</h3>
+          <span style="font-size:11px;color:#a1a1aa;border:1px solid #27272a;border-radius:999px;padding:2px 8px">{os}</span>
+        </div>
+        <p style="margin:12px 0 0;font-size:14px;line-height:1.5;color:#8b8b93">{desc}</p>
+      </div>
+    ))}
+  </div>
+</section>

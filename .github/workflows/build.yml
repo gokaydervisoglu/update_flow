@@ -1,6 +1,6 @@
 name: Build
 
-# Yalnız doküman değişen gönderim ve PR'larda iş çalışmaz. Etiket (v*)
+# Yalnız doküman ya da tanıtım sitesi (site/) değişen gönderim ve PR'larda iş çalışmaz. Etiket (v*)
 # gönderimleri ve elle başlatma bu filtreden etkilenmez.
 on:
   push:
@@ -13,6 +13,7 @@ on:
       - "LICENSE.*"
       - ".github/ISSUE_TEMPLATE/**"
       - ".github/PULL_REQUEST_TEMPLATE*"
+      - "site/**"
   pull_request:
     paths-ignore:
       - "**.md"
@@ -21,6 +22,7 @@ on:
       - "LICENSE.*"
       - ".github/ISSUE_TEMPLATE/**"
       - ".github/PULL_REQUEST_TEMPLATE*"
+      - "site/**"
   workflow_dispatch:
     inputs:
       release_tag:

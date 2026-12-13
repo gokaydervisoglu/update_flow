@@ -1,0 +1,31 @@
+---
+import Base from '../layouts/Base.astro';
+import Nav from './sections/Nav.astro';
+import Hero from './sections/Hero.astro';
+import BeforeAfter from './sections/BeforeAfter.astro';
+import Keycaps from './sections/Keycaps.astro';
+import Sources from './sections/Sources.astro';
+import FinalCta from './sections/FinalCta.astro';
+import Footer from './sections/Footer.astro';
+import StoryStage from './StoryStage';
+import { dict, type Lang } from '../i18n';
+import { getRelease } from '../lib/release';
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const t = dict[lang];
+const rel = await getRelease();
+---
+<Base t={t} lang={lang}>
+  <Nav t={t} lang={lang} />
+  <main>
+    <Hero t={t} rel={rel} />
+    <section id="nasil" class="uf-container uf-section" style="scroll-margin-top:80px">
+      <StoryStage client:visible lang={lang} intro={t.story.intro} />
+    </section>
+    <BeforeAfter t={t} />
+    <Keycaps t={t} />
+    <Sources t={t} />
+    <FinalCta t={t} rel={rel} />
+  </main>
+  <Footer t={t} />
+</Base>
