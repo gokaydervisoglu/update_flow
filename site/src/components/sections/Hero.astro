@@ -1,0 +1,30 @@
+---
+import Download from '../Download.astro';
+import { RELEASES, type Dict } from '../../i18n';
+import type { Release } from '../../lib/release';
+interface Props { t: Dict; rel: Release }
+const { t, rel } = Astro.props;
+---
+<section class="uf-container hero" style="text-align:center;position:relative">
+  <div aria-hidden="true" class="hero-glow"></div>
+  <a href={RELEASES} style="position:relative;display:inline-flex;align-items:center;gap:8px;border:1px solid #1f2024;background:#111215;border-radius:999px;padding:4px 12px 4px 5px;font-size:12.5px;color:#d4d4d8">
+    {rel.version && <span data-ver style="background:rgba(16,185,129,.15);color:#6ee7b7;border:1px solid rgba(16,185,129,.3);border-radius:999px;padding:1px 8px;font-weight:500">{rel.version}</span>}
+    {t.hero.badge}
+  </a>
+  <h1 class="hero-h1">{t.hero.h1}</h1>
+  <p class="hero-sub">{t.hero.sub}</p>
+  <div id="indir" style="margin-top:var(--hero-gap);scroll-margin-top:120px">
+    <Download t={t} rel={rel} variant="hero" />
+  </div>
+</section>
+<style>
+  .hero { padding-top: 130px; --hero-gap: 56px; }
+  .hero-glow { position: absolute; left: 50%; top: 40px; width: min(900px, 100%); height: 420px; transform: translateX(-50%); background: radial-gradient(closest-side, rgba(99,102,241,.12), transparent); pointer-events: none; }
+  .hero-h1 { position: relative; margin: 22px auto 0; font-size: 72px; line-height: 1.03; letter-spacing: -0.04em; font-weight: 600; color: #fff; max-width: 860px; text-wrap: balance; }
+  .hero-sub { position: relative; margin: 20px auto 0; font-size: 19px; line-height: 1.55; color: #a1a1aa; max-width: 560px; }
+  @media (max-width: 767px) {
+    .hero { padding-top: 64px; --hero-gap: 36px; }
+    .hero-h1 { font-size: 40px; }
+    .hero-sub { font-size: 16px; }
+  }
+</style>

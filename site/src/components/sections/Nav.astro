@@ -1,0 +1,22 @@
+---
+import Logo from '../Logo.astro';
+import { REPO, RELEASES, type Dict, type Lang } from '../../i18n';
+interface Props { t: Dict; lang: Lang }
+const { t, lang } = Astro.props;
+const n = t.nav;
+const home = `/${lang}/`;
+---
+<div class="uf-container" style="padding-top:16px;position:sticky;top:0;z-index:20">
+  <header style="border:1px solid #1f2024;background:rgba(17,18,21,.85);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-radius:16px;padding:10px 10px 10px 18px;display:flex;align-items:center;gap:20px">
+    <a href={home} style="display:flex;align-items:center;gap:9px;color:#fff;flex:none"><Logo /><span style="font-weight:600;font-size:15px">UpdateFlow</span></a>
+    <nav aria-label="UpdateFlow" class="hidden lg:flex" style="flex:1;justify-content:center;gap:30px;font-size:14px;color:#a1a1aa">
+      <a class="hover:text-white" href="#nasil">{n.how}</a>
+      <a class="hover:text-white" href="#kaynaklar">{n.sources}</a>
+      <a class="hover:text-white" href={RELEASES}>{n.notes}</a>
+      <a class="hover:text-white" href={REPO}>{n.github}</a>
+    </nav>
+    <span class="lg:hidden" style="flex:1"></span>
+    <a href={n.otherHref} lang={lang === 'tr' ? 'en' : 'tr'} aria-label={n.otherLabel} class="hover:text-white" style="font-size:14px;color:#a1a1aa;padding:8px 4px">{n.other}</a>
+    <a href="#indir" style="display:flex;align-items:center;gap:8px;background:#f4f4f5;color:#0a0a0b;border-radius:10px;padding:9px 14px;font-size:14px;font-weight:500">{n.download}</a>
+  </header>
+</div>

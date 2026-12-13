@@ -1,0 +1,56 @@
+---
+import '../styles/global.css';
+import type { Dict, Lang } from '../i18n';
+interface Props { t: Dict; lang: Lang }
+const { t, lang } = Astro.props;
+const site = Astro.site ?? new URL('https://getupdateflow.vercel.app');
+const canonical = new URL(`/${lang}/`, site).href;
+const other = lang === 'tr' ? 'en' : 'tr';
+---
+<!doctype html>
+<html lang={t.htmlLang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{t.title}</title>
+    <meta name="description" content={t.description} />
+    <meta name="theme-color" content="#07080a" />
+    <link rel="canonical" href={canonical} />
+    <link rel="alternate" hreflang={lang} href={canonical} />
+    <link rel="alternate" hreflang={other} href={new URL(`/${other}/`, site).href} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta property="og:title" content={t.title} />
+    <meta property="og:description" content={t.description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={canonical} />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+    <!-- Pick the download buttons for the visitor's system before the page paints -->
+    <script is:inline>
+      (function () {
+        var ua = navigator.userAgent, os = 'other';
+        if (/Windows/i.test(ua)) os = 'win';
+        else if (/Linux|X11|CrOS/i.test(ua) && !/Android/i.test(ua)) os = 'linux';
+        document.documentElement.setAttribute('data-os', os);
+      })();
+    </script>
+  </head>
+  <body>
+    <slot />
+    <!-- Show the newest version number, even between site builds -->
+    <script is:inline>
+      (function () {
+        fetch('/api/latest')
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (d) {
+            var v = d && d.version;
+            if (!v || v === 'v') return;
+            document.querySelectorAll('[data-ver]').forEach(function (el) { el.textContent = v; });
+            document.querySelectorAll('[data-ver-suffix]').forEach(function (el) { el.textContent = ' · ' + v; });
+          })
+          .catch(function () {});
+      })();
+    </script>
+  </body>
+</html>

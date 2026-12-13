@@ -2,6 +2,11 @@
 
 [English](README.md) · [Türkçe](README.tr.md)
 
+<p>
+  <a href="https://getupdateflow.vercel.app/en/"><img alt="Website" src="https://img.shields.io/badge/Website-updateflow-7c5cff?style=for-the-badge&logo=vercel&logoColor=white"></a>
+  <a href="https://github.com/gokaydervisoglu/update_flow/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/gokaydervisoglu/update_flow?style=for-the-badge&label=Release&color=18181b"></a>
+</p>
+
 UpdateFlow is a desktop update manager for Windows and Debian-based Linux. It brings available updates, package selection and the operation log into one window. This document describes the `main` branch. Published builds may have fewer features.
 
 | Platform | What you can do |
