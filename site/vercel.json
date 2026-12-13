@@ -3,5 +3,8 @@
   "redirects": [
     { "source": "/", "has": [{ "type": "header", "key": "accept-language", "value": "(?i)^tr.*" }], "destination": "/tr/", "permanent": false },
     { "source": "/", "destination": "/en/", "permanent": false }
+  ],
+  "rewrites": [
+    { "source": "/download/:os(windows|deb|appimage)", "destination": "/api/download?os=:os" }
   ]
 }

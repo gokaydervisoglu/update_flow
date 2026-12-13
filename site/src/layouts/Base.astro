@@ -38,21 +38,16 @@ const other = lang === 'tr' ? 'en' : 'tr';
   </head>
   <body>
     <slot />
-    <!-- Keep the download links on the newest release, even between site builds -->
+    <!-- Show the newest version number, even between site builds -->
     <script is:inline>
       (function () {
-        fetch('https://api.github.com/repos/gokaydervisoglu/update_flow/releases/latest', { headers: { Accept: 'application/vnd.github+json' } })
+        fetch('/api/latest')
           .then(function (r) { return r.ok ? r.json() : null; })
           .then(function (d) {
-            if (!d || !d.assets) return;
-            var pick = function (re) { var a = d.assets.filter(function (x) { return re.test(x.name); })[0]; return a && a.browser_download_url; };
-            var urls = { exe: pick(/setup\.exe$/i), deb: pick(/\.deb$/i), appimage: pick(/\.AppImage$/i) };
-            document.querySelectorAll('[data-dl]').forEach(function (el) { var u = urls[el.getAttribute('data-dl')]; if (u) el.setAttribute('href', u); });
-            var v = String(d.tag_name || '').replace(/^v?/, 'v');
-            if (v !== 'v') {
-              document.querySelectorAll('[data-ver]').forEach(function (el) { el.textContent = v; });
-              document.querySelectorAll('[data-ver-suffix]').forEach(function (el) { el.textContent = ' · ' + v; });
-            }
+            var v = d && d.version;
+            if (!v || v === 'v') return;
+            document.querySelectorAll('[data-ver]').forEach(function (el) { el.textContent = v; });
+            document.querySelectorAll('[data-ver-suffix]').forEach(function (el) { el.textContent = ' · ' + v; });
           })
           .catch(function () {});
       })();
