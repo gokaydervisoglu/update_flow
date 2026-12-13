@@ -1,5 +1,7 @@
 ---
 import '../styles/global.css';
+import Analytics from '@vercel/analytics/astro';
+import SpeedInsights from '@vercel/speed-insights/astro';
 import type { Dict, Lang } from '../i18n';
 interface Props { t: Dict; lang: Lang }
 const { t, lang } = Astro.props;
@@ -35,6 +37,8 @@ const other = lang === 'tr' ? 'en' : 'tr';
         document.documentElement.setAttribute('data-os', os);
       })();
     </script>
+    <Analytics />
+    <SpeedInsights />
   </head>
   <body>
     <slot />
