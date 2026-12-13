@@ -5,11 +5,13 @@ interface Props { t: Dict }
 const { t } = Astro.props;
 ---
 <footer class="uf-container" style="padding-top:110px;padding-bottom:48px">
-  <div style="border-top:1px solid #1a1b1f;padding-top:28px;display:flex;flex-wrap:wrap;align-items:center;gap:16px 28px;font-size:13px;color:#71717a">
+  <div style="border-top:1px solid #1a1b1f;padding-top:28px;display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;font-size:13px;color:#71717a">
     <span style="display:flex;align-items:center;gap:9px;color:#d4d4d8"><Logo size={22} radius={7} icon={11} /><span style="font-weight:600">UpdateFlow</span></span>
-    <span style="flex:1;min-width:200px">{t.footer.made}</span>
-    <a class="hover:text-white" href={RELEASES}>{t.footer.notes}</a>
-    <a class="hover:text-white" href={REPO}>GitHub</a>
-    <a class="hover:text-white" href={REPO + '/blob/main/LICENSE'}>{t.footer.license}</a>
+    <span>{t.footer.made}</span>
+    <span style="display:flex;flex-wrap:wrap;justify-content:center;gap:12px 28px">
+      <a class="hover:text-white" href={RELEASES}>{t.footer.notes}</a>
+      <a class="hover:text-white" href={REPO}>GitHub</a>
+      <a class="hover:text-white" href={REPO + '/blob/main/LICENSE'}>{t.footer.license}</a>
+    </span>
   </div>
 </footer>
