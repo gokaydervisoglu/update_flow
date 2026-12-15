@@ -18,6 +18,7 @@ mod removal;
 mod sdk;
 mod standalone;
 mod support;
+pub mod versions;
 const PROVIDERS: &[(&str, Provider)] = &[
     ("NVM", nvm::scan),
     ("npm", npm::scan),
