@@ -181,6 +181,55 @@ export interface DeveloperReport {
   errors: string[];
 }
 
+export type EolStatus = "supported" | "maintenance" | "eol" | "unknown";
+
+export interface PackageDiff {
+  onlyInActive: string[];
+  onlyInTarget: string[];
+  versionDiffs: string[];
+}
+
+export interface ProjectRef {
+  project: string;
+  file: string;
+  required: string;
+  matchesActive: boolean;
+}
+
+export interface InstalledVersion {
+  id: string;
+  version: string;
+  label: string;
+  channel: string;
+  eolStatus: EolStatus;
+  eolNote: string;
+  isActive: boolean;
+  unused: boolean;
+  canSwitch: boolean;
+  isRollback: boolean;
+  command: string;
+  compatibilityWarnings: string[];
+  packageDiff: PackageDiff | null;
+}
+
+export interface RuntimeGroup {
+  runtime: string;
+  manager: string;
+  activeVersion: string | null;
+  previousVersion: string | null;
+  checkFailed: boolean;
+  note: string;
+  versions: InstalledVersion[];
+  projects: ProjectRef[];
+}
+
+export interface VersionsReport {
+  runtimes: RuntimeGroup[];
+  projectScanIncluded: boolean;
+  projectPaths: string[];
+  errors: string[];
+}
+
 export interface LinuxHealth {
   auditPending: boolean;
   rebootRequired: boolean;

@@ -1,8 +1,8 @@
 import { NodeRemoval } from "./NodeRemoval";
-import { NodeVersions } from "./NodeVersions";
+import { RuntimeVersionsView } from "./RuntimeVersionsView";
 import { t } from "../i18n";
 import { Fragment, useEffect, useRef, useState } from "react";
-import { ChevronDown, Code2, RefreshCw, Search, ShieldAlert, Copy } from "lucide-react";
+import { AlertTriangle, ChevronDown, Code2, RefreshCw, Search, ShieldAlert, Copy } from "lucide-react";
 import { useStore } from "../store";
 import type { DeveloperItem } from "../types";
 import { Badge, Button, Card, EmptyState } from "./ui";
@@ -93,7 +93,10 @@ export function DeveloperToolsView() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg font-semibold text-white">{t("developerTitle")}</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-lg font-semibold text-white">{t("developerTitle")}</h1>
+            <Badge tone="amber">{t("betaBadge")}</Badge>
+          </div>
           <p className="text-sm text-slate-400">
             {t("userInstallationsManagedSeparatelyFromSystem")}
           </p>
@@ -108,6 +111,10 @@ export function DeveloperToolsView() {
             <RefreshCw size={15} /> {t("rescan")}
           </Button>
         </div>
+      </div>
+      <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
+        <AlertTriangle size={15} className="mt-0.5 shrink-0 text-amber-400" />
+        <span>{t("developerBetaNotice")}</span>
       </div>
       <div className="flex gap-5 border-b border-slate-800">
         {[false, true].map((value) => (
@@ -167,11 +174,11 @@ export function DeveloperToolsView() {
         </>
       )}
       {versions && (
-        <NodeVersions
-          items={developer?.items ?? []}
+        <RuntimeVersionsView
           busy={busy}
-          onReview={(row) => setPlan([row])}
-          onReset={() => setPlan([])}
+          nodeMajorReleases={(developer?.items ?? []).filter((r) => r.nodeAction === "installMajor")}
+          onReviewMajor={(row) => setPlan([row])}
+          onSwitched={() => void refreshDeveloper()}
         />
       )}
       {developerResult && (
