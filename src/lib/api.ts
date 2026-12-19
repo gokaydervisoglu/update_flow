@@ -103,6 +103,11 @@ export const api = {
   developerScan: () => invoke<import("../types").DeveloperReport>("developer_scan"),
   reviewRemoval: (id:string) => invoke<import("../types").DeveloperItem>("review_removal",{id}),
   developerUpdate: (ids: string[], risk: boolean, removalConfirmation?: string) => invoke<string[]>("developer_update", { ids, risk, removalConfirmation }),
+  developerVersionsScan: (includeProjects: boolean) => invoke<import("../types").VersionsReport>("developer_versions_scan", { includeProjects }),
+  developerVersionSwitch: (id: string) => invoke<string>("developer_version_switch", { id }),
+  developerProjectPathsPick: () => invoke<string[] | null>("developer_project_paths_pick"),
+  developerProjectPathsAdd: (path: string) => invoke<string[]>("developer_project_paths_add", { path }),
+  developerProjectPathsRemove: (path: string) => invoke<string[]>("developer_project_paths_remove", { path }),
   snapList: () => invoke<SnapPackage[]>("snap_list"),
   /** Boş liste → `snap refresh` (tümü). pkexec ile şifre diyaloğu açar. */
   snapRefresh: (pkgs: string[]) => invoke<UpgradeOutcome>("snap_refresh", { pkgs }),

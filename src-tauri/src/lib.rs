@@ -216,6 +216,11 @@ pub fn run() {
         linux::developer::developer_scan,
         linux::developer::review_removal,
         linux::developer::developer_update,
+        linux::developer::versions::developer_versions_scan,
+        linux::developer::versions::developer_version_switch,
+        linux::developer::versions::developer_project_paths_pick,
+        linux::developer::versions::developer_project_paths_add,
+        linux::developer::versions::developer_project_paths_remove,
         linux::system_info_linux,
     ]);
 

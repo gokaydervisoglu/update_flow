@@ -118,6 +118,11 @@ export function Sidebar({
             >
               <Icon size={17} />
               <span className="flex-1 text-left">{label}</span>
+              {id === "developer" && (
+                <span className="rounded-full border border-amber-500/30 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                  {t("betaBadge")}
+                </span>
+              )}
               {badge !== null && (
                 <span className="rounded-full bg-indigo-500/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                   {badge}

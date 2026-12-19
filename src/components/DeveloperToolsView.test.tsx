@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { DeveloperToolsView } from "./DeveloperToolsView";
+import { api } from "../lib/api";
 
 const state = vi.hoisted(() => ({ data: {} as Record<string, unknown> }));
 vi.mock("../store", () => ({ useStore: () => state.data }));
@@ -70,7 +71,40 @@ it("aynı paketi runtime ile filtreler ve kısmi ağ hatasını korur", () => {
   expect(screen.getByText("Güvenlik düzeltmesi", { selector: "span" })).toBeInTheDocument();
 });
 
-it("yeni aile ve varsayılan değişikliği ayrı onay ister ve toplu seçime girmez", () => {
+it("yeni aile kurulumu ayrı onay ister ve toplu seçime girmez", async () => {
+  vi.spyOn(api, "developerVersionsScan").mockResolvedValue({
+    projectScanIncluded: false,
+    projectPaths: [],
+    errors: [],
+    runtimes: [
+      {
+        runtime: "Node.js",
+        manager: "NVM",
+        activeVersion: "24.11.0",
+        previousVersion: null,
+        checkFailed: false,
+        note: "NVM varsayılan sürümü yeni terminallerde geçerli olur.",
+        projects: [],
+        versions: [
+          {
+            id: "ver-1-0",
+            version: "24.11.0",
+            label: "v24.11.0",
+            channel: "Active LTS",
+            eolStatus: "supported",
+            eolNote: "Destekleniyor.",
+            isActive: true,
+            unused: false,
+            canSwitch: false,
+            isRollback: false,
+            command: "nvm alias default v24.11.0",
+            compatibilityWarnings: [],
+            packageDiff: null,
+          },
+        ],
+      },
+    ],
+  });
   const node = {
     ...regular,
     id: "a",
@@ -81,39 +115,24 @@ it("yeni aile ve varsayılan değişikliği ayrı onay ister ve toplu seçime gi
     target: "",
     command: "",
   };
-  const other = { ...node, id: "b", current: "26.15.0", isDefault: false };
-  const change = {
-    ...node,
-    id: "c",
-    single: true,
-    nodeAction: "setDefault",
-    target: other.current,
-    command: "nvm alias default 26.15.0",
-    note: "codex-t3",
-  };
   const install = {
-    ...change,
+    ...node,
     id: "d",
+    single: true,
     nodeAction: "installMajor",
     target: "27.2.0",
     command: "nvm install -b --skip-default-packages 27.2.0",
   };
-  const run = setup([node, other, change, install]);
+  const run = setup([node, install]);
   expect(screen.queryByRole("checkbox")).toBeNull();
-  expect(screen.queryByRole("combobox", { name: "Node.js sürümü" })).toBeNull();
   fireEvent.click(screen.getByText("Sürüm yönetimi"));
-  const select = screen.getByRole("combobox");
+  const select = await screen.findByRole("combobox");
   fireEvent.change(select, { target: { value: "d" } });
   fireEvent.click(screen.getByText("Kurulumu incele"));
   expect(screen.getByText("Onayla ve ayrı kur")).toBeVisible();
   expect(run).not.toHaveBeenCalled();
-  fireEvent.change(select, { target: { value: "c" } });
-  expect(screen.getByText(/codex-t3/)).toBeVisible();
-  expect(screen.queryByText("Onayla ve ayrı kur")).toBeNull();
-  fireEvent.click(screen.getByText("Geçişi incele"));
-  expect(run).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("Onayla ve varsayılanı değiştir"));
-  expect(run).toHaveBeenCalledWith([change]);
+  fireEvent.click(screen.getByText("Onayla ve ayrı kur"));
+  expect(run).toHaveBeenCalledWith([install]);
 });
 
 it("sadece açılan satırın ayrıntılarını gösterir ve gizlenen seçimi çalıştırmaz", () => {

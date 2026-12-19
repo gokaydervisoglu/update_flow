@@ -1,0 +1,522 @@
+import { useCallback, useEffect, useState } from "react";
+import { AlertTriangle, ChevronDown, ChevronRight, FolderPlus, FolderSearch, Layers, RotateCcw, X } from "lucide-react";
+import { t } from "../i18n";
+import { api } from "../lib/api";
+import type {
+  DeveloperItem,
+  EolStatus,
+  InstalledVersion,
+  RuntimeGroup,
+  VersionsReport,
+} from "../types";
+import { Badge, Button, Card, EmptyState } from "./ui";
+
+const PROJECTS_PER_PAGE = 5;
+
+function eolLabel(status: EolStatus): string {
+  switch (status) {
+    case "supported":
+      return t("eolSupported");
+    case "maintenance":
+      return t("eolMaintenance");
+    case "eol":
+      return t("eolEnded");
+    default:
+      return t("eolUnknown");
+  }
+}
+
+export function RuntimeVersionsView({
+  busy: parentBusy,
+  nodeMajorReleases = [],
+  onReviewMajor,
+  onSwitched,
+}: {
+  busy: boolean;
+  nodeMajorReleases?: DeveloperItem[];
+  onReviewMajor?: (item: DeveloperItem) => void;
+  onSwitched?: () => void;
+}) {
+  const [includeProjects, setIncludeProjects] = useState(false);
+  const [report, setReport] = useState<VersionsReport | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ group: RuntimeGroup; version: InstalledVersion } | null>(
+    null,
+  );
+  const [switching, setSwitching] = useState(false);
+  const [majorId, setMajorId] = useState("");
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const [openProjects, setOpenProjects] = useState<Record<string, boolean>>({});
+  const [projectPages, setProjectPages] = useState<Record<string, number>>({});
+  const [pathBusy, setPathBusy] = useState(false);
+
+  const load = useCallback(async (withProjects: boolean) => {
+    setLoading(true);
+    setError(null);
+    setPending(null);
+    try {
+      const data = await api.developerVersionsScan(withProjects);
+      setReport(data);
+      setOpenGroups((prev) => {
+        if (Object.keys(prev).length > 0 || data.runtimes.length === 0) return prev;
+        const first = data.runtimes[0];
+        return { [`${first.runtime}-${first.manager}`]: true };
+      });
+    } catch (e) {
+      setError(typeof e === "string" ? e : t("versionCheckFailed"));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load(includeProjects);
+  }, [includeProjects, load]);
+
+  const confirmSwitch = async () => {
+    if (!pending) return;
+    setSwitching(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      const msg = await api.developerVersionSwitch(pending.version.id);
+      setFeedback(msg);
+      setPending(null);
+      await load(includeProjects);
+      onSwitched?.();
+    } catch (e) {
+      setError(typeof e === "string" ? e : t("versionCheckFailed"));
+    } finally {
+      setSwitching(false);
+    }
+  };
+
+  const toggleGroup = (key: string) => {
+    setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const toggleProjects = (key: string) => {
+    setOpenProjects((prev) => ({ ...prev, [key]: !(prev[key] ?? true) }));
+  };
+
+  const handlePickFolder = async () => {
+    setPathBusy(true);
+    setError(null);
+    try {
+      const updated = await api.developerProjectPathsPick();
+      if (updated) {
+        await load(true);
+      }
+    } catch (e) {
+      setError(typeof e === "string" ? e : t("versionCheckFailed"));
+    } finally {
+      setPathBusy(false);
+    }
+  };
+
+  const handleRemovePath = async (target: string) => {
+    setPathBusy(true);
+    setError(null);
+    try {
+      await api.developerProjectPathsRemove(target);
+      await load(includeProjects);
+    } catch (e) {
+      setError(typeof e === "string" ? e : t("versionCheckFailed"));
+    } finally {
+      setPathBusy(false);
+    }
+  };
+
+  const disabled = parentBusy || loading || switching || pathBusy;
+
+  return (
+    <div className="space-y-3">
+      <Card className="divide-y divide-slate-800">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div>
+            <h2 className="text-sm font-semibold text-white">{t("smartVersionsTitle")}</h2>
+            <p className="text-xs text-slate-400">{t("smartVersionsDesc")}</p>
+          </div>
+          <label
+            title={t("scanProjectsHint")}
+            className="flex cursor-pointer items-center gap-2 text-xs text-slate-300"
+          >
+            <input
+              type="checkbox"
+              checked={includeProjects}
+              disabled={disabled}
+              onChange={(e) => setIncludeProjects(e.target.checked)}
+              className="rounded border-slate-700 bg-slate-800"
+            />
+            <FolderSearch size={14} className="text-indigo-400" />
+            <span>{t("scanProjectsToggle")}</span>
+          </label>
+        </div>
+
+        {includeProjects && (
+          <div className="space-y-2.5 bg-slate-900/40 px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-slate-400">
+                {(report?.projectPaths?.length ?? 0) === 0
+                  ? t("noProjectPathsYet")
+                  : t("scanProjectsHint")}
+              </p>
+              <Button variant="ghost" disabled={disabled} onClick={() => void handlePickFolder()}>
+                <FolderPlus size={14} /> {t("pickProjectFolder")}
+              </Button>
+            </div>
+            {(report?.projectPaths?.length ?? 0) > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {report?.projectPaths.map((p) => (
+                  <span
+                    key={p}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-800/70 px-2.5 py-1 text-xs text-slate-300"
+                  >
+                    <code className="max-w-xs truncate">{p}</code>
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      aria-label={`${t("removeProjectPath")} ${p}`}
+                      onClick={() => void handleRemovePath(p)}
+                      className="text-slate-400 hover:text-rose-300 disabled:opacity-50"
+                    >
+                      <X size={12} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </Card>
+
+      {feedback && (
+        <Card className="border-emerald-500/30 p-3 text-sm text-emerald-300">{feedback}</Card>
+      )}
+      {error && <Card className="border-rose-500/30 p-3 text-sm text-rose-300">{error}</Card>}
+      {report?.errors.map((err, i) => (
+        <Card key={i} className="border-amber-500/30 p-3 text-sm text-amber-300">
+          {err}
+        </Card>
+      ))}
+
+      {pending && (
+        <Card className="space-y-3 border-indigo-500/40 p-4 text-sm text-slate-200">
+          <h3 className="font-semibold text-white">
+            {t("confirmSwitchTitle")} — {pending.group.runtime} ({pending.group.manager})
+          </h3>
+          <p className="text-xs text-slate-300">
+            {pending.group.activeVersion ?? "—"} → {pending.version.label}
+          </p>
+          {pending.version.compatibilityWarnings.length > 0 && (
+            <div className="space-y-1 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+              <div className="flex items-center gap-1.5 font-medium">
+                <AlertTriangle size={14} /> {t("compatibilityWarnings")}
+              </div>
+              <ul className="list-disc pl-4">
+                {pending.version.compatibilityWarnings.map((w, idx) => (
+                  <li key={idx}>{w}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {pending.version.command && (
+            <code className="block rounded bg-slate-900 px-2.5 py-1.5 text-xs text-slate-300">
+              {pending.version.command}
+            </code>
+          )}
+          <div className="flex gap-2">
+            <Button disabled={disabled} onClick={() => void confirmSwitch()}>
+              {pending.version.isRollback ? t("rollbackVersion") : t("confirmSwitchApply")}
+            </Button>
+            <Button variant="ghost" disabled={switching} onClick={() => setPending(null)}>
+              {t("cancel")}
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      {loading && !report ? (
+        <Card className="p-5 text-sm text-slate-400">{t("scanning")}</Card>
+      ) : !report || report.runtimes.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={<Layers size={20} />}
+            title={t("noVerifiedRuntimes")}
+            description={t("smartVersionsDesc")}
+          />
+        </Card>
+      ) : (
+        report.runtimes.map((group) => {
+          const groupKey = `${group.runtime}-${group.manager}`;
+          const isOpen = !!openGroups[groupKey];
+          const rollbackTarget = group.versions.find((v) => v.isRollback && v.canSwitch);
+          // Aktif sürümü her zaman en üstte göster
+          const sortedVersions = [...group.versions].sort(
+            (a, b) => Number(b.isActive) - Number(a.isActive),
+          );
+
+          return (
+            <Card key={groupKey} className="overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  onClick={() => toggleGroup(groupKey)}
+                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                >
+                  {isOpen ? (
+                    <ChevronDown size={16} className="shrink-0 text-slate-400" />
+                  ) : (
+                    <ChevronRight size={16} className="shrink-0 text-slate-400" />
+                  )}
+                  <span className="font-semibold text-white">{group.runtime}</span>
+                  <Badge tone="default">{group.manager}</Badge>
+                  <span className="text-xs text-slate-400">
+                    {t("versionCount", String(group.versions.length))}
+                  </span>
+                  {group.checkFailed && <Badge tone="rose">{t("checkFailed")}</Badge>}
+                </button>
+                <div className="flex items-center gap-2">
+                  {group.activeVersion && (
+                    <Badge tone="green">{t("activeVersionBadge", group.activeVersion)}</Badge>
+                  )}
+                  {rollbackTarget && (
+                    <Button
+                      variant="ghost"
+                      disabled={disabled}
+                      onClick={() => setPending({ group, version: rollbackTarget })}
+                    >
+                      <RotateCcw size={14} /> {t("rollbackVersion")} ({rollbackTarget.version})
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              {isOpen && (
+                <div className="divide-y divide-slate-800/70 border-t border-slate-800">
+                  {sortedVersions.map((ver) => {
+                    const hasDetails =
+                      ver.compatibilityWarnings.length > 0 ||
+                      ver.packageDiff !== null ||
+                      Boolean(ver.eolNote);
+
+                    return (
+                      <div
+                        key={ver.id}
+                        className={
+                          "px-4 py-2.5 text-sm " +
+                          (ver.isActive ? "bg-emerald-500/5" : "")
+                        }
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={
+                                "font-medium " +
+                                (ver.isActive ? "text-emerald-300" : "text-slate-200")
+                              }
+                            >
+                              {ver.label}
+                            </span>
+                            {ver.isActive && <Badge tone="green">{t("inUseBadge")}</Badge>}
+                            {ver.eolStatus === "eol" && (
+                              <Badge tone="rose">{eolLabel(ver.eolStatus)}</Badge>
+                            )}
+                            <span className="text-xs text-slate-400">
+                              {ver.channel}
+                              {ver.eolStatus !== "eol" && ` · ${eolLabel(ver.eolStatus)}`}
+                              {ver.unused && ` · ${t("unusedBadge")}`}
+                            </span>
+                          </div>
+                          {ver.canSwitch && (
+                            <Button
+                              variant="ghost"
+                              disabled={disabled}
+                              onClick={() => setPending({ group, version: ver })}
+                            >
+                              {ver.isRollback ? t("rollbackVersion") : t("switchVersion")}
+                            </Button>
+                          )}
+                        </div>
+
+                        {hasDetails && (
+                          <details className="mt-1.5 text-xs text-slate-400">
+                            <summary className="cursor-pointer select-none text-slate-400 hover:text-slate-200">
+                              {t("detailsSummary")}
+                              {ver.compatibilityWarnings.length > 0 && (
+                                <span className="ml-2 text-amber-300">
+                                  · {t("warningCount", String(ver.compatibilityWarnings.length))}
+                                </span>
+                              )}
+                              {ver.packageDiff && (
+                                <span className="ml-2 text-indigo-300">
+                                  · {t("globalPackageDiffs")}
+                                </span>
+                              )}
+                            </summary>
+                            <div className="mt-2 space-y-1.5 rounded-lg bg-slate-900/70 p-2.5 text-slate-300">
+                              {ver.eolNote && <p className="text-slate-400">{ver.eolNote}</p>}
+                              {ver.compatibilityWarnings.length > 0 && (
+                                <ul className="list-disc pl-4 text-amber-300">
+                                  {ver.compatibilityWarnings.map((w, idx) => (
+                                    <li key={idx}>{w}</li>
+                                  ))}
+                                </ul>
+                              )}
+                              {ver.packageDiff && (
+                                <div className="space-y-1 border-t border-slate-800 pt-1.5">
+                                  {ver.packageDiff.onlyInActive.length > 0 && (
+                                    <p>
+                                      <span className="text-amber-300">
+                                        {t("onlyInActivePkgs")}:
+                                      </span>{" "}
+                                      {ver.packageDiff.onlyInActive.join(", ")}
+                                    </p>
+                                  )}
+                                  {ver.packageDiff.onlyInTarget.length > 0 && (
+                                    <p>
+                                      <span className="text-emerald-300">
+                                        {t("onlyInTargetPkgs")}:
+                                      </span>{" "}
+                                      {ver.packageDiff.onlyInTarget.join(", ")}
+                                    </p>
+                                  )}
+                                  {ver.packageDiff.versionDiffs.length > 0 && (
+                                    <p>
+                                      <span className="text-indigo-300">
+                                        {t("differentVersionPkgs")}:
+                                      </span>{" "}
+                                      {ver.packageDiff.versionDiffs.join(", ")}
+                                    </p>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          </details>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {group.runtime === "Node.js" &&
+                    group.manager === "NVM" &&
+                    nodeMajorReleases.length > 0 &&
+                    onReviewMajor && (
+                      <div className="flex flex-wrap items-center gap-3 bg-slate-900/40 px-4 py-3 text-sm">
+                        <label
+                          htmlFor="node-major-install"
+                          className="mr-auto text-xs font-medium text-slate-300"
+                        >
+                          {t("availableVersions")}
+                        </label>
+                        <select
+                          id="node-major-install"
+                          value={majorId}
+                          disabled={disabled}
+                          className="w-52 max-w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-100 focus:border-indigo-400"
+                          onChange={(e) => setMajorId(e.target.value)}
+                        >
+                          <option value="">{t("chooseVersion")}</option>
+                          {nodeMajorReleases.map((row) => (
+                            <option key={row.id} value={row.id}>
+                              {row.target} {row.channel}
+                            </option>
+                          ))}
+                        </select>
+                        <Button
+                          variant="ghost"
+                          disabled={disabled || !majorId}
+                          onClick={() => {
+                            const picked = nodeMajorReleases.find((r) => r.id === majorId);
+                            if (picked) onReviewMajor(picked);
+                          }}
+                        >
+                          {t("reviewInstall")}
+                        </Button>
+                      </div>
+                    )}
+
+                  {group.projects.length > 0 && (() => {
+                    const projOpen = openProjects[groupKey] ?? true;
+                    const totalPages = Math.ceil(group.projects.length / PROJECTS_PER_PAGE);
+                    const currentPage = Math.min(projectPages[groupKey] ?? 1, totalPages);
+                    const start = (currentPage - 1) * PROJECTS_PER_PAGE;
+                    const visibleProjects = group.projects.slice(
+                      start,
+                      start + PROJECTS_PER_PAGE,
+                    );
+
+                    return (
+                      <div className="bg-slate-900/40 px-4 py-3 text-xs">
+                        <button
+                          type="button"
+                          aria-expanded={projOpen}
+                          onClick={() => toggleProjects(groupKey)}
+                          className="flex w-full items-center gap-1.5 text-left font-medium text-slate-300 hover:text-white"
+                        >
+                          {projOpen ? (
+                            <ChevronDown size={14} className="shrink-0 text-slate-400" />
+                          ) : (
+                            <ChevronRight size={14} className="shrink-0 text-slate-400" />
+                          )}
+                          <span>
+                            {t("projectRefsTitle")} ({group.projects.length})
+                          </span>
+                        </button>
+                        {projOpen && (
+                          <div className="mt-2 space-y-1.5">
+                            {visibleProjects.map((pr, idx) => (
+                              <div
+                                key={`${start + idx}-${pr.project}-${pr.file}`}
+                                className="flex flex-wrap items-center justify-between gap-2"
+                              >
+                                <span className="text-slate-300">
+                                  {pr.project} · <code className="text-slate-400">{pr.file}</code> (
+                                  {pr.required})
+                                </span>
+                                <Badge tone={pr.matchesActive ? "green" : "amber"}>
+                                  {pr.matchesActive
+                                    ? t("projectMatchesActive")
+                                    : t("projectMismatchesActive")}
+                                </Badge>
+                              </div>
+                            ))}
+                            {totalPages > 1 && (
+                              <div className="flex flex-wrap items-center justify-end gap-1 pt-2">
+                                {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
+                                  <button
+                                    key={page}
+                                    type="button"
+                                    aria-current={page === currentPage ? "page" : undefined}
+                                    onClick={() =>
+                                      setProjectPages((prev) => ({ ...prev, [groupKey]: page }))
+                                    }
+                                    className={
+                                      "min-w-6 rounded-md px-2 py-0.5 text-xs font-medium transition-colors " +
+                                      (page === currentPage
+                                        ? "bg-indigo-500/25 text-indigo-200 ring-1 ring-indigo-400/40"
+                                        : "text-slate-400 hover:bg-slate-800 hover:text-slate-200")
+                                    }
+                                  >
+                                    {page}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+            </Card>
+          );
+        })
+      )}
+    </div>
+  );
+}
