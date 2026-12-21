@@ -58,6 +58,7 @@ fn set_language(app: tauri::AppHandle, language: String) -> Result<(), String> {
 
 mod diagnostics;
 mod process;
+mod self_update;
 
 // Aşağıdaki üç modül Linux'ta ya hiç çağrılmıyor ya da kısmen çağrılıyor:
 // icons/winget yalnız Windows komutları tarafından, skip_list'in kısayol
@@ -97,7 +98,9 @@ use tauri::{Emitter, Manager};
 /// Arayüzün onayıyla uygulamayı kapatır (`close-requested` diyaloğundan çağrılır).
 #[tauri::command]
 fn exit_app(app: tauri::AppHandle) {
-    app.exit(0);
+    if !process::installing_update() {
+        app.exit(0);
+    }
 }
 
 /// Ana pencereyi gösterir, küçültülmüşse geri getirir ve odaklar.
@@ -113,6 +116,9 @@ fn show_main_window(app: &tauri::AppHandle) {
 /// gösterir ve arayüzden onay ister (`close-requested` olayı).
 #[cfg(windows)]
 fn request_exit(app: &tauri::AppHandle) {
+    if process::installing_update() {
+        return;
+    }
     if process::active_ops() > 0 {
         show_main_window(app);
         let _ = app.emit("close-requested", ());
@@ -138,6 +144,7 @@ pub fn run() {
     builder = builder
         // Platform tespiti (frontend @tauri-apps/plugin-os).
         .plugin(tauri_plugin_os::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         // v0.5.0: sistem bildirimleri (güncelleme bitince, pencere gizliyse).
         .plugin(tauri_plugin_notification::init())
         // D7: İşlem Günlüğü'ndeki "Tümünü Kopyala" panoya yazar.
@@ -165,6 +172,8 @@ pub fn run() {
     let mut builder = builder.invoke_handler(tauri::generate_handler![
         // ── Ortak ──
         exit_app,
+        self_update::check_update,
+        self_update::install_update,
         set_language,
         diagnostics::diagnostics,
         diagnostics::export_diagnostics,
@@ -198,6 +207,8 @@ pub fn run() {
     let builder = builder.invoke_handler(tauri::generate_handler![
         // ── Ortak ──
         exit_app,
+        self_update::check_update,
+        self_update::install_update,
         set_language,
         diagnostics::diagnostics,
         diagnostics::export_diagnostics,
@@ -294,6 +305,10 @@ pub fn run() {
             } = &event
             {
                 if label == "main" {
+                    if process::installing_update() {
+                        api.prevent_close();
+                        return;
+                    }
                     // Windows: X pencereyi gizler, uygulama tray'de kalır.
                     #[cfg(windows)]
                     {

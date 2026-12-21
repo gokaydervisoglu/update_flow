@@ -17,6 +17,14 @@ export interface ReleaseNotes {
  */
 export const CHANGELOG: ReleaseNotes[] = [
   {
+    version: "0.14.1",
+    date: "2026-12-21",
+    highlights: [
+      "Windows ve AppImage kurulumlarında UpdateFlow yeni sürümleri bulur ve onayınızla yükler.",
+      "Ubuntu ve Debian kurulumları UpdateFlow güncellemelerini imzalı APT deposundan alır.",
+    ],
+  },
+  {
     version: "0.14.0",
     date: "2026-12-21",
     highlights: [

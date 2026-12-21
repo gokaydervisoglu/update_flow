@@ -35,6 +35,12 @@ En son paketi [web sitesinden](https://getupdateflow.vercel.app/tr/) ya da [GitH
 
 UpdateFlow sistemin neleri desteklediğini algılar. `snapd` yoksa Snap paneli hata vermeden boş kalır.
 
+### UpdateFlow’u güncelleme
+
+Güncellemeleri etkinleştirmek için 0.14.1 veya sonraki bir sürümü bir kez kurun. Windows ve yazma izniniz olan AppImage kurulumlarında uygulama açılışta yeni sürümleri kontrol eder. Kenar çubuğundan tekrar kontrol edebilir, diğer paket işlemleri bitince kurulumu ve yeniden başlatmayı onaylayabilirsiniz. Windows’ta bu işlem için uygulamayı normal kullanıcı olarak açın.
+
+amd64 `.deb` paketi `/etc/apt/sources.list.d/updateflow.sources` dosyasına imzalı bir APT kaynağı ekler. APT dizinini yeniledikten sonra `update-flow` paketini sistem paket yöneticisinden güncelleyebilirsiniz. İmza anahtarı bu kaynağa özeldir. Kaynağı kapatmak için dosyaya `Enabled: no` ekleyin.
+
 ## Özellikler
 
 ### Her iki platformda

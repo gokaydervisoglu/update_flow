@@ -128,7 +128,7 @@ pub fn run_and_stream(
     args: &[&str],
 ) -> Result<StreamOutcome, String> {
     // Süreç bitene kadar bir güncelleme sürüyor sayılır (kapatma onayı için).
-    let _guard = process::OpGuard::enter();
+    let _guard = process::OpGuard::enter()?;
 
     let stderr_app = app.clone();
     stream_with(

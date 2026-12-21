@@ -269,7 +269,7 @@ pub async fn developer_update(
 // APT ve Snap hizmetlerinden farklı olarak bu adımlar uygulama sürecine
 // bağlıdır. Doğrulama dahil tüm sıra boyunca kapatma onayı iste.
 fn apply_selection(home: &Path, rows: Vec<&Item>) -> Result<Vec<String>> {
-    let _guard = crate::process::OpGuard::enter();
+    let _guard = crate::process::OpGuard::enter()?;
     let mut results = vec![];
     for row in rows {
         let apply = row.apply.ok_or(crate::local(

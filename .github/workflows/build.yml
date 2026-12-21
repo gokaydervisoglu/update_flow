@@ -188,8 +188,16 @@ jobs:
         with:
           pattern: UpdateFlow-*
           path: packages
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: sudo apt-get update && sudo apt-get install -y apt-utils
       - name: Sürüm etiketini ve paketlerini yayınla
         env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          UPDATEFLOW_APT_SIGNING_KEY: ${{ secrets.UPDATEFLOW_APT_SIGNING_KEY }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PUBLISH_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
