@@ -16,6 +16,14 @@ export interface ReleaseNotes {
  * `src-tauri/Cargo.toml` sürümü birlikte artar ve listeye yeni giriş eklenir.
  */
 export const CHANGELOG: ReleaseNotes[] = [
+  {
+    version: "0.14.0",
+    date: "2026-12-21",
+    highlights: [
+      "Node.js, Dart ve Flutter, Rust ve uv için kurulu sürümleri ve kullanılabilen güncellemeleri tek ekranda görebilirsiniz.",
+      "Desteklenen araçlarda sürüm kurma, varsayılanı seçme ve kaldırma işlemlerini ayrı ayrı yönetebilirsiniz.",
+    ],
+  },
   {version:"0.13.0", date:"2026-12-13", highlights:[
     "Geliştirici araçlarını duruma göre filtreleyebilir, ayrıntıları satırdan açabilirsiniz.",
     "Flutter ve Rust kararlı sürümleri için ayrı onaylı güncelleme eklendi.",

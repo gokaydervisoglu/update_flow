@@ -1,11 +1,11 @@
-import { latest } from './release.js';
+import { latest, RELEASE_CACHE_CONTROL } from './release.js';
 
-// Version number for the page badges, cached at the edge.
+// A single response keeps the version badges and download buttons in sync.
 export async function GET() {
   try {
     const rel = await latest();
-    return Response.json({ version: rel.version }, {
-      headers: { 'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600' },
+    return Response.json(rel, {
+      headers: { 'Cache-Control': RELEASE_CACHE_CONTROL },
     });
   } catch {
     return Response.json({ version: null }, { status: 502, headers: { 'Cache-Control': 'no-store' } });

@@ -108,7 +108,9 @@ Linux'ta `python3 tests/apt-simulation.py`, paket kurmadan geçici bir test depo
 - **rust-tests:** `windows-latest` ve `ubuntu-22.04` üzerinde `cargo test`, Linux'ta ayrıca APT simülasyonu.
 - **windows:** NSIS kurulum paketini derler, harici VC++ runtime gerektirmediğini ve ana pencerenin açıldığını denetler.
 - **linux:** `ubuntu-22.04` üzerinde `.deb` ve AppImage derler.
-- **publish:** `v*` etiketlerinde (ya da sürüm etiketiyle elle başlatıldığında) dört iş de geçince paketleri GitHub Releases'a yayınlar.
+- **publish:** `main` dalında dört iş geçince `src-tauri/tauri.conf.json` içindeki yeni kararlı sürümden `vX.Y.Z` etiketi ve GitHub Release oluşturur. Windows kurulum dosyası, `.deb` ve AppImage yüklenince sürüm herkese açılır. Sürümle eşleşen `vX.Y.Z` etiketiyle veya bu etiketle elle başlatılan bir çalışmayla da yayın yapılabilir.
+
+Yeni sürüm için `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` ve `src-tauri/Cargo.lock` sürümlerini birlikte artırın. Site sürüm numarasını ve indirme bağlantılarını en güncel GitHub Release’ten alır.
 
 ### Mimari
 

@@ -1,4 +1,4 @@
-import { latest, RELEASES } from './release.js';
+import { latest, RELEASE_CACHE_CONTROL, RELEASES } from './release.js';
 
 // /download/windows, /download/deb, /download/appimage (see vercel.json)
 // send the browser straight to the newest file, so the download starts
@@ -14,7 +14,7 @@ export async function GET(request) {
     status: 302,
     headers: {
       Location: target,
-      'Cache-Control': target === RELEASES ? 'no-store' : 'public, max-age=0, s-maxage=300, stale-while-revalidate=3600',
+      'Cache-Control': target === RELEASES ? 'no-store' : RELEASE_CACHE_CONTROL,
     },
   });
 }

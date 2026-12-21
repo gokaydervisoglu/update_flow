@@ -26,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release etiketi (örn. v0.3.0). Doldurulursa kurulum dosyaları GitHub Releases'e yayınlanır."
+        description: "Paket sürümüyle eşleşen yayın etiketi (örn. v0.14.0). Boş bırakılırsa yalnız CI çalışır."
         required: false
         default: ""
 
@@ -172,23 +172,25 @@ jobs:
   publish:
     name: Windows ve Linux paketlerini yayınla
     needs: [frontend, rust-tests, windows, linux]
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    concurrency:
+      group: publish-release
+      queue: max
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           pattern: UpdateFlow-*
           path: packages
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
-          target_commitish: ${{ github.sha }}
-          name: UpdateFlow ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
-          generate_release_notes: true
-          fail_on_unmatched_files: true
-          files: |
-            packages/UpdateFlow-windows/*.exe
-            packages/UpdateFlow-linux/deb/*.deb
-            packages/UpdateFlow-linux/appimage/*.AppImage
+      - name: Sürüm etiketini ve paketlerini yayınla
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PUBLISH_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
+        run: bash .github/scripts/publish-release.sh
