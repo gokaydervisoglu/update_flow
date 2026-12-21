@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "UpdateFlow",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "identifier": "com.gokaydervisoglu.updateflow",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -36,6 +36,13 @@
       }
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVBMzU5OTM4NTNERkQyQ0IKUldUTDB0OVRPSmsxV2xTRFZkWHc1bUNiM2ZZclUzWXVsZFo0ODc5NkZPYXg1MWxUUnVPR3VTbXEK",
+      "endpoints": ["https://github.com/gokaydervisoglu/update_flow/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
+  },
   "bundle": {
     "active": true,
     "targets": ["nsis", "deb", "appimage"],
@@ -61,6 +68,8 @@
         "postInstallScript": "resources/postinst",
         "postRemoveScript": "resources/postrm",
         "files": {
+          "/usr/share/keyrings/updateflow.asc": "resources/updateflow.asc",
+          "/etc/apt/sources.list.d/updateflow.sources": "resources/updateflow.sources",
           "/usr/share/polkit-1/actions/com.gokaydervisoglu.updateflow.policy": "resources/com.gokaydervisoglu.updateflow.policy",
           "/usr/share/updateflow/updateflow-worker": "resources/updateflow-worker",
           "/usr/share/updateflow/updateflow-helper": "resources/updateflow-helper"

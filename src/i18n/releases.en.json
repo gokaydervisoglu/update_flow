@@ -1,4 +1,8 @@
 {
+  "0.14.1": [
+    "UpdateFlow checks for new releases and installs them with your approval on Windows and AppImage.",
+    "Ubuntu and Debian installations receive updates through a signed APT repository."
+  ],
   "0.14.0": [
     "See installed versions and available updates for Node.js, Dart and Flutter, Rust, and uv in one view.",
     "Install versions, choose the default, and remove versions for supported tools."

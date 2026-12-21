@@ -367,12 +367,27 @@ pub fn active_ops() -> usize {
 /// Güncelleme süresince canlı tutulur. Alanı gizlidir: örnek yalnız
 /// [`OpGuard::enter`] ile kurulabilir, yani sayaç artmadan örnek oluşmaz.
 #[derive(Debug)]
-pub struct OpGuard(());
+pub struct OpGuard {
+    _lock: std::sync::RwLockReadGuard<'static, ()>,
+}
+
+static OPERATIONS: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+pub fn installing_update() -> bool {
+    OPERATIONS.try_read().is_err()
+}
+
+pub fn exclusive_install() -> Result<std::sync::RwLockWriteGuard<'static, ()>, String> {
+    OPERATIONS.try_write().map_err(|_| "busy".to_string())
+}
 
 impl OpGuard {
-    pub fn enter() -> Self {
+    pub fn enter() -> Result<Self, String> {
+        let lock = OPERATIONS.try_read().map_err(|_| {
+            crate::local("UpdateFlow güncelleniyor.", "UpdateFlow is updating.").to_string()
+        })?;
         ACTIVE_OPS.fetch_add(1, Ordering::SeqCst);
-        Self(())
+        Ok(Self { _lock: lock })
     }
 }
 
@@ -455,9 +470,10 @@ mod tests {
         let _lock = GUARD_TEST.lock().unwrap();
         let before = active_ops();
         {
-            let _g1 = OpGuard::enter();
+            let _g1 = OpGuard::enter().unwrap();
+            assert!(exclusive_install().is_err());
             assert_eq!(active_ops(), before + 1);
-            let _g2 = OpGuard::enter();
+            let _g2 = OpGuard::enter().unwrap();
             assert_eq!(active_ops(), before + 2);
         }
         assert_eq!(active_ops(), before);

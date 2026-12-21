@@ -418,7 +418,7 @@ pub async fn winget_upgrade(app: AppHandle, ids: Vec<String>) -> Result<bool, St
             }
         }
         // Kuyruk boyunca bir güncelleme sürüyor sayılır (kapatma onayı için).
-        let _guard = OpGuard::enter();
+        let _guard = OpGuard::enter()?;
         let state = app.state::<UpgradeState>();
         let state = state.inner();
         let _queue = state.queue.try_lock().map_err(|_| {

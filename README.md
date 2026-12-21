@@ -35,6 +35,12 @@ Download the latest package from the [website](https://getupdateflow.vercel.app/
 
 UpdateFlow detects what your system supports. Without `snapd`, the Snap panel stays empty without an error.
 
+### Updating UpdateFlow
+
+Install 0.14.1 or later once to enable updates. The Windows installer and writable AppImage check for new releases at startup. Use the sidebar to check again or approve installation and restart after other package operations finish. On Windows, start UpdateFlow as a standard user for this step.
+
+The amd64 `.deb` adds a signed APT source in `/etc/apt/sources.list.d/updateflow.sources`. Refresh APT and upgrade `update-flow` through the system package manager. The signing key is scoped to that source. To disable the source, set `Enabled: no` in that file.
+
 ## Features
 
 ### Both platforms

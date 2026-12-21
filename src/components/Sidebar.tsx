@@ -1,3 +1,4 @@
+import { AppUpdate } from "./AppUpdate";
 import { t } from "../i18n";
 import { useRef, useState } from "react";
 import {
@@ -66,7 +67,7 @@ export function Sidebar({
   view: ViewId;
   onSelect: (v: ViewId) => void;
 }) {
-  const { platform, winget, wu, linuxApps, apt, snap, upgrading, sys, appVersion } = useStore();
+  const { platform, winget, wu, linuxApps, apt, snap, upgrading, busyIds, sys, appVersion } = useStore();
   const [notesOpen, setNotesOpen] = useState(false);
   // Sürüm düğmesi ile sürüm notları penceresinin birlikte durduğu kap: dışarı tıklama
   // kalıbı (Görev 7) bu kaptan dışarıyı "dışarı" sayar.
@@ -162,6 +163,7 @@ export function Sidebar({
           >
             v{appVersion}
           </button>
+          <AppUpdate busy={upgrading || busyIds?.size > 0} />
           {notesOpen && (
             <ReleaseNotesDialog
               version={appVersion}

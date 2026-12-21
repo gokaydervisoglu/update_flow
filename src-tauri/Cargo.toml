@@ -1,6 +1,6 @@
 [package]
 name = "updateflow"
-version = "0.14.0"
+version = "0.14.1"
 description = "Modern güncelleme merkezi — Windows (winget, Windows Update, GPU) ve Linux (apt, snap)"
 authors = ["gokaydervisoglu"]
 license = "MIT"
@@ -15,6 +15,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
+tauri-plugin-updater = "=2.10.1"
 tauri-plugin-os = "2"
 tauri-plugin-notification = "2"
 # 2.5.x sürümleri tauri ^2.12 ister; proje 2.11.2'de kilitli (Tauri yükseltmesi ayrı bir iş).

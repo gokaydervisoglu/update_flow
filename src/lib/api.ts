@@ -44,6 +44,8 @@ export async function appVersion(): Promise<string | null> {
 }
 
 export const api = {
+  checkUpdate: () => invoke<string | null>("check_update"),
+  installUpdate: (version: string) => invoke<void>("install_update", { version }),
   setLanguage: (language: import("../i18n").Language) => invoke<void>("set_language", { language }),
   diagnostics: (snapshot: import("../types").Snapshot) => invoke<import("../types").DiagnosticReport>("diagnostics", { snapshot }),
   exportDiagnostics: (report: import("../types").DiagnosticReport) => invoke<string>("export_diagnostics", { report }),

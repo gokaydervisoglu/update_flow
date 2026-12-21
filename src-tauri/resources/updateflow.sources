@@ -1,0 +1,5 @@
+Types: deb
+URIs: https://github.com/gokaydervisoglu/update_flow/releases/latest/download/
+Suites: ./
+Architectures: amd64
+Signed-By: /usr/share/keyrings/updateflow.asc

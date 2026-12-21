@@ -59,6 +59,11 @@ if [[ -n $tag_commit && $tag_commit != "$GITHUB_SHA" ]]; then
   exit 1
 fi
 
+bash .github/scripts/sign-updates.sh "${files[@]}"
+apt_dir=$(dirname "${files[1]}")
+files+=("${files[0]}.sig" "${files[2]}.sig" packages/latest.json
+        "$apt_dir/InRelease" "$apt_dir/Packages" "$apt_dir/Packages.gz")
+
 draft_target=$(awk -v tag="$tag" '$1 == tag && $2 == "true" {print $4}' <<< "$releases")
 if [[ -z $draft_target ]]; then
   gh release create "$tag" --draft --target "$GITHUB_SHA" --title "UpdateFlow $tag" --generate-notes

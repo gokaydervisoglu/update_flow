@@ -1702,7 +1702,7 @@ pub async fn developer_version_switch(id: String) -> Result<String> {
             "Ev dizini bulunamadı.",
             "Home directory not found.",
         ))?;
-        let _guard = crate::process::OpGuard::enter();
+        let _guard = crate::process::OpGuard::enter()?;
         let (msg, prev) = apply_switch(&home, &item)?;
         if let Some(p) = prev {
             session
