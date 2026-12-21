@@ -42,7 +42,7 @@ const other = lang === 'tr' ? 'en' : 'tr';
   </head>
   <body>
     <slot />
-    <!-- Show the newest version number, even between site builds -->
+    <!-- Refresh the version and packages together between site builds -->
     <script is:inline>
       (function () {
         fetch('/api/latest')
@@ -50,8 +50,15 @@ const other = lang === 'tr' ? 'en' : 'tr';
           .then(function (d) {
             var v = d && d.version;
             if (!v || v === 'v') return;
-            document.querySelectorAll('[data-ver]').forEach(function (el) { el.textContent = v; });
+            document.querySelectorAll('[data-ver]').forEach(function (el) {
+              el.textContent = v;
+              el.hidden = false;
+            });
             document.querySelectorAll('[data-ver-suffix]').forEach(function (el) { el.textContent = ' · ' + v; });
+            document.querySelectorAll('[data-dl]').forEach(function (el) {
+              var file = d.files && d.files[el.dataset.dl];
+              if (file) el.href = file;
+            });
           })
           .catch(function () {});
       })();

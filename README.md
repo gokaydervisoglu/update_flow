@@ -108,7 +108,9 @@ On Linux, `python3 tests/apt-simulation.py` checks dependency resolution against
 - **rust-tests:** `cargo test` on `windows-latest` and `ubuntu-22.04`, plus the APT simulation on Linux.
 - **windows:** builds the NSIS installer, checks that it needs no external VC++ runtime and that the main window opens.
 - **linux:** builds the `.deb` and AppImage on `ubuntu-22.04`.
-- **publish:** for `v*` tags (or a manual run with a release tag), once all four jobs pass, publishes the packages to GitHub Releases.
+- **publish:** after all four jobs pass on `main`, reads the app version from `src-tauri/tauri.conf.json` and publishes each new stable version as a `vX.Y.Z` tag and GitHub release. The Windows installer, `.deb` and AppImage are uploaded before the release becomes public. A matching `vX.Y.Z` tag or a manual run with that tag can also publish the version.
+
+For a new release, update the version in `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` together. The site reads the latest release for its version and download links.
 
 ### Architecture
 
