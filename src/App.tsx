@@ -1,9 +1,19 @@
 import { applyLanguage, readPreference, type Preference, t } from "./i18n";
 import { DiagnosticsView } from "./components/DiagnosticsView";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { StoreProvider, useStore } from "./store";
 import { api } from "./lib/api";
+import {
+  applyUiDensity,
+  defaultUiPreferences,
+  isSidebarViewVisible,
+  readUiPreferences,
+  resolveEffectiveView,
+  saveUiPreferences,
+  type UiPreferences,
+} from "./lib/uiPreferences";
 import { Sidebar } from "./components/Sidebar";
+import { SettingsView } from "./components/SettingsView";
 import { CloseRequestDialog } from "./components/CloseRequestDialog";
 import { Dashboard } from "./components/Dashboard";
 // Windows view'ları
@@ -118,22 +128,85 @@ function AppShell() {
     return () => window.removeEventListener("languagechange", sync);
   }, [choice]);
 
+  const [uiPrefs, setUiPrefs] = useState<UiPreferences>(readUiPreferences);
   const [view, setView] = useState<ViewId>("dashboard");
-  const { platform, developerLoading, upgrading } = useStore();
+  const startupApplied = useRef(false);
+  const { platform, setAdminOnce, setOpenNvidiaAfterUpdate } = useStore();
+
+  useEffect(() => {
+    applyUiDensity(uiPrefs.density);
+  }, [uiPrefs.density]);
+
+  // Platform ilk kez algılandığında kullanıcının seçtiği varsayılan açılış ekranına geç.
+  useEffect(() => {
+    if (platform === "unknown" || startupApplied.current) return;
+    startupApplied.current = true;
+    const effective = resolveEffectiveView(uiPrefs.defaultView, platform, uiPrefs, developerEnabled);
+    if (effective !== "dashboard") {
+      setView(effective);
+    }
+  }, [platform, uiPrefs, developerEnabled]);
+
+  // Açık olan sekme gizlenirse (veya Geliştirici Araçları kapatılırsa) Genel Bakış'a dön.
+  useEffect(() => {
+    if (platform === "unknown") return;
+    if (!isSidebarViewVisible(view, uiPrefs, developerEnabled)) {
+      setView("dashboard");
+    }
+  }, [platform, view, uiPrefs, developerEnabled]);
+
+  const handleSelectView = useCallback((next: ViewId) => {
+    startupApplied.current = true;
+    setView(next);
+  }, []);
+
+  const handleUpdateUiPrefs = useCallback((updater: (prev: UiPreferences) => UiPreferences) => {
+    setUiPrefs((prev) => saveUiPreferences(updater(prev)));
+  }, []);
+
+  const handleLanguageChange = useCallback((next: Preference) => {
+    setChoice(next);
+    setLocale(applyLanguage(next, true));
+  }, []);
+
+  const handleResetDefaults = useCallback(() => {
+    const resetPrefs = saveUiPreferences(defaultUiPreferences());
+    setUiPrefs(resetPrefs);
+    applyUiDensity(resetPrefs.density);
+    setChoice("system");
+    setLocale(applyLanguage("system", true));
+    setDeveloperEnabled(true);
+    try {
+      localStorage.removeItem(developerKey);
+    } catch {
+      /* Yalnız bu oturum. */
+    }
+    setAdminOnce?.(true);
+    setOpenNvidiaAfterUpdate?.(true);
+  }, [setAdminOnce, setOpenNvidiaAfterUpdate]);
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">
       <WingetMissingBanner />
       <div className="flex flex-1 overflow-hidden">
-        <Sidebar developerEnabled={developerEnabled} view={view} onSelect={setView} />
-        <main className="flex-1 overflow-y-auto p-6">
+        <Sidebar
+          developerEnabled={developerEnabled}
+          uiPrefs={uiPrefs}
+          view={view}
+          onSelect={handleSelectView}
+        />
+        <main className="uf-main flex-1 overflow-y-auto p-6">
           <div className="mx-auto max-w-5xl">
             {platform === "unknown" ? (
               <StartupSkeleton />
             ) : (
               <>
                 {view === "dashboard" && (
-                  <Dashboard developerEnabled={developerEnabled} onNavigate={setView} />
+                  <Dashboard
+                    developerEnabled={developerEnabled}
+                    sections={uiPrefs.dashboardSections}
+                    onNavigate={handleSelectView}
+                  />
                 )}
                 {/* Windows — yalnız Windows'ta çizilir */}
                 {platform === "windows" && view === "winget" && <WingetView />}
@@ -148,56 +221,14 @@ function AppShell() {
                   <DeveloperToolsView />
                 )}
                 {view === "settings" && (
-                  <section>
-                    <h1 className="mb-5 text-lg font-semibold text-white">{t("settings")}</h1>
-                    <label className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900 p-4 text-sm">
-                      {t("interfaceLanguage")}
-                      <select
-                        className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2"
-                        value={choice}
-                        onChange={(event) => {
-                          const next = event.target.value as Preference;
-                          setChoice(next);
-                          setLocale(applyLanguage(next, true));
-                        }}
-                      >
-                        <option value="system">{t("systemLanguage")}</option>
-                        <option value="tr" lang="tr">
-                          Türkçe
-                        </option>
-                        <option value="en" lang="en">
-                          English
-                        </option>
-                      </select>
-                    </label>
-                    {platform === "linux" && (
-                      <label className="mt-3 flex items-center justify-between gap-5 rounded-xl border border-slate-800 bg-slate-900 p-4 text-sm">
-                        <span>
-                          <span className="font-medium text-white">{t("developerTitle")}</span>
-                          <span className="mt-1 block text-xs leading-5 text-slate-400">
-                            {t("developerSetting")}
-                          </span>
-                        </span>
-                        <input
-                          type="checkbox"
-                          role="switch"
-                          aria-label={t("developerTitle")}
-                          className="h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full bg-slate-600 p-1 transition-colors before:block before:h-4 before:w-4 before:rounded-full before:bg-white before:transition-transform checked:bg-indigo-500 checked:before:translate-x-5 focus-visible:outline-2 focus-visible:outline-indigo-300 disabled:opacity-50"
-                          checked={developerEnabled}
-                          disabled={developerLoading || upgrading}
-                          onChange={(event) => {
-                            const enabled = event.target.checked;
-                            setDeveloperEnabled(enabled);
-                            try {
-                              localStorage.setItem(developerKey, String(enabled));
-                            } catch {
-                              /* Yalnız bu oturum. */
-                            }
-                          }}
-                        />
-                      </label>
-                    )}
-                  </section>
+                  <SettingsView
+                    languageChoice={choice}
+                    onLanguageChange={handleLanguageChange}
+                    developerEnabled={developerEnabled}
+                    uiPrefs={uiPrefs}
+                    onUpdateUiPrefs={handleUpdateUiPrefs}
+                    onResetDefaults={handleResetDefaults}
+                  />
                 )}
                 {view === "log" && <LogView />}
                 {view === "diagnostics" && <DiagnosticsView />}

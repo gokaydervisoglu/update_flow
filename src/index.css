@@ -27,3 +27,28 @@ body {
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/* Kompakt görünüm modu — tüm ekranlarda daha sıkı boşluk ve satır yoğunluğu */
+:root[data-density="compact"] .uf-main {
+  padding: 1rem;
+}
+
+:root[data-density="compact"] .uf-sidebar {
+  width: 14rem;
+  padding: 0.75rem;
+}
+
+:root[data-density="compact"] .uf-nav-item {
+  padding-top: 0.4rem;
+  padding-bottom: 0.4rem;
+}
+
+:root[data-density="compact"] table th,
+:root[data-density="compact"] table td {
+  padding-top: 0.45rem;
+  padding-bottom: 0.45rem;
+}
+
+:root[data-density="compact"] .uf-card {
+  border-radius: 0.85rem;
+}
