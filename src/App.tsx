@@ -107,15 +107,7 @@ function StartupSkeleton() {
   );
 }
 
-const developerKey = "updateflow.developerEnabled";
 function AppShell() {
-  const [developerEnabled, setDeveloperEnabled] = useState(() => {
-    try {
-      return localStorage.getItem(developerKey) !== "false";
-    } catch {
-      return true;
-    }
-  });
   const [choice, setChoice] = useState(readPreference);
   const [locale, setLocale] = useState(() => applyLanguage(choice));
   useEffect(() => {
@@ -141,19 +133,19 @@ function AppShell() {
   useEffect(() => {
     if (platform === "unknown" || startupApplied.current) return;
     startupApplied.current = true;
-    const effective = resolveEffectiveView(uiPrefs.defaultView, platform, uiPrefs, developerEnabled);
+    const effective = resolveEffectiveView(uiPrefs.defaultView, platform, uiPrefs, true);
     if (effective !== "dashboard") {
       setView(effective);
     }
-  }, [platform, uiPrefs, developerEnabled]);
+  }, [platform, uiPrefs]);
 
-  // Açık olan sekme gizlenirse (veya Geliştirici Araçları kapatılırsa) Genel Bakış'a dön.
+  // Açık olan sekme gizlenirse Genel Bakış'a dön.
   useEffect(() => {
     if (platform === "unknown") return;
-    if (!isSidebarViewVisible(view, uiPrefs, developerEnabled)) {
+    if (!isSidebarViewVisible(view, uiPrefs, true)) {
       setView("dashboard");
     }
-  }, [platform, view, uiPrefs, developerEnabled]);
+  }, [platform, view, uiPrefs]);
 
   const handleSelectView = useCallback((next: ViewId) => {
     startupApplied.current = true;
@@ -175,12 +167,6 @@ function AppShell() {
     applyUiDensity(resetPrefs.density);
     setChoice("system");
     setLocale(applyLanguage("system", true));
-    setDeveloperEnabled(true);
-    try {
-      localStorage.removeItem(developerKey);
-    } catch {
-      /* Yalnız bu oturum. */
-    }
     setAdminOnce?.(true);
     setOpenNvidiaAfterUpdate?.(true);
   }, [setAdminOnce, setOpenNvidiaAfterUpdate]);
@@ -190,7 +176,6 @@ function AppShell() {
       <WingetMissingBanner />
       <div className="flex flex-1 overflow-hidden">
         <Sidebar
-          developerEnabled={developerEnabled}
           uiPrefs={uiPrefs}
           view={view}
           onSelect={handleSelectView}
@@ -203,7 +188,6 @@ function AppShell() {
               <>
                 {view === "dashboard" && (
                   <Dashboard
-                    developerEnabled={developerEnabled}
                     sections={uiPrefs.dashboardSections}
                     onNavigate={handleSelectView}
                   />
@@ -217,14 +201,12 @@ function AppShell() {
                 {platform === "linux" && view === "apt" && <AptView />}
                 {platform === "linux" && view === "snap" && <SnapView />}
                 {platform === "linux" && view === "linux-sources" && <LinuxSourcesView />}
-                {platform === "linux" && developerEnabled && view === "developer" && (
-                  <DeveloperToolsView />
-                )}
+                {platform === "linux" && view === "developer" && <DeveloperToolsView />}
                 {view === "settings" && (
                   <SettingsView
                     languageChoice={choice}
                     onLanguageChange={handleLanguageChange}
-                    developerEnabled={developerEnabled}
+                    developerEnabled
                     uiPrefs={uiPrefs}
                     onUpdateUiPrefs={handleUpdateUiPrefs}
                     onResetDefaults={handleResetDefaults}

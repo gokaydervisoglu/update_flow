@@ -85,6 +85,7 @@ const DEFAULT_DASHBOARD_SECTIONS: Record<DashboardSectionId, boolean> = {
 };
 
 export const UI_PREFERENCES_KEY = "updateflow.uiPreferences.v1";
+const LEGACY_DEVELOPER_KEY = "updateflow.developerEnabled";
 
 export function defaultUiPreferences(): UiPreferences {
   return {
@@ -159,8 +160,20 @@ export function sanitizeUiPreferences(raw: unknown): UiPreferences {
 export function readUiPreferences(): UiPreferences {
   try {
     const raw = localStorage.getItem(UI_PREFERENCES_KEY);
-    if (!raw) return defaultUiPreferences();
-    return sanitizeUiPreferences(JSON.parse(raw));
+    const prefs = raw ? sanitizeUiPreferences(JSON.parse(raw)) : defaultUiPreferences();
+    // Eski "Genel > Geliştirici Araçları" anahtarı kapalıysa bir kez Sol Menü tercihine aktar.
+    const legacyDev = localStorage.getItem(LEGACY_DEVELOPER_KEY);
+    if (legacyDev !== null) {
+      localStorage.removeItem(LEGACY_DEVELOPER_KEY);
+      if (legacyDev === "false" && !prefs.hiddenSidebarViews.includes("developer")) {
+        return saveUiPreferences({
+          ...prefs,
+          hiddenSidebarViews: [...prefs.hiddenSidebarViews, "developer"],
+          defaultView: prefs.defaultView === "developer" ? "dashboard" : prefs.defaultView,
+        });
+      }
+    }
+    return prefs;
   } catch {
     return defaultUiPreferences();
   }
