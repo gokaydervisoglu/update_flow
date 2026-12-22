@@ -73,4 +73,11 @@ describe("uiPreferences", () => {
     });
     expect(() => saveUiPreferences(defaultUiPreferences())).not.toThrow();
   });
+
+  it("eski updateflow.developerEnabled=false tercihini Sol Menü gizli listesine aktarır", () => {
+    localStorage.setItem("updateflow.developerEnabled", "false");
+    const migrated = readUiPreferences();
+    expect(migrated.hiddenSidebarViews).toContain("developer");
+    expect(localStorage.getItem("updateflow.developerEnabled")).toBeNull();
+  });
 });
