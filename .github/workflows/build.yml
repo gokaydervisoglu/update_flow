@@ -34,10 +34,42 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
 
 jobs:
+  release-check:
+    name: Sürüm yayını gerekli mi?
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      needed: ${{ steps.check.outputs.needed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            src-tauri/tauri.conf.json
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [[ "${{ startsWith(github.ref, 'refs/tags/v') }}" == "true" ]] || [[ "${{ github.event_name == 'workflow_dispatch' && inputs.release_tag != '' }}" == "true" ]]; then
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}" == "true" ]]; then
+            version=$(jq -er '.version' src-tauri/tauri.conf.json)
+            if gh api "repos/$GH_REPO/releases/tags/v$version" --jq '.draft' 2>/dev/null | grep -qx 'false'; then
+              echo "v$version zaten yayında; ağır paketleme atlanıyor."
+              echo "needed=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "v$version yayında değil; paketleme ve yayın başlatılıyor."
+              echo "needed=true" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+          echo "needed=false" >> "$GITHUB_OUTPUT"
   frontend:
     name: Frontend (typecheck + build)
     runs-on: ubuntu-latest
@@ -82,7 +114,8 @@ jobs:
 
   windows:
     name: Windows installer (NSIS)
-    if: github.event_name != 'pull_request'
+    needs: [release-check]
+    if: needs.release-check.outputs.needed == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -141,7 +174,8 @@ jobs:
 
   linux:
     name: Linux (deb + AppImage)
-    if: github.event_name != 'pull_request'
+    needs: [release-check]
+    if: needs.release-check.outputs.needed == 'true'
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -177,11 +211,8 @@ jobs:
 
   publish:
     name: Windows ve Linux paketlerini yayınla
-    needs: [frontend, rust-tests, windows, linux]
-    if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      startsWith(github.ref, 'refs/tags/v') ||
-      (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    needs: [frontend, rust-tests, release-check, windows, linux]
+    if: needs.release-check.outputs.needed == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
