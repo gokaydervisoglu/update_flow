@@ -1,6 +1,6 @@
 [package]
 name = "updateflow"
-version = "0.15.0"
+version = "0.15.1"
 description = "Modern güncelleme merkezi — Windows (winget, Windows Update, GPU) ve Linux (apt, snap)"
 authors = ["gokaydervisoglu"]
 license = "MIT"
