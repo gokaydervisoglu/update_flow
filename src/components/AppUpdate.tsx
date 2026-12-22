@@ -1,32 +1,48 @@
 import { useEffect, useState } from "react";
+import { ArrowUpCircle, Loader2, RefreshCw } from "lucide-react";
 import { t } from "../i18n";
 import { api } from "../lib/api";
 
-type Status = "checking" | "ready" | "current" | "installing" | "failed" | "apt" | "unsupported" | "elevated";
+type Status =
+  | "checking"
+  | "ready"
+  | "current"
+  | "installing"
+  | "failed"
+  | "apt"
+  | "unsupported"
+  | "elevated";
 
 export function AppUpdate({ busy }: { busy: boolean }) {
   const [status, setStatus] = useState<Status>("checking");
   const [version, setVersion] = useState("");
   const [attempt, setAttempt] = useState(0);
-  const [error, setError] = useState<"updateFailed" | "updateBusy" | "updateChanged">("updateFailed");
+  const [error, setError] = useState<"updateFailed" | "updateBusy" | "updateChanged">(
+    "updateFailed",
+  );
 
   useEffect(() => {
     let active = true;
     setStatus("checking");
-    api.checkUpdate().then((next) => {
-      if (!active) return;
-      setVersion(next ?? "");
-      setStatus(next ? "ready" : "current");
-    }).catch((reason) => {
-      if (!active) return;
-      if (reason === "apt" || reason === "unsupported" || reason === "elevated") {
-        setStatus(reason);
-      } else {
-        setError("updateFailed");
-        setStatus("failed");
-      }
-    });
-    return () => { active = false; };
+    api
+      .checkUpdate()
+      .then((next) => {
+        if (!active) return;
+        setVersion(next ?? "");
+        setStatus(next ? "ready" : "current");
+      })
+      .catch((reason) => {
+        if (!active) return;
+        if (reason === "apt" || reason === "unsupported" || reason === "elevated") {
+          setStatus(reason);
+        } else {
+          setError("updateFailed");
+          setStatus("failed");
+        }
+      });
+    return () => {
+      active = false;
+    };
   }, [attempt]);
 
   async function install() {
@@ -42,23 +58,73 @@ export function AppUpdate({ busy }: { busy: boolean }) {
     }
   }
 
-  if (status === "unsupported") return null;
-  const button = "w-full rounded-lg border border-slate-700 px-2 py-2 text-slate-200 hover:bg-slate-800 disabled:opacity-50";
+  if (status === "unsupported" || status === "apt") return null;
+
   return (
-    <div className="mt-2 space-y-2 px-1 text-xs text-slate-400" aria-live="polite">
-      {status === "apt" && <p>{t("appUpdateApt")}</p>}
-      {status === "elevated" && <p>{t("appUpdateElevated")}</p>}
-      {status === "checking" && <p>{t("checkingAppUpdate")}</p>}
-      {status === "ready" && <>
-        <p className="text-emerald-300">{t("appUpdateAvailable", version)}</p>
-        {busy && <p>{t("updateBusy")}</p>}
-        <button className={button} disabled={busy} onClick={install}>{t("installAppUpdate")}</button>
-      </>}
-      {status === "installing" && <p>{t("installingAppUpdate")}</p>}
-      {status === "current" && attempt > 0 && <p>{t("appCurrent")}</p>}
-      {status === "failed" && <p className="text-amber-300">{t(error)}</p>}
+    <div className="flex items-center gap-1.5" aria-live="polite">
+      {status === "checking" && (
+        <button
+          type="button"
+          disabled
+          aria-label={t("checkingAppUpdate")}
+          title={t("checkingAppUpdate")}
+          className="inline-flex h-6 w-6 items-center justify-center rounded-lg text-slate-500"
+        >
+          <RefreshCw size={13} className="animate-spin" />
+        </button>
+      )}
+
+      {status === "ready" && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void install()}
+          aria-label={t("installAppUpdate")}
+          title={busy ? t("updateBusy") : t("appUpdateAvailable", version)}
+          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/20 px-2 py-0.5 text-[11px] font-semibold text-emerald-200 shadow-sm shadow-emerald-500/20 transition-colors hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+          <ArrowUpCircle size={12} className="shrink-0" />
+          <span>v{version}</span>
+        </button>
+      )}
+
+      {status === "installing" && (
+        <span
+          title={t("installingAppUpdate")}
+          className="inline-flex items-center gap-1 rounded-lg border border-indigo-400/30 bg-indigo-500/15 px-2 py-0.5 text-[11px] font-medium text-indigo-200"
+        >
+          <Loader2 size={12} className="animate-spin" />
+          <span>v{version}</span>
+        </span>
+      )}
+
       {(status === "current" || status === "failed") && (
-        <button className={button} onClick={() => setAttempt((n) => n + 1)}>{t("checkAppUpdate")}</button>
+        <button
+          type="button"
+          onClick={() => setAttempt((n) => n + 1)}
+          aria-label={t("checkAppUpdate")}
+          title={
+            status === "failed"
+              ? t(error)
+              : attempt > 0
+                ? t("appCurrent")
+                : t("checkAppUpdate")
+          }
+          className={`inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg transition-colors ${
+            status === "failed"
+              ? "text-amber-400 hover:bg-amber-500/15"
+              : "text-slate-500 hover:bg-slate-800 hover:text-slate-200"
+          }`}
+        >
+          <RefreshCw size={13} />
+        </button>
+      )}
+
+      {status === "elevated" && (
+        <span title={t("appUpdateElevated")} className="text-[10px] text-amber-300">
+          !
+        </span>
       )}
     </div>
   );

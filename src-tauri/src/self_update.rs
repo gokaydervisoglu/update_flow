@@ -11,7 +11,7 @@ fn channel() -> Result<(), &'static str> {
         #[cfg(target_os = "linux")]
         Some(BundleType::AppImage) if std::env::var_os("APPIMAGE").is_some() => Ok(()),
         #[cfg(target_os = "linux")]
-        Some(BundleType::Deb) => Err("apt"),
+        Some(BundleType::Deb) => Ok(()),
         _ => Err("unsupported"),
     }
 }
@@ -39,6 +39,29 @@ pub async fn install_update(app: AppHandle, version: String) -> Result<(), Strin
         .await?
         .filter(|update| update.version == version)
         .ok_or("changed")?;
+
+    // Debian/Ubuntu (.deb) kurulumları imzalı APT deposu + pkexec yardımcı hizmeti ile güncellenir.
+    #[cfg(target_os = "linux")]
+    if matches!(tauri::utils::platform::bundle_type(), Some(BundleType::Deb)) {
+        if crate::process::active_ops() > 0 {
+            return Err("busy".into());
+        }
+        let handle = app.clone();
+        let outcome = tauri::async_runtime::spawn_blocking(move || {
+            crate::linux::polkit::run_helper(&handle, "session-apt", &["update-flow".to_string()])
+        })
+        .await
+        .map_err(|_| "install".to_string())?
+        .map_err(|_| "install".to_string())?;
+        if matches!(
+            outcome.status,
+            crate::linux::polkit::UpgradeStatus::Success
+        ) {
+            app.restart();
+        }
+        return Err("install".into());
+    }
+
     update.timeout = Some(Duration::from_secs(600));
     let bytes = update
         .download(|_, _| {}, || {})

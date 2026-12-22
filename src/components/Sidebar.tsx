@@ -181,14 +181,16 @@ export function Sidebar({
           kalır (yerleşim değişmez). */}
       {appVersion && (
         <div ref={notesRef} className="contents">
-          <button
-            onClick={() => setNotesOpen(true)}
-            aria-label={t("releaseNotesLink")}
-            className="mt-3 w-full rounded-xl border border-slate-800/80 bg-slate-900/40 px-3 py-2 text-left text-xs text-slate-500 transition-colors hover:border-slate-600 hover:text-slate-300"
-          >
-            v{appVersion}
-          </button>
-          <AppUpdate busy={upgrading || busyIds?.size > 0} />
+          <div className="mt-3 flex w-full items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-slate-900/40 px-3 py-1.5 text-xs text-slate-500 transition-colors hover:border-slate-700">
+            <button
+              onClick={() => setNotesOpen(true)}
+              aria-label={t("releaseNotesLink")}
+              className="flex-1 cursor-pointer py-0.5 text-left text-xs text-slate-400 transition-colors hover:text-slate-200"
+            >
+              v{appVersion}
+            </button>
+            <AppUpdate busy={upgrading || busyIds?.size > 0} />
+          </div>
           {notesOpen && (
             <ReleaseNotesDialog
               version={appVersion}
