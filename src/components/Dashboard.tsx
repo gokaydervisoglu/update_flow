@@ -279,6 +279,8 @@ function LinuxDashboard({
     linuxAppsError,
     snap,
     snapLoading,
+    linuxSources,
+    linuxSourcesLoading,
     developer,
     developerLoading,
     snapError,
@@ -395,6 +397,22 @@ function LinuxDashboard({
       </div>
 
       <LinuxNotice />
+      <Button
+        variant="ghost"
+        className="w-full !justify-between"
+        onClick={() => onNavigate("linux-sources")}
+      >
+        {t("linuxSourcesDashboardLabel")}{" "}
+        {linuxSourcesLoading
+          ? t("scanning")
+          : !linuxSources
+            ? t("scanSeparately")
+            : t(
+                "linuxSourcesUpdatesCount",
+                linuxSources.items.filter((r) => r.status === "update").length,
+              ) + (linuxSources.errors.length ? " · " + t("incompleteScan") : "")}
+        <ArrowRight size={16} />
+      </Button>
       {developerEnabled && (
         <Button
           variant="ghost"

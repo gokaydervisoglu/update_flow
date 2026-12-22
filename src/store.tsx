@@ -22,6 +22,7 @@ import {
 } from "./lib/api";
 import type {
   LinuxHealth,
+  LinuxSourcesReport,
   DeveloperReport,
   DeveloperItem,
   AptPackage,
@@ -112,6 +113,11 @@ interface Store {
   snapLoading: boolean;
   snapError: string | null;
   refreshSnap: () => Promise<SnapPackage[] | null>;
+
+  linuxSources: LinuxSourcesReport | null;
+  linuxSourcesLoading: boolean;
+  linuxSourcesError: string | null;
+  refreshLinuxSources: () => Promise<void>;
 
   // ─── Ortak ───────────────────────────────────────────────────────────────
   /** Güncelleme sürerken pencere kapatılmak istendi (arka uç `close-requested`). */
@@ -808,6 +814,24 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
   const [developerLoading, setDeveloperLoading] = useState(false);
   const [developerResult, setDeveloperResult] = useState("");
   const scanningDeveloper = useRef(false);
+  const [linuxSources, setLinuxSources] = useState<LinuxSourcesReport | null>(null);
+  const [linuxSourcesLoading, setLinuxSourcesLoading] = useState(false);
+  const [linuxSourcesError, setLinuxSourcesError] = useState<string | null>(null);
+  const scanningLinuxSources = useRef(false);
+  const refreshLinuxSources = useCallback(async () => {
+    if (scanningLinuxSources.current) return;
+    scanningLinuxSources.current = true;
+    setLinuxSourcesLoading(true);
+    setLinuxSourcesError(null);
+    try {
+      setLinuxSources(await api.linuxSourcesScan());
+    } catch (e) {
+      setLinuxSourcesError(errText(e));
+    } finally {
+      scanningLinuxSources.current = false;
+      setLinuxSourcesLoading(false);
+    }
+  }, []);
   const refreshDeveloper = useCallback(async () => {
     if (scanningDeveloper.current || upgradingRef.current) return;
     scanningDeveloper.current = true;
@@ -1051,6 +1075,10 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       snapLoading: snapLoading || (!skipReady && !skipError),
       snapError: snapError ?? skipError,
       refreshSnap,
+      linuxSources,
+      linuxSourcesLoading,
+      linuxSourcesError,
+      refreshLinuxSources,
       developer, developerLoading, developerResult, refreshDeveloper, runDeveloper,
       closeRequested,
       dismissCloseRequest,
@@ -1111,6 +1139,10 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       snapLoading,
       snapError,
       refreshSnap,
+      linuxSources,
+      linuxSourcesLoading,
+      linuxSourcesError,
+      refreshLinuxSources,
       developer, developerLoading, developerResult, refreshDeveloper, runDeveloper,
       closeRequested,
       dismissCloseRequest,
