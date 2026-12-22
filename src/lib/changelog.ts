@@ -17,6 +17,14 @@ export interface ReleaseNotes {
  */
 export const CHANGELOG: ReleaseNotes[] = [
   {
+    version: "0.15.0",
+    date: "2026-12-22",
+    highlights: [
+      "Linux’ta Flatpak, AppImage ve doğrulanmış GitHub Releases kaynakları ile Firmware, Kernel, NVIDIA ve Docker için salt okunur sürüm ve güncelleme bildirimi eklendi.",
+      "Ayarlar sayfası kategorilere ayrıldı; Genel Bakış kartlarını, sol menü sekmelerini, görünüm yoğunluğunu ve varsayılan açılış ekranını özelleştirebilirsiniz.",
+    ],
+  },
+  {
     version: "0.14.1",
     date: "2026-12-21",
     highlights: [

@@ -1,4 +1,8 @@
 {
+  "0.15.0": [
+    "Added read-only version and update notices on Linux for Flatpak, AppImage, verified GitHub Releases, Firmware, Kernel, NVIDIA, and Docker.",
+    "Reorganized Settings into categories so you can customize Overview cards, sidebar tabs, display density, and the default startup screen."
+  ],
   "0.14.1": [
     "UpdateFlow checks for new releases and installs them with your approval on Windows and AppImage.",
     "Ubuntu and Debian installations receive updates through a signed APT repository."
