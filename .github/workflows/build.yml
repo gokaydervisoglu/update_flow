@@ -69,9 +69,11 @@ jobs:
           key: tests-${{ runner.os }}
       - name: Sistem bağımlılıkları kur
         if: runner.os == 'Linux'
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          sudo -E apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
       - name: Yalıtılmış APT güvenlik güncellemesi simülasyonu
         if: runner.os == 'Linux'
         run: python3 tests/apt-simulation.py
@@ -80,6 +82,7 @@ jobs:
 
   windows:
     name: Windows installer (NSIS)
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -138,6 +141,7 @@ jobs:
 
   linux:
     name: Linux (deb + AppImage)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -151,9 +155,11 @@ jobs:
           workspaces: src-tauri
       # Tauri Linux build için gerekli sistem kütüphaneleri.
       - name: Sistem bağımlılıkları kur
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          sudo -E apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
       - run: npm ci
       - name: Tauri build (deb + AppImage)
         run: npm run tauri build
