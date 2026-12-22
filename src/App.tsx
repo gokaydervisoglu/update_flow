@@ -13,6 +13,7 @@ import { DriversView } from "./components/DriversView";
 // Linux view'ları
 import { AptView } from "./components/AptView";
 import { LinuxApplicationsView } from "./components/LinuxApplicationsView";
+import { LinuxSourcesView } from "./components/LinuxSourcesView";
 import { DeveloperToolsView } from "./components/DeveloperToolsView";
 import { SnapView } from "./components/SnapView";
 import { LogView } from "./components/LogView";
@@ -142,6 +143,7 @@ function AppShell() {
                 {platform === "linux" && view === "linux-apps" && <LinuxApplicationsView />}
                 {platform === "linux" && view === "apt" && <AptView />}
                 {platform === "linux" && view === "snap" && <SnapView />}
+                {platform === "linux" && view === "linux-sources" && <LinuxSourcesView />}
                 {platform === "linux" && developerEnabled && view === "developer" && (
                   <DeveloperToolsView />
                 )}

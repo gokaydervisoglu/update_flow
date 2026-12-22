@@ -14,6 +14,7 @@ import {
   Code2,
   HardDrive,
   AppWindow,
+  Layers,
 } from "lucide-react";
 import type { ViewId } from "../types";
 import { useStore } from "../store";
@@ -39,6 +40,7 @@ function navItems(platform: string): NavItem[] {
       { id: "linux-apps", label: t("applications"), icon: AppWindow },
       { id: "apt", label: t("systemPackages"), icon: HardDrive },
       { id: "snap", label: "Snap", icon: Boxes },
+      { id: "linux-sources", label: t("linuxSourcesTitle"), icon: Layers },
       { id: "developer", label: t("developerTitle"), icon: Code2 },
       ...common.slice(1),
     ];
@@ -67,7 +69,19 @@ export function Sidebar({
   view: ViewId;
   onSelect: (v: ViewId) => void;
 }) {
-  const { platform, winget, wu, linuxApps, apt, snap, upgrading, busyIds, sys, appVersion } = useStore();
+  const {
+    platform,
+    winget,
+    wu,
+    linuxApps,
+    apt,
+    snap,
+    linuxSources,
+    upgrading,
+    busyIds,
+    sys,
+    appVersion,
+  } = useStore();
   const [notesOpen, setNotesOpen] = useState(false);
   // Sürüm düğmesi ile sürüm notları penceresinin birlikte durduğu kap: dışarı tıklama
   // kalıbı (Görev 7) bu kaptan dışarıyı "dışarı" sayar.
@@ -81,6 +95,8 @@ export function Sidebar({
       if (id === "linux-apps") return linuxApps?.length ?? 0;
       if (id === "apt") return apt?.length ?? 0;
       if (id === "snap") return snap?.length ?? 0;
+      if (id === "linux-sources")
+        return linuxSources?.items.filter((i) => i.status === "update").length ?? 0;
       return null;
     }
     // Windows

@@ -59,6 +59,33 @@ export interface SnapPackage {
   available: string;
 }
 
+export type LinuxSourceCategory = "packages" | "system";
+export type LinuxSourceStatus = "update" | "up-to-date" | "tracked" | "failed";
+
+export interface LinuxSourceItem {
+  id: string;
+  name: string;
+  category: LinuxSourceCategory;
+  source: string;
+  current: string;
+  available: string;
+  status: LinuxSourceStatus;
+  origin: string;
+  note: string;
+  command: string;
+  advisory: string;
+}
+
+export interface SourceCheckError {
+  source: string;
+  message: string;
+}
+
+export interface LinuxSourcesReport {
+  items: LinuxSourceItem[];
+  errors: SourceCheckError[];
+}
+
 export interface SecurityCount {
   total: number;
   security: number;
@@ -143,6 +170,7 @@ export type ViewId =
   | "linux-apps"
   | "apt"
   | "snap"
+  | "linux-sources"
   | "developer";
 
 /** Kalıcı atlama listesinde bir paket. */

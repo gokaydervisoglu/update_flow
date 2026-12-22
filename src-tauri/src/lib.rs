@@ -224,6 +224,7 @@ pub fn run() {
         linux::application_list_updates,
         linux::snap_list,
         linux::snap_refresh,
+        linux::sources::linux_sources_scan,
         linux::developer::developer_scan,
         linux::developer::review_removal,
         linux::developer::developer_update,

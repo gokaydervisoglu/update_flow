@@ -113,6 +113,7 @@ export const api = {
   snapList: () => invoke<SnapPackage[]>("snap_list"),
   /** Boş liste → `snap refresh` (tümü). pkexec ile şifre diyaloğu açar. */
   snapRefresh: (pkgs: string[]) => invoke<UpgradeOutcome>("snap_refresh", { pkgs }),
+  linuxSourcesScan: () => invoke<import("../types").LinuxSourcesReport>("linux_sources_scan"),
   systemInfoLinux: () => invoke<SystemInfo>("system_info_linux"),
 
   // ─── Ortak ───────────────────────────────────────────────────────────────

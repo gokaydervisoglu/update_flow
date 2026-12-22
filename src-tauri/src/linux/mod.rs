@@ -15,6 +15,7 @@ pub mod apt;
 pub mod developer;
 pub mod polkit;
 pub mod snap;
+pub mod sources;
 pub mod stream;
 pub mod system;
 
