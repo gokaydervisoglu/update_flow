@@ -18,6 +18,7 @@ import { nvidiaFriendlyVersion } from "../lib/api";
 import { cardTone, countLabel, headline, scanState, type CardTone } from "../lib/scanStatus";
 import { Badge, Button, Card, HeroGlow } from "./ui";
 import { CancelButton } from "./RunControls";
+import { defaultUiPreferences, type DashboardSectionId } from "../lib/uiPreferences";
 import type { ViewId } from "../types";
 
 function StatCard({
@@ -73,8 +74,10 @@ function StatCard({
 export function Dashboard({
   onNavigate,
   developerEnabled = true,
+  sections,
 }: {
   developerEnabled?: boolean;
+  sections?: Record<DashboardSectionId, boolean>;
   onNavigate: (v: ViewId) => void;
 }) {
   const {
@@ -95,8 +98,16 @@ export function Dashboard({
     pkgRun,
   } = useStore();
 
+  const visible = sections ?? defaultUiPreferences().dashboardSections;
+
   if (platform === "linux") {
-    return <LinuxDashboard developerEnabled={developerEnabled} onNavigate={onNavigate} />;
+    return (
+      <LinuxDashboard
+        developerEnabled={developerEnabled}
+        sections={visible}
+        onNavigate={onNavigate}
+      />
+    );
   }
 
   // ─── Windows (v0.2.0: paket bazlı canlı durum + iptal) ─────────────────────
@@ -150,7 +161,7 @@ export function Dashboard({
         </div>
       </Card>
 
-      {lastRun && !upgrading && (
+      {visible.lastRun && lastRun && !upgrading && (
         <Card className="flex flex-wrap items-center gap-3 p-4 text-sm">
           <span className="font-medium text-slate-200">{t("lastRun")}</span>
           {lastRun.success > 0 && (
@@ -187,44 +198,52 @@ export function Dashboard({
         </Card>
       )}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <StatCard
-          icon={<Package size={18} />}
-          title={t("appUpdates")}
-          value={countLabel(wingetScan, wingetCount)}
-          hint={
-            wingetCount && wingetCount > eligible
-              ? t("pinnedPackages0", wingetCount - eligible)
-              : t("wingetPackages")
-          }
-          tone={cardTone(wingetScan)}
-          onClick={() => onNavigate("winget")}
-        />
-        <StatCard
-          icon={<MonitorCog size={18} />}
-          title={t("windowsUpdates")}
-          value={wuScan === "unscanned" ? t("scan") : countLabel(wuScan, wuCount)}
-          hint={t("microsoftUpdateCatalog")}
-          tone={cardTone(wuScan)}
-          onClick={() => onNavigate("windows-update")}
-        />
-        <StatCard
-          icon={<Cpu size={18} />}
-          title={t("gpuDriver")}
-          value={
-            nvidia
-              ? (nvidiaFriendlyVersion(nvidia.driverVersion) ?? nvidia.driverVersion)
-              : gpus[0]
-                ? gpus[0].driverVersion
-                : "—"
-          }
-          hint={nvidia?.name ?? gpus[0]?.name ?? t("graphicsAdapterDetails")}
-          tone="neutral"
-          onClick={() => onNavigate("drivers")}
-        />
-      </div>
+      {(visible.cardWinget || visible.cardWindowsUpdate || visible.cardGpu) && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {visible.cardWinget && (
+            <StatCard
+              icon={<Package size={18} />}
+              title={t("appUpdates")}
+              value={countLabel(wingetScan, wingetCount)}
+              hint={
+                wingetCount && wingetCount > eligible
+                  ? t("pinnedPackages0", wingetCount - eligible)
+                  : t("wingetPackages")
+              }
+              tone={cardTone(wingetScan)}
+              onClick={() => onNavigate("winget")}
+            />
+          )}
+          {visible.cardWindowsUpdate && (
+            <StatCard
+              icon={<MonitorCog size={18} />}
+              title={t("windowsUpdates")}
+              value={wuScan === "unscanned" ? t("scan") : countLabel(wuScan, wuCount)}
+              hint={t("microsoftUpdateCatalog")}
+              tone={cardTone(wuScan)}
+              onClick={() => onNavigate("windows-update")}
+            />
+          )}
+          {visible.cardGpu && (
+            <StatCard
+              icon={<Cpu size={18} />}
+              title={t("gpuDriver")}
+              value={
+                nvidia
+                  ? (nvidiaFriendlyVersion(nvidia.driverVersion) ?? nvidia.driverVersion)
+                  : gpus[0]
+                    ? gpus[0].driverVersion
+                    : "—"
+              }
+              hint={nvidia?.name ?? gpus[0]?.name ?? t("graphicsAdapterDetails")}
+              tone="neutral"
+              onClick={() => onNavigate("drivers")}
+            />
+          )}
+        </div>
+      )}
 
-      {winget && winget.length > 0 && (
+      {visible.pendingWinget && winget && winget.length > 0 && (
         <Card className="p-5">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-200">{t("pendingAppUpdates")}</h2>
@@ -253,6 +272,26 @@ export function Dashboard({
           </ul>
         </Card>
       )}
+
+      {!visible.lastRun &&
+        !visible.cardWinget &&
+        !visible.cardWindowsUpdate &&
+        !visible.cardGpu &&
+        !visible.pendingWinget && (
+          <Card className="flex flex-wrap items-center justify-between gap-3 p-5 text-sm">
+            <div>
+              <p className="font-medium text-slate-200">{t("dashboardAllHiddenTitle")}</p>
+              <p className="mt-1 text-xs text-slate-400">{t("dashboardAllHiddenDesc")}</p>
+            </div>
+            <Button
+              variant="ghost"
+              className="!px-3 !py-1.5 text-xs"
+              onClick={() => onNavigate("settings")}
+            >
+              {t("settings")}
+            </Button>
+          </Card>
+        )}
     </div>
   );
 }
@@ -262,8 +301,10 @@ export function Dashboard({
 function LinuxDashboard({
   onNavigate,
   developerEnabled = true,
+  sections,
 }: {
   developerEnabled?: boolean;
+  sections: Record<DashboardSectionId, boolean>;
   onNavigate: (v: ViewId) => void;
 }) {
   const {
@@ -355,7 +396,7 @@ function LinuxDashboard({
       </Card>
 
       {/* Güvenlik özeti — bekleyen security update varsa öne çıkar */}
-      {secCount > 0 && !aptLoading && (
+      {sections.securityAlert && secCount > 0 && !aptLoading && (
         <Card className="flex items-center gap-3 border-rose-500/30 p-4">
           <div className="rounded-xl bg-rose-500/15 p-2.5 text-rose-300">
             <ShieldAlert size={20} />
@@ -369,51 +410,61 @@ function LinuxDashboard({
         </Card>
       )}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <StatCard
-          icon={<AppWindow size={18} />}
-          title={t("appUpdates")}
-          value={countLabel(appsScan, appCount)}
-          hint={t("includedInSystemPackagesAndCounted")}
-          tone={cardTone(appsScan)}
-          onClick={() => onNavigate("linux-apps")}
-        />
-        <StatCard
-          icon={<HardDrive size={18} />}
-          title={t("systemPackagesApt")}
-          value={countLabel(aptScan, aptCount)}
-          hint={secCount > 0 ? t("securityUpdates0", secCount) : t("aptPackages")}
-          tone={cardTone(aptScan)}
-          onClick={() => onNavigate("apt")}
-        />
-        <StatCard
-          icon={<Boxes size={18} />}
-          title={t("snapPackages")}
-          value={countLabel(snapScan, snapCount)}
-          hint={t("availableThroughSnapRefresh")}
-          tone={cardTone(snapScan)}
-          onClick={() => onNavigate("snap")}
-        />
-      </div>
+      {(sections.cardApps || sections.cardApt || sections.cardSnap) && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {sections.cardApps && (
+            <StatCard
+              icon={<AppWindow size={18} />}
+              title={t("appUpdates")}
+              value={countLabel(appsScan, appCount)}
+              hint={t("includedInSystemPackagesAndCounted")}
+              tone={cardTone(appsScan)}
+              onClick={() => onNavigate("linux-apps")}
+            />
+          )}
+          {sections.cardApt && (
+            <StatCard
+              icon={<HardDrive size={18} />}
+              title={t("systemPackagesApt")}
+              value={countLabel(aptScan, aptCount)}
+              hint={secCount > 0 ? t("securityUpdates0", secCount) : t("aptPackages")}
+              tone={cardTone(aptScan)}
+              onClick={() => onNavigate("apt")}
+            />
+          )}
+          {sections.cardSnap && (
+            <StatCard
+              icon={<Boxes size={18} />}
+              title={t("snapPackages")}
+              value={countLabel(snapScan, snapCount)}
+              hint={t("availableThroughSnapRefresh")}
+              tone={cardTone(snapScan)}
+              onClick={() => onNavigate("snap")}
+            />
+          )}
+        </div>
+      )}
 
       <LinuxNotice />
-      <Button
-        variant="ghost"
-        className="w-full !justify-between"
-        onClick={() => onNavigate("linux-sources")}
-      >
-        {t("linuxSourcesDashboardLabel")}{" "}
-        {linuxSourcesLoading
-          ? t("scanning")
-          : !linuxSources
-            ? t("scanSeparately")
-            : t(
-                "linuxSourcesUpdatesCount",
-                linuxSources.items.filter((r) => r.status === "update").length,
-              ) + (linuxSources.errors.length ? " · " + t("incompleteScan") : "")}
-        <ArrowRight size={16} />
-      </Button>
-      {developerEnabled && (
+      {sections.linuxSourcesBanner && (
+        <Button
+          variant="ghost"
+          className="w-full !justify-between"
+          onClick={() => onNavigate("linux-sources")}
+        >
+          {t("linuxSourcesDashboardLabel")}{" "}
+          {linuxSourcesLoading
+            ? t("scanning")
+            : !linuxSources
+              ? t("scanSeparately")
+              : t(
+                  "linuxSourcesUpdatesCount",
+                  linuxSources.items.filter((r) => r.status === "update").length,
+                ) + (linuxSources.errors.length ? " · " + t("incompleteScan") : "")}
+          <ArrowRight size={16} />
+        </Button>
+      )}
+      {developerEnabled && sections.developerBanner && (
         <Button
           variant="ghost"
           className="w-full !justify-between"
@@ -432,7 +483,7 @@ function LinuxDashboard({
           <ArrowRight size={16} />
         </Button>
       )}
-      {linuxApps && linuxApps.length > 0 && (
+      {sections.pendingApps && linuxApps && linuxApps.length > 0 && (
         <Card className="p-5">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-200">{t("pendingAppUpdates")}</h2>
@@ -462,7 +513,7 @@ function LinuxDashboard({
         </Card>
       )}
 
-      {apt && apt.length > 0 && (
+      {sections.pendingSystem && apt && apt.length > 0 && (
         <Card className="p-5">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-200">{t("pendingSystemPackages")}</h2>
@@ -496,6 +547,29 @@ function LinuxDashboard({
           </ul>
         </Card>
       )}
+
+      {!sections.securityAlert &&
+        !sections.cardApps &&
+        !sections.cardApt &&
+        !sections.cardSnap &&
+        !sections.linuxSourcesBanner &&
+        (!developerEnabled || !sections.developerBanner) &&
+        !sections.pendingApps &&
+        !sections.pendingSystem && (
+          <Card className="flex flex-wrap items-center justify-between gap-3 p-5 text-sm">
+            <div>
+              <p className="font-medium text-slate-200">{t("dashboardAllHiddenTitle")}</p>
+              <p className="mt-1 text-xs text-slate-400">{t("dashboardAllHiddenDesc")}</p>
+            </div>
+            <Button
+              variant="ghost"
+              className="!px-3 !py-1.5 text-xs"
+              onClick={() => onNavigate("settings")}
+            >
+              {t("settings")}
+            </Button>
+          </Card>
+        )}
     </div>
   );
 }

@@ -17,6 +17,7 @@ import {
   Layers,
 } from "lucide-react";
 import type { ViewId } from "../types";
+import { isSidebarViewVisible, type UiPreferences } from "../lib/uiPreferences";
 import { useStore } from "../store";
 import { cx } from "./ui";
 import { ReleaseNotesDialog } from "./ReleaseNotesDialog";
@@ -64,8 +65,10 @@ export function Sidebar({
   view,
   onSelect,
   developerEnabled = true,
+  uiPrefs,
 }: {
   developerEnabled?: boolean;
+  uiPrefs?: UiPreferences;
   view: ViewId;
   onSelect: (v: ViewId) => void;
 }) {
@@ -87,7 +90,13 @@ export function Sidebar({
   // kalıbı (Görev 7) bu kaptan dışarıyı "dışarı" sayar.
   const notesRef = useRef<HTMLDivElement>(null);
 
-  const items = navItems(platform).filter((item) => developerEnabled || item.id !== "developer");
+  const items = navItems(platform).filter((item) =>
+    uiPrefs
+      ? isSidebarViewVisible(item.id, uiPrefs, developerEnabled)
+      : developerEnabled || item.id !== "developer",
+  );
+  const showBadges = uiPrefs?.showSidebarBadges ?? true;
+  const showSystemCard = uiPrefs?.showSystemCardInSidebar ?? true;
 
   // Platform'a göre sayaçlar.
   const countFor = (id: ViewId): number | null => {
@@ -106,7 +115,7 @@ export function Sidebar({
   };
 
   return (
-    <aside className="flex w-60 overflow-y-auto shrink-0 flex-col border-r border-slate-800/80 bg-slate-950/80 p-4">
+    <aside className="uf-sidebar flex w-60 overflow-y-auto shrink-0 flex-col border-r border-slate-800/80 bg-slate-950/80 p-4">
       <div className="mb-8 flex items-center gap-3 px-2">
         <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 shadow-lg shadow-indigo-500/30">
           <RefreshCw size={18} className={cx("text-white", upgrading && "animate-spin")} />
@@ -121,13 +130,13 @@ export function Sidebar({
         {items.map(({ id, label, icon: Icon }) => {
           const active = view === id;
           const raw = countFor(id);
-          const badge = raw !== null && raw > 0 ? raw : null;
+          const badge = showBadges && raw !== null && raw > 0 ? raw : null;
           return (
             <button
               key={id}
               onClick={() => onSelect(id)}
               className={cx(
-                "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors",
+                "uf-nav-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors",
                 active
                   ? "bg-indigo-500/15 font-medium text-indigo-300"
                   : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-200",
@@ -150,7 +159,7 @@ export function Sidebar({
         })}
       </nav>
 
-      {sys && (
+      {sys && showSystemCard && (
         <div className="mt-4 rounded-xl border border-slate-800/80 bg-slate-900/40 p-3 text-[11px] leading-5 text-slate-500">
           <p className="truncate font-medium text-slate-400">{sys.computerName}</p>
           <p className="truncate">{sys.osName}</p>

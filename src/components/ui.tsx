@@ -54,7 +54,7 @@ export function Card({
 }) {
   // #17: backdrop-blur, WebKitGTK + NVIDIA'da siyah dikdörtgen çiziyor.
   return (
-    <div className={cx("rounded-2xl border border-slate-800/80 bg-slate-900/50", className)}>
+    <div className={cx("uf-card rounded-2xl border border-slate-800/80 bg-slate-900/50", className)}>
       {children}
     </div>
   );

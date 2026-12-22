@@ -150,19 +150,21 @@ it.each(["linux", "windows"])("%s dil değişimi ve yeniden açılış", (platfo
   expect(document.documentElement.lang).toBe("tr");
 });
 
-it("geliştirici araçlarını iki girişten de gizler ve tercihi saklar", () => {
+it("geliştirici araçlarını sol menüden gizler ve tercihi saklar", () => {
   setState({ platform: "linux" });
   const app = renderApp();
-  fireEvent.click(screen.getByText("Ayarlar"));
+  fireEvent.click(screen.getByRole("button", { name: "Ayarlar" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Sol Menü" }));
   const toggle = screen.getByRole("switch", { name: "Geliştirici Araçları" });
   expect(toggle).toBeChecked();
   fireEvent.click(toggle);
   app.unmount();
   renderApp();
-  expect(screen.queryByRole("button", { name: /Geliştirici Araçları/ })).toBeNull();
-  fireEvent.click(screen.getByText("Ayarlar"));
-  fireEvent.click(screen.getByRole("switch"));
-  fireEvent.click(screen.getByText("Genel Bakış"));
+  expect(screen.queryByRole("button", { name: /Geliştirici Araçları.*Beta/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Ayarlar" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Sol Menü" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Geliştirici Araçları" }));
+  fireEvent.click(screen.getByRole("button", { name: "Genel Bakış" }));
   expect(screen.getAllByRole("button", { name: /Geliştirici Araçları/ })).toHaveLength(2);
-  localStorage.removeItem("updateflow.developerEnabled");
+  localStorage.removeItem("updateflow.uiPreferences.v1");
 });
