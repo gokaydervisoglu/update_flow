@@ -17,6 +17,14 @@ export interface ReleaseNotes {
  */
 export const CHANGELOG: ReleaseNotes[] = [
   {
+    version: "0.15.1",
+    date: "2026-12-22",
+    highlights: [
+      "Kenar çubuğundaki sürüm numarasının yanında belirgin güncelleme işareti ve Linux (.deb) için tek tıkla kendini güncelleme eklendi.",
+      "Önceki sürümde Geliştirici Araçları kapalı olan kurulumlarda Sol Menü anahtarının kilitli kalması düzeltildi.",
+    ],
+  },
+  {
     version: "0.15.0",
     date: "2026-12-22",
     highlights: [

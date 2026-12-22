@@ -1,4 +1,8 @@
 {
+  "0.15.1": [
+    "Added a prominent update indicator next to the sidebar version and one-click self-update for Linux (.deb) installations.",
+    "Fixed the Developer Tools toggle staying locked in Sidebar settings when it was previously disabled."
+  ],
   "0.15.0": [
     "Added read-only version and update notices on Linux for Flatpak, AppImage, verified GitHub Releases, Firmware, Kernel, NVIDIA, and Docker.",
     "Reorganized Settings into categories so you can customize Overview cards, sidebar tabs, display density, and the default startup screen."
