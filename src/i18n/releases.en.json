@@ -1,4 +1,9 @@
 {
+  "0.16.0": [
+    "Added system tray support for both Linux and Windows along with the 'Keep running in background when closed' preference under Settings › Auto Tracking (off by default).",
+    "Added optional start-on-login, 6/12/24-hour read-only background checks, offline/power-saver awareness, and deduplicated security notifications.",
+    "Added last successful scan status, a persistent update history view, version-specific skipping, and 7-day snooze."
+  ],
   "0.15.1": [
     "Added a prominent update indicator next to the sidebar version and one-click self-update for Linux (.deb) installations.",
     "Fixed the Developer Tools toggle staying locked in Sidebar settings when it was previously disabled."

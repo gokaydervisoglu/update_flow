@@ -97,6 +97,16 @@ Yerel dal `feat/phase-k-developer-tools`. Araç tablosunda durum filtresi ve tek
 
 Supabase CLI, cloudflared, NVM, uv, Bun ve Deno için standart yollarda sürüm takibi var. Cargo, pipx ve uv uygulamaları yerel kayıtlardan okunur. T3 Code AppImage yalnızca tespit edilir. Bu kaynakların otomatik kurulumu ve güncellenmesi kapsam dışında kaldı. Gerçek SDK güncellemesi ve Windows kabul kontrolü yapılmadı.
 
+## Faz N — Otomatik takip ve bildirimler (v0.16.0)
+
+Yerel geliştirme dalı `feat/phase-n-auto-tracking` (#28).
+
+- **Linux ve Windows sistem tepsisi + arka plan tercihi** — Ayarlar › Otomatik Takip altında varsayılanı kapalı olan "Pencere kapatılınca arka planda aktif et" ayarı hem Linux hem Windows'ta çalışır; tepsi menüsü (`Göster`, `Şimdi Tara`, `Tamamen Çık`) iki dili destekler.
+- **Zamanlanmış ve başlangıç kontrolleri** — Hafif açılışta başlatma (Linux `.desktop` autostart, Windows `HKCU\...\Run`) ve 6 / 12 / 24 saatlik salt okunur arka plan tarama aralığı. Kurulum her zaman açık onay gerektirir.
+- **Çevrimdışı ve pil tasarrufu duyarlılığı** — Çevrimdışıyken ve pil tasarrufunda arka plan kontrolleri ertelenir, pilde aralık iki katına çıkar ve durum açıkça raporlanır.
+- **Güvenlik bildirimleri, son başarılı tarama ve kalıcı geçmiş** — Tekilleştirilmiş güvenlik/güncelleme bildirimleri, Genel Bakış ve Ayarlar'da son başarılı tarama bilgisi ve kalıcı `Geçmiş` görünümü (`history.json`).
+- **Sürüm atlama ve erteleme** — Mevcut `skipped.json` ile geriye dönük uyumlu sürüm bazlı atlama (`skippedVersion`) ve 7 günlük erteleme (`snoozeUntil`).
+
 ## Sonraki fazlar
 
 - [Faz L · v0.14.0 — Akıllı sürüm yönetimi](https://github.com/gokaydervisoglu/update_flow/issues/26)

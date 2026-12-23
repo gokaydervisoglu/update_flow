@@ -17,6 +17,15 @@ export interface ReleaseNotes {
  */
 export const CHANGELOG: ReleaseNotes[] = [
   {
+    version: "0.16.0",
+    date: "2026-12-23",
+    highlights: [
+      "Linux ve Windows için sistem tepsisi ile Ayarlar › Otomatik Takip altında 'Pencere kapatılınca arka planda aktif et' tercihi (varsayılan kapalı) eklendi.",
+      "İsteğe bağlı sistem başlangıcında başlatma, 6/12/24 saatlik salt okunur arka plan kontrolleri, çevrimdışı/pil tasarrufu duyarlılığı ve tekilleştirilmiş güvenlik bildirimleri eklendi.",
+      "Son başarılı tarama göstergesi, kalıcı güncelleme geçmişi ekranı, sürüm bazlı atlama ve 7 gün erteleme eklendi.",
+    ],
+  },
+  {
     version: "0.15.1",
     date: "2026-12-22",
     highlights: [

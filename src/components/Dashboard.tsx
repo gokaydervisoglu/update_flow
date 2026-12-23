@@ -12,6 +12,7 @@ import {
   Boxes,
   ShieldAlert,
   AppWindow,
+  Clock,
 } from "lucide-react";
 import { useStore } from "../store";
 import { nvidiaFriendlyVersion } from "../lib/api";
@@ -96,6 +97,7 @@ export function Dashboard({
     wingetVer,
     lastRun,
     pkgRun,
+    scanState: trackingScanState,
   } = useStore();
 
   const visible = sections ?? defaultUiPreferences().dashboardSections;
@@ -139,6 +141,21 @@ export function Dashboard({
                 : head.text}
             </p>
             {wingetVer && <p className="mt-1 text-xs text-slate-500">winget {wingetVer}</p>}
+            {trackingScanState?.lastSuccessfulScanAt && (
+              <p className="mt-1 inline-flex items-center gap-1 text-xs text-slate-500">
+                <Clock size={11} />
+                {t(
+                  "lastSuccessfulScanAt",
+                  new Date(trackingScanState.lastSuccessfulScanAt * 1000).toLocaleString(),
+                )}
+              </p>
+            )}
+            {trackingScanState?.lastStatus === "skipped-offline" && (
+              <p className="mt-1 text-xs text-amber-300">{t("lastScanSkippedOffline")}</p>
+            )}
+            {trackingScanState?.lastStatus === "deferred-power" && (
+              <p className="mt-1 text-xs text-amber-300">{t("lastScanDeferredPower")}</p>
+            )}
           </div>
           <div className="flex items-center gap-3">
             {/* "Güncel" yalnız her kaynak başarıyla tarandıysa ve bekleyen güncelleme
@@ -328,6 +345,7 @@ function LinuxDashboard({
     sys,
     upgrading,
     upgradeAllLinux,
+    scanState: trackingScanState,
   } = useStore();
 
   const appCount = linuxApps?.length ?? null;
@@ -370,6 +388,21 @@ function LinuxDashboard({
             </h1>
             <p className="mt-1 text-sm text-slate-400">{head.text}</p>
             {sys && <p className="mt-1 text-xs text-slate-500">{sys.osName}</p>}
+            {trackingScanState?.lastSuccessfulScanAt && (
+              <p className="mt-1 inline-flex items-center gap-1 text-xs text-slate-500">
+                <Clock size={11} />
+                {t(
+                  "lastSuccessfulScanAt",
+                  new Date(trackingScanState.lastSuccessfulScanAt * 1000).toLocaleString(),
+                )}
+              </p>
+            )}
+            {trackingScanState?.lastStatus === "skipped-offline" && (
+              <p className="mt-1 text-xs text-amber-300">{t("lastScanSkippedOffline")}</p>
+            )}
+            {trackingScanState?.lastStatus === "deferred-power" && (
+              <p className="mt-1 text-xs text-amber-300">{t("lastScanDeferredPower")}</p>
+            )}
           </div>
           <div className="flex items-center gap-3">
             {/* "Güncel" yalnız üç kaynağın hepsi başarıyla tarandıysa ve boşsa. */}

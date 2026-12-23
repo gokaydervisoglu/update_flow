@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => {
     onUpdateStatus: listening(),
     onUpdateProgress: listening(),
     onCloseRequested: listening(),
+    onTrayScanRequested: listening(),
     api: {
       systemInfo: resolved(sys),
       gpuInfo: resolved([]),
@@ -62,6 +63,7 @@ vi.mock("./lib/api", () => ({
   onUpdateStatus: mocks.onUpdateStatus,
   onUpdateProgress: mocks.onUpdateProgress,
   onCloseRequested: mocks.onCloseRequested,
+  onTrayScanRequested: mocks.onTrayScanRequested,
 }));
 
 /** Sonradan elle sonuçlandırılabilen söz (askıda bekleyen kayıt ya da komut taklidi). */

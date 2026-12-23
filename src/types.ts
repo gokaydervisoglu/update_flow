@@ -159,6 +159,7 @@ export interface RunSummary {
 
 export type ViewId =
   | "dashboard"
+  | "history"
   | "log"
   | "diagnostics"
   | "settings"
@@ -173,7 +174,7 @@ export type ViewId =
   | "linux-sources"
   | "developer";
 
-/** Kalıcı atlama listesinde bir paket. */
+/** Kalıcı atlama, sürüm atlama veya erteleme listesinde bir paket. */
 export interface SkipEntry {
   id: string;
   name: string;
@@ -181,6 +182,57 @@ export interface SkipEntry {
   reason: "manual" | "auto-failed";
   /** Eklendiği zaman (epoch saniye, "epoch:..." biçiminde). */
   addedAt: string;
+  /** Yalnız belirli bir sürüm atlandıysa dolu olur. */
+  skippedVersion?: string;
+  /** Erteleme bitiş zamanı (epoch saniye). */
+  snoozeUntil?: number;
+}
+
+/** Faz N: Otomatik takip ve arka plan ayarları. */
+export interface TrackingSettings {
+  closeToTray: boolean;
+  autostart: boolean;
+  /** 0 (kapalı), 6, 12 veya 24 saat. */
+  scheduleHours: 0 | 6 | 12 | 24;
+  notifySecurity: boolean;
+  notifyUpdates: boolean;
+  respectPowerSaver: boolean;
+}
+
+export interface EnvironmentStatus {
+  online: boolean;
+  onBattery: boolean;
+  powerSaver: boolean;
+}
+
+export interface ScanState {
+  lastSuccessfulScanAt: number | null;
+  lastAttemptAt: number | null;
+  lastStatus: string;
+  lastError: string | null;
+  securityCount: number;
+  totalCount: number;
+  lastNotifiedFingerprint: string | null;
+}
+
+export interface RecordScanInput {
+  status: "ok" | "partial" | "failed" | "skipped-offline" | "deferred-power";
+  error?: string | null;
+  securityCount: number;
+  totalCount: number;
+  notify: boolean;
+}
+
+export interface HistoryEntry {
+  id: string;
+  timestamp: number;
+  source: string;
+  packageId: string;
+  packageName: string;
+  fromVersion: string;
+  toVersion: string;
+  status: "success" | "failed" | "cancelled";
+  message?: string | null;
 }
 
 export interface DeveloperItem {

@@ -21,8 +21,12 @@ macro_rules! local_format {
     }};
 }
 
-#[cfg(windows)]
-struct TrayLabels(MenuItem<tauri::Wry>, MenuItem<tauri::Wry>);
+#[cfg(any(windows, target_os = "linux"))]
+struct TrayLabels(
+    MenuItem<tauri::Wry>,
+    MenuItem<tauri::Wry>,
+    MenuItem<tauri::Wry>,
+);
 
 #[tauri::command]
 fn set_language(app: tauri::AppHandle, language: String) -> Result<(), String> {
@@ -39,7 +43,7 @@ fn set_language(app: tauri::AppHandle, language: String) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("main") {
         window.set_title(title).map_err(|e| e.to_string())?;
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     if let Some(labels) = app.try_state::<TrayLabels>() {
         labels
             .0
@@ -47,6 +51,10 @@ fn set_language(app: tauri::AppHandle, language: String) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
         labels
             .1
+            .set_text(local("Şimdi Tara", "Check Now"))
+            .map_err(|e| e.to_string())?;
+        labels
+            .2
             .set_text(local("Tamamen Çık", "Quit"))
             .map_err(|e| e.to_string())?;
         if let Some(tray) = app.tray_by_id("main") {
@@ -59,6 +67,7 @@ fn set_language(app: tauri::AppHandle, language: String) -> Result<(), String> {
 mod diagnostics;
 mod process;
 mod self_update;
+mod tracking;
 
 // Aşağıdaki üç modül Linux'ta ya hiç çağrılmıyor ya da kısmen çağrılıyor:
 // icons/winget yalnız Windows komutları tarafından, skip_list'in kısayol
@@ -88,7 +97,7 @@ mod powershell;
 #[cfg(target_os = "linux")]
 mod linux;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -114,7 +123,7 @@ fn show_main_window(app: &tauri::AppHandle) {
 
 /// Uygulamadan çıkar. Bir güncelleme sürüyorsa doğrudan kapatmaz: pencereyi
 /// gösterir ve arayüzden onay ister (`close-requested` olayı).
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn request_exit(app: &tauri::AppHandle) {
     if process::installing_update() {
         return;
@@ -128,6 +137,7 @@ fn request_exit(app: &tauri::AppHandle) {
 }
 
 pub fn run() {
+    tracking::init_runtime_from_disk();
     // Yönetici olarak yeniden açıldıysak eski örneğin kapanmasını bekle. Bu,
     // tek örnek eklentisi kaydedilmeden önce olmalı; yoksa yeni örnek kendini
     // "ikinci kopya" sanıp kapanır.
@@ -180,6 +190,14 @@ pub fn run() {
         skip_list::skip_list_add,
         skip_list::skip_list_remove,
         skip_list::skip_list_get,
+        tracking::tracking_get_settings,
+        tracking::tracking_save_settings,
+        tracking::tracking_environment_status,
+        tracking::tracking_get_state,
+        tracking::tracking_record_scan,
+        tracking::history_list,
+        tracking::history_record,
+        tracking::history_clear,
         // ── Windows ──
         commands::winget_version,
         commands::winget_list_upgrades,
@@ -215,6 +233,14 @@ pub fn run() {
         skip_list::skip_list_add,
         skip_list::skip_list_remove,
         skip_list::skip_list_get,
+        tracking::tracking_get_settings,
+        tracking::tracking_save_settings,
+        tracking::tracking_environment_status,
+        tracking::tracking_get_state,
+        tracking::tracking_record_scan,
+        tracking::history_list,
+        tracking::history_record,
+        tracking::history_clear,
         // ── Linux ──
         linux::apt_list_upgrades,
         linux::apt_security_count,
@@ -236,63 +262,80 @@ pub fn run() {
         linux::system_info_linux,
     ]);
 
-    // v0.5.0: Sistem tepsisi (tray) — yalnızca Windows. setup içinde AppHandle
-    // ile kurulur. X ile pencere gizlenir, uygulama tray'de kalır.
-    // Linux'ta tray yok: X uygulamadan çıkarır (master plan kararı).
-    #[cfg(windows)]
-    {
-        builder = builder.setup(|app| {
-            // Menü ya da ikon oluşturulamazsa uygulama traysiz çalışır — çökmez.
-            let (Ok(show_item), Ok(quit_item), Some(icon)) = (
-                MenuItem::with_id(app, "show", "Göster", true, None::<&str>),
-                MenuItem::with_id(app, "quit", "Tamamen Çık", true, None::<&str>),
-                app.default_window_icon().cloned(),
-            ) else {
-                eprintln!("tray menüsü oluşturulamadı; uygulama traysiz çalışacak.");
+    // Faz N (v0.16.0): Sistem tepsisi (tray) — Windows ve Linux.
+    // Pencere kapatma (X) davranışı Ayarlar > "Pencere kapatılınca arka planda aktif et"
+    // tercihine bağlıdır (varsayılan: kapalı).
+    #[cfg(any(windows, target_os = "linux"))]
+    let builder = builder.setup(|app| {
+        // Menü ya da ikon oluşturulamazsa uygulama traysiz çalışır — çökmez.
+        let (Ok(show_item), Ok(scan_item), Ok(quit_item), Some(icon)) = (
+            MenuItem::with_id(app, "show", local("Göster", "Show"), true, None::<&str>),
+            MenuItem::with_id(
+                app,
+                "scan",
+                local("Şimdi Tara", "Check Now"),
+                true,
+                None::<&str>,
+            ),
+            MenuItem::with_id(
+                app,
+                "quit",
+                local("Tamamen Çık", "Quit"),
+                true,
+                None::<&str>,
+            ),
+            app.default_window_icon().cloned(),
+        ) else {
+            eprintln!("tray menüsü oluşturulamadı; uygulama traysiz çalışacak.");
+            return Ok(());
+        };
+        let menu = match Menu::with_items(app, &[&show_item, &scan_item, &quit_item]) {
+            Ok(menu) => menu,
+            Err(e) => {
+                eprintln!("tray menüsü oluşturulamadı: {e}");
                 return Ok(());
-            };
-            let menu = match Menu::with_items(app, &[&show_item, &quit_item]) {
-                Ok(menu) => menu,
-                Err(e) => {
-                    eprintln!("tray menüsü oluşturulamadı: {e}");
-                    return Ok(());
+            }
+        };
+        app.manage(TrayLabels(show_item, scan_item, quit_item));
+        let tray = TrayIconBuilder::with_id("main")
+            .icon(icon)
+            .tooltip(local(
+                "UpdateFlow — Güncelleme Merkezi",
+                "UpdateFlow — Update Center",
+            ))
+            .menu(&menu)
+            .on_menu_event(|app, event| match event.id.as_ref() {
+                "quit" => request_exit(app),
+                "show" => show_main_window(app),
+                "scan" => {
+                    let _ = app.emit("tray-scan-requested", ());
                 }
-            };
-            app.manage(TrayLabels(show_item, quit_item));
-            let tray = TrayIconBuilder::with_id("main")
-                .icon(icon)
-                .tooltip("UpdateFlow — Güncelleme Merkezi")
-                .menu(&menu)
-                .on_menu_event(|app, event| match event.id.as_ref() {
-                    "quit" => request_exit(app),
-                    "show" => show_main_window(app),
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    // Sola tık: pencereyi göster/gizle.
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        let app = tray.app_handle();
-                        if let Some(window) = app.get_webview_window("main") {
-                            if window.is_visible().unwrap_or(false) {
-                                let _ = window.hide();
-                            } else {
-                                show_main_window(app);
-                            }
+                _ => {}
+            })
+            .on_tray_icon_event(|tray, event| {
+                // Sola tık: pencereyi göster/gizle.
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = event
+                {
+                    let app = tray.app_handle();
+                    if let Some(window) = app.get_webview_window("main") {
+                        if window.is_visible().unwrap_or(false) {
+                            let _ = window.hide();
+                        } else {
+                            show_main_window(app);
                         }
                     }
-                })
-                .build(app);
-            if let Err(e) = tray {
-                eprintln!("tray ikonu oluşturulamadı: {e}");
-            }
-            Ok(())
-        });
-    }
+                }
+            })
+            .build(app);
+        if let Err(e) = tray {
+            eprintln!("tray ikonu oluşturulamadı: {e}");
+        }
+        Ok(())
+    });
 
     builder
         .build(tauri::generate_context!())
@@ -310,17 +353,16 @@ pub fn run() {
                         api.prevent_close();
                         return;
                     }
-                    // Windows: X pencereyi gizler, uygulama tray'de kalır.
-                    #[cfg(windows)]
-                    {
+                    // Ayar açıksa X pencereyi gizler ve uygulama sistem tepsisinde arka planda kalır.
+                    if tracking::close_to_tray_enabled() {
                         api.prevent_close();
                         if let Some(window) = app_handle.get_webview_window("main") {
                             let _ = window.hide();
                         }
+                        return;
                     }
                     // Güncelleme sürerken kapatma onaya bağlanır: pencere açık
                     // kalır, arayüz sorar ve onaylanırsa `exit_app` çağrılır.
-                    #[cfg(not(windows))]
                     if process::active_ops() > 0 {
                         api.prevent_close();
                         let _ = app_handle.emit("close-requested", ());
