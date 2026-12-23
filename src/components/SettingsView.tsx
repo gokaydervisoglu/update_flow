@@ -4,6 +4,7 @@ import {
   Bell,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   LayoutDashboard,
   Lock,
@@ -41,31 +42,31 @@ const SURFACE_OPTIONS: readonly {
   value: UiSurface;
   titleKey: "surfaceMidnight" | "surfaceCarbon" | "surfaceOled" | "surfaceLight";
   descKey: "surfaceMidnightDesc" | "surfaceCarbonDesc" | "surfaceOledDesc" | "surfaceLightDesc";
-  swatch: readonly [string, string];
+  swatch: string;
 }[] = [
   {
     value: "midnight",
     titleKey: "surfaceMidnight",
     descKey: "surfaceMidnightDesc",
-    swatch: ["#060914", "#0d1324"],
+    swatch: "#0d1324",
   },
   {
     value: "carbon",
     titleKey: "surfaceCarbon",
     descKey: "surfaceCarbonDesc",
-    swatch: ["#08080b", "#101015"],
+    swatch: "#08080b",
   },
   {
     value: "oled",
     titleKey: "surfaceOled",
     descKey: "surfaceOledDesc",
-    swatch: ["#000000", "#0a0a0b"],
+    swatch: "#000000",
   },
   {
     value: "light",
     titleKey: "surfaceLight",
     descKey: "surfaceLightDesc",
-    swatch: ["#f5f6f9", "#ffffff"],
+    swatch: "#ffffff",
   },
 ];
 
@@ -134,6 +135,36 @@ export function viewLabel(id: ViewId): string {
     case "settings":
       return t("settings");
   }
+}
+
+function SettingsSelect({
+  label,
+  value,
+  onChange,
+  children,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="relative w-48 shrink-0">
+      <select
+        aria-label={label}
+        className="w-full cursor-pointer appearance-none rounded-control border border-edge-strong bg-canvas py-1.5 pl-3 pr-8 text-[13px] text-ink transition-colors hover:border-ink-muted focus:border-accent-border focus:outline-none"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        {children}
+      </select>
+      <ChevronDown
+        size={14}
+        aria-hidden="true"
+        className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-muted"
+      />
+    </div>
+  );
 }
 
 function SettingsGroup({ title, children }: { title?: string; children: ReactNode }) {
@@ -423,46 +454,46 @@ export function SettingsView({
           <SettingsGroup title={t("settingsGroupGeneral")}>
             <label className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5 text-[13px]">
               <span className="font-medium text-ink">{t("interfaceLanguage")}</span>
-              <select
-                aria-label={t("interfaceLanguage")}
-                className="rounded-control border border-edge-strong bg-canvas px-3 py-1.5 text-[13px] text-ink focus:border-accent-border focus:outline-none"
+              <SettingsSelect
+                label={t("interfaceLanguage")}
                 value={languageChoice}
-                onChange={(event) => onLanguageChange(event.target.value as Preference)}
+                onChange={(val) => onLanguageChange(val as Preference)}
               >
-                <option value="system">{t("systemLanguage")}</option>
-                <option value="tr" lang="tr">
+                <option value="system" className="bg-surface-2 text-ink">
+                  {t("systemLanguage")}
+                </option>
+                <option value="tr" lang="tr" className="bg-surface-2 text-ink">
                   Türkçe
                 </option>
-                <option value="en" lang="en">
+                <option value="en" lang="en" className="bg-surface-2 text-ink">
                   English
                 </option>
-              </select>
+              </SettingsSelect>
             </label>
 
             <label className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5 text-[13px]">
-              <span>
+              <span className="min-w-0 flex-1">
                 <span className="font-medium text-ink">{t("settingsDefaultStartupView")}</span>
                 <span className="mt-0.5 block text-xs leading-5 text-ink-muted">
                   {t("settingsDefaultStartupViewHint")}
                 </span>
               </span>
-              <select
-                aria-label={t("settingsDefaultStartupView")}
-                className="rounded-control border border-edge-strong bg-canvas px-3 py-1.5 text-[13px] text-ink focus:border-accent-border focus:outline-none"
+              <SettingsSelect
+                label={t("settingsDefaultStartupView")}
                 value={visibleTabs.includes(uiPrefs.defaultView) ? uiPrefs.defaultView : "dashboard"}
-                onChange={(event) =>
+                onChange={(val) =>
                   onUpdateUiPrefs((prev) => ({
                     ...prev,
-                    defaultView: event.target.value as ViewId,
+                    defaultView: val as ViewId,
                   }))
                 }
               >
                 {visibleTabs.map((id) => (
-                  <option key={id} value={id}>
+                  <option key={id} value={id} className="bg-surface-2 text-ink">
                     {viewLabel(id)}
                   </option>
                 ))}
-              </select>
+              </SettingsSelect>
             </label>
           </SettingsGroup>
 
@@ -505,27 +536,34 @@ export function SettingsView({
             />
 
             <label className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5 text-[13px]">
-              <span>
+              <span className="min-w-0 flex-1">
                 <span className="font-medium text-ink">{t("settingsScheduleInterval")}</span>
                 <span className="mt-0.5 block text-xs leading-5 text-ink-muted">
                   {t("settingsScheduleIntervalHint")}
                 </span>
               </span>
-              <select
-                aria-label={t("settingsScheduleInterval")}
-                className="rounded-control border border-edge-strong bg-canvas px-3 py-1.5 text-[13px] text-ink focus:border-accent-border focus:outline-none"
+              <SettingsSelect
+                label={t("settingsScheduleInterval")}
                 value={String(trackingSettings.scheduleHours)}
-                onChange={(event) =>
+                onChange={(val) =>
                   updateTracking({
-                    scheduleHours: Number(event.target.value) as 0 | 6 | 12 | 24,
+                    scheduleHours: Number(val) as 0 | 6 | 12 | 24,
                   })
                 }
               >
-                <option value="0">{t("scheduleOff")}</option>
-                <option value="6">{t("scheduleEveryHours", 6)}</option>
-                <option value="12">{t("scheduleEveryHours", 12)}</option>
-                <option value="24">{t("scheduleEveryHours", 24)}</option>
-              </select>
+                <option value="0" className="bg-surface-2 text-ink">
+                  {t("scheduleOff")}
+                </option>
+                <option value="6" className="bg-surface-2 text-ink">
+                  {t("scheduleEveryHours", 6)}
+                </option>
+                <option value="12" className="bg-surface-2 text-ink">
+                  {t("scheduleEveryHours", 12)}
+                </option>
+                <option value="24" className="bg-surface-2 text-ink">
+                  {t("scheduleEveryHours", 24)}
+                </option>
+              </SettingsSelect>
             </label>
           </SettingsGroup>
 
@@ -637,15 +675,11 @@ export function SettingsView({
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <span className="inline-flex items-center gap-1" aria-hidden="true">
-                            {option.swatch.map((hex, idx) => (
-                              <span
-                                key={idx}
-                                className="h-3.5 w-3.5 rounded-xs border border-edge-strong"
-                                style={{ backgroundColor: hex }}
-                              />
-                            ))}
-                          </span>
+                          <span
+                            aria-hidden="true"
+                            className="h-3.5 w-3.5 shrink-0 rounded-xs border border-edge-strong"
+                            style={{ backgroundColor: option.swatch }}
+                          />
                           <span className="text-[13px] font-medium text-ink">
                             {t(option.titleKey)}
                           </span>

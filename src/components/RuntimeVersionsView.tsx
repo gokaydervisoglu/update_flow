@@ -432,20 +432,29 @@ export function RuntimeVersionsView({
                         >
                           {t("availableVersions")}
                         </label>
-                        <select
-                          id="node-major-install"
-                          value={majorId}
-                          disabled={disabled}
-                          className="w-52 max-w-full rounded-control border border-edge-strong bg-surface px-3 py-1.5 text-xs text-ink focus:border-accent-border focus:outline-none"
-                          onChange={(e) => setMajorId(e.target.value)}
-                        >
-                          <option value="">{t("chooseVersion")}</option>
-                          {nodeMajorReleases.map((row) => (
-                            <option key={row.id} value={row.id}>
-                              {row.target} {row.channel}
+                        <div className="relative w-52 max-w-full">
+                          <select
+                            id="node-major-install"
+                            value={majorId}
+                            disabled={disabled}
+                            className="w-full cursor-pointer appearance-none rounded-control border border-edge-strong bg-surface py-1.5 pl-3 pr-8 text-xs text-ink focus:border-accent-border focus:outline-none disabled:opacity-50"
+                            onChange={(e) => setMajorId(e.target.value)}
+                          >
+                            <option value="" className="bg-surface-2 text-ink">
+                              {t("chooseVersion")}
                             </option>
-                          ))}
-                        </select>
+                            {nodeMajorReleases.map((row) => (
+                              <option key={row.id} value={row.id} className="bg-surface-2 text-ink">
+                                {row.target} {row.channel}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown
+                            size={13}
+                            aria-hidden="true"
+                            className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-muted"
+                          />
+                        </div>
                         <Button
                           variant="subtle"
                           className="!px-3 !py-1.5 text-xs"

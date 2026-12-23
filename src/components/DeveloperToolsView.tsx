@@ -82,6 +82,7 @@ export function DeveloperToolsView() {
   }, [plan]);
   const rows = developer?.items.filter((r) => !r.nodeAction) ?? [];
   const [versions, setVersions] = useState(false);
+  const [showBetaInfo, setShowBetaInfo] = useState(false);
   const action = plan[0]?.nodeAction;
   const filtered = rows.filter(
     (r) =>
@@ -102,7 +103,17 @@ export function DeveloperToolsView() {
     <div className="space-y-4">
       <PageHeader
         title={t("developerTitle")}
-        badge={<Badge tone="amber">{t("betaBadge")}</Badge>}
+        badge={
+          <button
+            type="button"
+            title={t("developerBetaNotice")}
+            aria-expanded={showBetaInfo}
+            onClick={() => setShowBetaInfo((v) => !v)}
+            className="cursor-pointer rounded-badge"
+          >
+            <Badge tone="amber">{t("betaBadge")}</Badge>
+          </button>
+        }
         subtitle={t("userInstallationsManagedSeparatelyFromSystem")}
         actions={
           <Button
@@ -116,10 +127,12 @@ export function DeveloperToolsView() {
         }
       />
 
-      <div className="flex items-start gap-2.5 rounded-card border border-warn-border border-l-2 border-l-warn bg-warn-bg px-3.5 py-2.5 text-xs text-warn-text">
-        <AlertTriangle size={14} className="mt-0.5 shrink-0 text-warn" />
-        <span>{t("developerBetaNotice")}</span>
-      </div>
+      {showBetaInfo && (
+        <div className="flex items-start gap-2.5 rounded-card border border-warn-border border-l-2 border-l-warn bg-warn-bg px-3.5 py-2.5 text-xs text-warn-text">
+          <AlertTriangle size={14} className="mt-0.5 shrink-0 text-warn" />
+          <span>{t("developerBetaNotice")}</span>
+        </div>
+      )}
 
       <div className="flex gap-5 border-b border-edge">
         {[false, true].map((value) => (
@@ -153,21 +166,28 @@ export function DeveloperToolsView() {
             }}
             placeholder={t("searchByToolSourceOrVersion")}
           />
-          <select
-            aria-label={t("filterStatus")}
-            className="max-w-44 rounded-control border border-edge bg-surface px-3 py-2 text-[13px] text-ink focus:border-accent-border focus:outline-none"
-            value={filter}
-            onChange={(e) => {
-              setFilter(e.target.value as typeof filter);
-              setPlan([]);
-            }}
-          >
-            {filters.map((key) => (
-              <option key={key} value={key}>
-                {t(key)}
-              </option>
-            ))}
-          </select>
+          <div className="relative w-44 shrink-0">
+            <select
+              aria-label={t("filterStatus")}
+              className="w-full cursor-pointer appearance-none rounded-control border border-edge bg-surface py-2 pl-3 pr-8 text-[13px] text-ink transition-colors hover:border-edge-strong focus:border-accent-border focus:outline-none"
+              value={filter}
+              onChange={(e) => {
+                setFilter(e.target.value as typeof filter);
+                setPlan([]);
+              }}
+            >
+              {filters.map((key) => (
+                <option key={key} value={key} className="bg-surface-2 text-ink">
+                  {t(key)}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              size={14}
+              aria-hidden="true"
+              className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-muted"
+            />
+          </div>
           <Button disabled={busy || !chosen.length} onClick={() => setPlan(chosen)}>
             {t("updateSelected")}
             {chosen.length})
