@@ -107,7 +107,7 @@ Yerel geliştirme dalı `feat/phase-n-auto-tracking` (#28).
 - **Güvenlik bildirimleri, son başarılı tarama ve kalıcı geçmiş** — Tekilleştirilmiş güvenlik/güncelleme bildirimleri, Genel Bakış ve Ayarlar'da son başarılı tarama bilgisi ve kalıcı `Geçmiş` görünümü (`history.json`).
 - **Sürüm atlama ve erteleme** — Mevcut `skipped.json` ile geriye dönük uyumlu sürüm bazlı atlama (`skippedVersion`) ve 7 günlük erteleme (`snoozeUntil`).
 
-## Tasarım Yenilemesi ve Web Sitesi Uyumu (#51, #52)
+## Tasarım Yenilemesi ve Web Sitesi Uyumu (v0.17.0 · #51, #52)
 
 Yerel geliştirme dalı `feat/corporate-dark-redesign`.
 

@@ -1,4 +1,9 @@
 {
+  "0.17.0": [
+    "Redesigned the application with a sharper corporate look and added independent surface (Midnight, Carbon, Pure OLED, Light) and accent (Indigo, Monochrome, Steel Blue, Violet) theme options under Settings › Appearance.",
+    "Simplified Overview to focus on summary status and consolidated secondary row and header actions into keyboard-accessible 3-dot (⋯) menus.",
+    "Added grouped sidebar navigation, uniform status and action badges, a collapsible Beta notice, localized developer version change labels, and bundled local Inter and JetBrains Mono fonts."
+  ],
   "0.16.0": [
     "Added system tray support for both Linux and Windows along with the 'Keep running in background when closed' preference under Settings › Auto Tracking (off by default).",
     "Added optional start-on-login, 6/12/24-hour read-only background checks, offline/power-saver awareness, and deduplicated security notifications.",
