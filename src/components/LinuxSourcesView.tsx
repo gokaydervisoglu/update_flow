@@ -89,6 +89,7 @@ function SourceRowActions({
     <ActionMenu
       label={`${item.name} · ${expanded ? t("close") : t("moreActions")}`}
       items={menuItems}
+      feedback={copied ? t("copied") : null}
     />
   );
 }

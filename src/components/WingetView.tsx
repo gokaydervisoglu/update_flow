@@ -124,7 +124,13 @@ function WingetRowActions({
     },
   ];
 
-  return <ActionMenu label={`${pkg.name} · ${t("packageActions")}`} items={items} />;
+  return (
+    <ActionMenu
+      label={`${pkg.name} · ${t("packageActions")}`}
+      items={items}
+      feedback={copied ? t("copied") : null}
+    />
+  );
 }
 
 export function WingetView() {

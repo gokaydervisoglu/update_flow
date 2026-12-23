@@ -107,6 +107,14 @@ Yerel geliştirme dalı `feat/phase-n-auto-tracking` (#28).
 - **Güvenlik bildirimleri, son başarılı tarama ve kalıcı geçmiş** — Tekilleştirilmiş güvenlik/güncelleme bildirimleri, Genel Bakış ve Ayarlar'da son başarılı tarama bilgisi ve kalıcı `Geçmiş` görünümü (`history.json`).
 - **Sürüm atlama ve erteleme** — Mevcut `skipped.json` ile geriye dönük uyumlu sürüm bazlı atlama (`skippedVersion`) ve 7 günlük erteleme (`snoozeUntil`).
 
+## Tasarım Yenilemesi ve Web Sitesi Uyumu (#51, #52)
+
+Yerel geliştirme dalı `feat/corporate-dark-redesign`.
+
+- **Bağımsız zemin × vurgu tema sistemi (#51)** — Ayarlar › Görünüm altında 4 zemin (`Gece` varsayılan, `Karbon`, `Saf OLED`, `Beyaz`) ve 4 vurgu (`İndigo` varsayılan, `Monokrom`, `Çelik Mavi`, `Mor`) seçimi; açık tema terslemesi ve kontrast kalibrasyonu; yerel `Inter` + `JetBrains Mono` fontları.
+- **Sadeleştirilmiş ekranlar ve 3 nokta (`⋯`) menüleri (#51)** — Yalnızca özet durum gösteren Genel Bakış, gruplanmış sol menü, klavye erişilebilir `ActionMenu` taşma menüleri, eşit boyutlu durum/işlem rozetleri ve yerelleştirilmiş geliştirici sürüm değişim etiketleri.
+- **Tanıtım web sitesi uyumu (#52)** — Etkileşimli uygulama önizleme sahnesi (`StoryStage`) 4 zemin temasıyla güncellendi; logo, favicon ve bölüm kartları yeni kurumsal tasarımla hizalandı.
+
 ## Sonraki fazlar
 
 - [Faz L · v0.14.0 — Akıllı sürüm yönetimi](https://github.com/gokaydervisoglu/update_flow/issues/26)

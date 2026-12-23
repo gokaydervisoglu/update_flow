@@ -51,8 +51,8 @@ export const SURFACES: Record<Surface, SurfacePalette> = {
     border: '#1e2942',
     borderStrong: '#2e3d5e',
     ink: '#f1f5f9',
-    inkSecondary: '#94a3b8',
-    inkMuted: '#64748b',
+    inkSecondary: '#a6b5cc',
+    inkMuted: '#8495ae',
     accent: '#585be6',
     accentFg: '#ffffff',
     accentSoft: 'rgba(99, 102, 241, 0.14)',
@@ -80,8 +80,8 @@ export const SURFACES: Record<Surface, SurfacePalette> = {
     border: '#21222d',
     borderStrong: '#303242',
     ink: '#f4f4f6',
-    inkSecondary: '#a1a3b3',
-    inkMuted: '#717488',
+    inkSecondary: '#adb0c0',
+    inkMuted: '#878a9e',
     accent: '#585be6',
     accentFg: '#ffffff',
     accentSoft: 'rgba(99, 102, 241, 0.14)',
@@ -109,8 +109,8 @@ export const SURFACES: Record<Surface, SurfacePalette> = {
     border: '#27272a',
     borderStrong: '#3f3f46',
     ink: '#ffffff',
-    inkSecondary: '#a1a1aa',
-    inkMuted: '#71717a',
+    inkSecondary: '#b4b4be',
+    inkMuted: '#8b8b96',
     accent: '#585be6',
     accentFg: '#ffffff',
     accentSoft: 'rgba(99, 102, 241, 0.14)',
@@ -138,8 +138,8 @@ export const SURFACES: Record<Surface, SurfacePalette> = {
     border: '#d8dee9',
     borderStrong: '#bec8d8',
     ink: '#0f172a',
-    inkSecondary: '#475569',
-    inkMuted: '#64748b',
+    inkSecondary: '#334155',
+    inkMuted: '#4b5563',
     accent: '#4f46e5',
     accentFg: '#ffffff',
     accentSoft: 'rgba(79, 70, 229, 0.10)',
@@ -190,8 +190,8 @@ const T = {
       permWin: ['Kuyruk başına tek soru.', 'Kuyruk başlamadan bir UAC sorusu; paketler tek tek sormaz.'],
       permLin: ['Kuyruk başına tek soru.', 'APT ve Snap için masaüstünün kendi parola penceresi, bir kez.'],
       log: ['Her komut ortada.', 'Arka planda çalışan komutun çıktısı canlı akar, gizli bir şey kalmaz.'],
-      srcWin: ['Dört kaynak, tek liste.', 'WinGet, Windows Update ve sürücüler aynı ekranda.'],
-      srcLin: ['Dört kaynak, tek liste.', 'APT, Snap, kaynaklar ve geliştirici araçları aynı ekranda.'],
+      srcWin: ['Tüm kaynaklar, tek liste.', 'WinGet, Windows Update ve sürücüler aynı ekranda.'],
+      srcLin: ['Tüm kaynaklar, tek liste.', 'APT, Snap, kaynaklar ve geliştirici araçları aynı ekranda.'],
     },
     labels: { queue: 'Kuyruk', perm: 'Tek izin', log: 'Günlük', src: 'Kaynaklar' },
     panel: { queue: 'Uygulamalar', perm: 'Tek izin', log: 'İşlem Günlüğü', src: 'Kaynaklar' },
@@ -234,8 +234,8 @@ const T = {
       permWin: ['One prompt per queue.', 'A single UAC prompt before the queue starts; packages don’t ask one by one.'],
       permLin: ['One prompt per queue.', 'Your desktop’s own password dialog for APT and Snap, once.'],
       log: ['Every command in the open.', 'Output from the command running in the background streams live, nothing hidden.'],
-      srcWin: ['Four sources, one list.', 'WinGet, Windows Update and drivers on the same screen.'],
-      srcLin: ['Four sources, one list.', 'APT, Snap, package sources and developer tools on the same screen.'],
+      srcWin: ['All sources, one list.', 'WinGet, Windows Update and drivers on the same screen.'],
+      srcLin: ['All sources, one list.', 'APT, Snap, package sources and developer tools on the same screen.'],
     },
     labels: { queue: 'Queue', perm: 'One approval', log: 'Log', src: 'Sources' },
     panel: { queue: 'Applications', perm: 'One approval', log: 'Activity Log', src: 'Sources' },
@@ -258,7 +258,12 @@ export const STATIC: Record<string, string> = {
 
 export function steps(lang: Lang) { return T[lang].steps; }
 
-export function compute(st: StoryState, set: (p: Partial<StoryState>) => void, lang: Lang) {
+export function compute(
+  st: StoryState,
+  set: (p: Partial<StoryState>) => void,
+  lang: Lang,
+  reducedMotion = false,
+) {
   const L = T[lang];
   const P = SURFACES[st.surface];
   const win = st.os === 'win', t = st.t, view = st.view;
@@ -390,7 +395,8 @@ export function compute(st: StoryState, set: (p: Partial<StoryState>) => void, l
     dQueue: dock(view === 'queue'), dPerm: dock(view === 'perm'), dLog: dock(view === 'log'), dSrc: dock(view === 'src'),
     toQueue: go('queue'), toPerm: go('perm'), toLog: go('log'), toSrc: go('src'),
     winTab: tab(win), linuxTab: tab(!win),
-    toWin: () => set({ os: 'win', t: 0 }), toLinux: () => set({ os: 'linux', t: 0 }),
+    toWin: () => set({ os: 'win', t: reducedMotion ? TICKS - 10 : 0 }),
+    toLinux: () => set({ os: 'linux', t: reducedMotion ? TICKS - 10 : 0 }),
     st0: S[0], st1: S[1], st2: S[2], st3: S[3], w0: word(0), w1: word(1), w2: word(2), w3: word(3),
   };
 }

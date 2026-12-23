@@ -51,7 +51,7 @@ The amd64 `.deb` adds a signed APT source in `/etc/apt/sources.list.d/updateflow
 - 🩺 **Diagnostics** checks update components and recent scans, and saves a JSON report to Downloads. Reports leave out hostnames, package lists, file paths and raw logs. Review copied logs yourself before sharing them.
 - 🛡️ **Safe close and single instance.** Closing during an update asks for confirmation. Starting UpdateFlow again brings the open window to the front.
 - 🏷️ **Version and release notes** are at the bottom of the sidebar.
-- 🌙 **Dark theme** inspired by Fluent.
+- 🎨 **Customizable corporate theme** with independent surface (Midnight, Carbon, Pure OLED, Light) and accent (Indigo, Monochrome, Steel Blue, Violet) options plus simplified 3-dot (`⋯`) action menus.
 
 ### Windows
 

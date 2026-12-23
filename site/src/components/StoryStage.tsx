@@ -46,6 +46,7 @@ function PermDialog({ title, sub, P, t }: { title: string; sub: string; P: Surfa
 
 export default function StoryStage({ lang, intro }: { lang: Lang; intro: string }) {
   const [st, setSt] = useState<StoryState>({ os: 'win', view: 'queue', surface: 'midnight', t: 0 });
+  const [reducedMotion, setReducedMotion] = useState(false);
   const set = (p: Partial<StoryState>) => setSt((s) => ({ ...s, ...p }));
   const root = useRef<HTMLDivElement>(null);
   const t = (s: string) => (lang === 'en' ? STATIC_EN[s] ?? s : s);
@@ -55,7 +56,11 @@ export default function StoryStage({ lang, intro }: { lang: Lang; intro: string 
     const ua = navigator.userAgent;
     if (/Linux|X11|CrOS/i.test(ua) && !/Android|Windows/i.test(ua)) set({ os: 'linux' });
     // Reduced motion: show the finished state and don't animate
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { set({ t: TICKS - 10 }); return; }
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setReducedMotion(true);
+      set({ t: TICKS - 10 });
+      return;
+    }
     let visible = true;
     const io = new IntersectionObserver(([e]) => { visible = e.isIntersecting; }, { threshold: 0.1 });
     if (root.current) io.observe(root.current);
@@ -65,7 +70,7 @@ export default function StoryStage({ lang, intro }: { lang: Lang; intro: string 
     return () => { window.clearInterval(id); io.disconnect(); };
   }, []);
 
-  const v: any = compute(st, set, lang);
+  const v: any = compute(st, set, lang, reducedMotion);
   const P: SurfacePalette = v.P;
 
   const renderNavItem = (n: any, i: number) => (
@@ -94,7 +99,7 @@ export default function StoryStage({ lang, intro }: { lang: Lang; intro: string 
   );
 
   const surfaceSwitcher = (
-    <span role="group" aria-label={t('Zemin teması')} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', border: '1px solid rgba(255,255,255,.1)', background: 'rgba(10,10,12,.8)', borderRadius: '9px', padding: '3px' }}>
+    <span role="group" aria-label={t('Zemin teması')} style={{ display: 'inline-flex', flexWrap: 'wrap', justifyContent: 'center', maxWidth: '100%', alignItems: 'center', gap: '4px', border: '1px solid rgba(255,255,255,.1)', background: 'rgba(10,10,12,.8)', borderRadius: '9px', padding: '3px' }}>
       {v.surfaceList.map((s: any) => (
         <button
           key={s.id}
@@ -150,8 +155,8 @@ export default function StoryStage({ lang, intro }: { lang: Lang; intro: string 
             <div style={{ display: 'flex', minHeight: '530px' }}>
               <aside style={{ flex: '0 0 218px', borderRight: `1px solid ${P.border}`, padding: '14px 12px', display: 'flex', flexDirection: 'column', gap: '14px', background: P.sidebar }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '2px 6px 4px' }}>
-                  <span style={{ width: '30px', height: '30px', borderRadius: P.radiusControl, background: P.accent, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
-                    <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke={P.accentFg} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path></svg>
+                  <span style={{ width: '30px', height: '30px', borderRadius: P.radiusControl, background: P.surface2, border: `1px solid ${P.borderStrong}`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+                    <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke={P.accentText} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path></svg>
                   </span>
                   <span>
                     <span style={{ display: 'block', fontSize: '13px', fontWeight: '600', color: P.ink, letterSpacing: '-0.01em' }}>UpdateFlow</span>
@@ -179,8 +184,8 @@ export default function StoryStage({ lang, intro }: { lang: Lang; intro: string 
                     <div style={{ fontSize: '12.5px', color: P.inkSecondary, marginTop: '3px', whiteSpace: 'nowrap' }}>{v.sub}</div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 'none' }}>
-                    <button type="button" style={css(v.btnStyle)}>{v.btnText}</button>
-                    <span aria-label={t('Diğer işlemler')} style={{ width: '34px', height: '34px', borderRadius: P.radiusControl, border: `1px solid ${P.border}`, background: P.surface, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <span style={css(`display: inline-flex; align-items: center; justify-content: center; ${v.btnStyle}`)}>{v.btnText}</span>
+                    <span aria-hidden="true" style={{ width: '34px', height: '34px', borderRadius: P.radiusControl, border: `1px solid ${P.border}`, background: P.surface, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
                       <DotsIcon color={P.inkSecondary} />
                     </span>
                   </div>
@@ -236,8 +241,8 @@ export default function StoryStage({ lang, intro }: { lang: Lang; intro: string 
           </div>
           <div style={{ position: 'relative', fontFamily: 'var(--font-sans)', border: `1px solid ${P.borderStrong}`, borderRadius: '12px', background: P.canvas, boxShadow: '0 28px 56px -20px rgba(0,0,0,.9)', overflow: 'hidden', height: '392px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '11px 14px', borderBottom: `1px solid ${P.border}`, background: P.sidebar }}>
-              <span style={{ width: '24px', height: '24px', borderRadius: P.radiusControl, background: P.accent, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
-                <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke={P.accentFg} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path></svg>
+              <span style={{ width: '24px', height: '24px', borderRadius: P.radiusControl, background: P.surface2, border: `1px solid ${P.borderStrong}`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+                <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke={P.accentText} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path></svg>
               </span>
               <span style={{ flex: '1', fontSize: '13px', fontWeight: '600', color: P.ink }}>{v.panelTitle}</span>
               <span style={{ fontSize: '11px', fontFamily: 'var(--font-mono)', color: P.inkSecondary, fontVariantNumeric: 'tabular-nums' }}>{v.panelMeta}</span>

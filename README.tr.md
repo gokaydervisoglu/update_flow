@@ -51,7 +51,7 @@ amd64 `.deb` paketi `/etc/apt/sources.list.d/updateflow.sources` dosyasına imza
 - 🩺 **Tanı** güncelleme bileşenlerini ve son taramaları denetler, JSON raporunu İndirilenler klasörüne kaydeder. Raporda bilgisayar adı, paket listesi, dosya yolları ve ham günlük yoktur. Kopyaladığınız günlüğü paylaşmadan önce kendiniz gözden geçirin.
 - 🛡️ **Güvenli kapatma ve tek örnek.** Güncelleme sürerken kapatmak onay ister. UpdateFlow'u yeniden başlatırsanız açık pencere öne gelir.
 - 🏷️ **Sürüm ve sürüm notları** kenar çubuğunun altındadır.
-- 🌙 Fluent'ten ilham alan **koyu tema**.
+- 🎨 **Özelleştirilebilir kurumsal tema:** Bağımsız zemin (Gece, Karbon, Saf OLED, Beyaz) ve vurgu (İndigo, Monokrom, Çelik Mavi, Mor) seçenekleri ile sadeleştirilmiş 3 nokta (`⋯`) işlem menüleri.
 
 ### Windows
 

@@ -1,5 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { MoreHorizontal } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react";
+import { Check, MoreHorizontal } from "lucide-react";
 import { useEscape } from "../lib/useEscape";
 import { cx } from "./ui";
 
@@ -18,11 +26,13 @@ export interface ActionMenuItem {
 /**
  * Üç nokta (`⋯`) taşma menüsü.
  * Satır içi veya başlık çubuğundaki ikincil aksiyonları tek bir erişilebilir menüde toplar.
- * Esc ve dışarı tıklama menüyü kapatır; viewport'un alt kenarına yakınsa yukarı açılır.
+ * Esc, dışarı tıklama ve odak ayrılması menüyü kapatır; yön tuşlarıyla gezinmeyi destekler;
+ * viewport'un alt kenarına yakınsa yukarı açılır.
  */
 export function ActionMenu({
   label,
   items,
+  feedback,
   disabled = false,
   size = "sm",
   align = "right",
@@ -30,6 +40,8 @@ export function ActionMenu({
 }: {
   label: string;
   items: ActionMenuItem[];
+  /** Menü kapandıktan sonra tetikleyicide gösterilecek kısa onay metni (örn. "Kopyalandı"). */
+  feedback?: string | null;
   disabled?: boolean;
   size?: "sm" | "md";
   align?: "left" | "right";
@@ -39,9 +51,22 @@ export function ActionMenu({
   const [dropUp, setDropUp] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
-  const close = useCallback(() => setOpen(false), []);
-  useEscape(open, close);
+  const closeAndFocusTrigger = useCallback(() => {
+    setOpen(false);
+    triggerRef.current?.focus();
+  }, []);
+
+  useEscape(open, closeAndFocusTrigger);
+
+  useEffect(() => {
+    if (!open) return;
+    const enabledItems = menuRef.current?.querySelectorAll<HTMLButtonElement>(
+      '[role="menuitem"]:not([disabled])',
+    );
+    enabledItems?.[0]?.focus();
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -67,32 +92,80 @@ export function ActionMenu({
     setOpen((prev) => !prev);
   };
 
+  const handleMenuKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Tab") {
+      setOpen(false);
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    const enabled = Array.from(
+      menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not([disabled])') ?? [],
+    );
+    if (enabled.length === 0) return;
+    e.preventDefault();
+    const currentIdx = enabled.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === "Home") {
+      enabled[0].focus();
+    } else if (e.key === "End") {
+      enabled[enabled.length - 1].focus();
+    } else if (e.key === "ArrowDown") {
+      enabled[(currentIdx + 1) % enabled.length].focus();
+    } else if (e.key === "ArrowUp") {
+      enabled[(currentIdx - 1 + enabled.length) % enabled.length].focus();
+    }
+  };
+
+  const handleRootBlur = (e: FocusEvent<HTMLDivElement>) => {
+    if (!open) return;
+    const nextTarget = e.relatedTarget as Node | null;
+    if (nextTarget && !rootRef.current?.contains(nextTarget)) {
+      setOpen(false);
+    }
+  };
+
+  const showFeedback = Boolean(feedback && !open);
+
   return (
-    <div ref={rootRef} className={cx("relative inline-flex", className)}>
+    <div
+      ref={rootRef}
+      onBlur={handleRootBlur}
+      className={cx("relative inline-flex items-center gap-1.5", className)}
+    >
+      <span role="status" aria-live="polite" className="sr-only">
+        {feedback ?? ""}
+      </span>
       <button
         ref={triggerRef}
         type="button"
         disabled={disabled}
-        aria-label={label}
-        title={label}
+        aria-label={showFeedback ? `${label} · ${feedback}` : label}
+        title={showFeedback ? feedback ?? label : label}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={toggleOpen}
         className={cx(
           "inline-flex cursor-pointer items-center justify-center rounded-control border transition-colors disabled:cursor-not-allowed disabled:opacity-40",
           size === "sm" ? "h-7 w-7" : "h-8 w-8",
-          open
-            ? "border-edge-strong bg-surface-2 text-ink"
-            : "border-edge bg-transparent text-ink-secondary hover:border-edge-strong hover:bg-surface-2 hover:text-ink",
+          showFeedback
+            ? "border-ok-border bg-ok-bg text-ok"
+            : open
+              ? "border-edge-strong bg-surface-2 text-ink"
+              : "border-edge bg-transparent text-ink-secondary hover:border-edge-strong hover:bg-surface-2 hover:text-ink",
         )}
       >
-        <MoreHorizontal size={size === "sm" ? 15 : 16} />
+        {showFeedback ? (
+          <Check size={size === "sm" ? 14 : 15} />
+        ) : (
+          <MoreHorizontal size={size === "sm" ? 15 : 16} />
+        )}
       </button>
 
       {open && (
         <div
+          ref={menuRef}
           role="menu"
           aria-label={label}
+          onKeyDown={handleMenuKeyDown}
           className={cx(
             "absolute z-40 w-56 rounded-card border border-edge-strong bg-surface-2 p-1 shadow-[0_12px_28px_var(--uf-shadow)]",
             align === "right" ? "right-0" : "left-0",
@@ -115,10 +188,10 @@ export function ActionMenu({
                 className={cx(
                   "flex w-full cursor-pointer items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
                   item.tone === "danger"
-                    ? "text-danger hover:bg-danger-bg"
+                    ? "text-danger hover:bg-danger-bg focus-visible:bg-danger-bg"
                     : item.tone === "warn"
-                      ? "text-warn hover:bg-warn-bg"
-                      : "text-ink hover:bg-surface-hover",
+                      ? "text-warn hover:bg-warn-bg focus-visible:bg-warn-bg"
+                      : "text-ink hover:bg-surface-hover focus-visible:bg-surface-hover",
                 )}
               >
                 {item.icon && (

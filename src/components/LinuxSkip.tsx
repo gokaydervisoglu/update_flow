@@ -90,7 +90,13 @@ export function LinuxRowActions({
     },
   ];
 
-  return <ActionMenu label={`${name} · ${t("packageActions")}`} items={items} />;
+  return (
+    <ActionMenu
+      label={`${name} · ${t("packageActions")}`}
+      items={items}
+      feedback={copied ? t("copied") : null}
+    />
+  );
 }
 
 // Eski seçimler, tarama veya atlama sonrasında komuta sızmamalı.
