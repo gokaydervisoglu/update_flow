@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import { LinuxSkip, LinuxSkipped, useLinuxSelection } from "./LinuxSkip";
+import { LinuxRowActions, LinuxSkipped, useLinuxSelection } from "./LinuxSkip";
 import { LinuxNotice } from "./LinuxNotice";
 import { useMemo, useState } from "react";
 import {
@@ -7,31 +7,32 @@ import {
   CheckCircle2,
   Package,
   RefreshCw,
-  Search,
   ShieldCheck,
+  Terminal,
   Zap,
 } from "lucide-react";
 import { localIconSrc } from "../lib/api";
 import { useStore } from "../store";
-import { Badge, Button, Card, EmptyState } from "./ui";
-import { CopyCommandIcon, ManualCommandButton } from "./ManualCommandButton";
+import { ActionMenu } from "./ActionMenu";
+import { Badge, Button, Card, EmptyState, PageHeader, SearchInput } from "./ui";
+import { ManualCommandPanel } from "./ManualCommandButton";
 
 function AppIcon({ path, name }: { path: string; name: string }) {
   const src = localIconSrc(path);
   const [failed, setFailed] = useState(false);
 
   return (
-    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-700/70 bg-slate-800/70">
+    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-control border border-edge bg-surface-2">
       {src && !failed ? (
         <img
           src={src}
           alt=""
           onError={() => setFailed(true)}
-          className="h-7 w-7 object-contain"
+          className="h-6 w-6 object-contain"
           draggable={false}
         />
       ) : (
-        <Package size={18} className="text-slate-400" aria-label={name} />
+        <Package size={16} className="text-ink-muted" aria-label={name} />
       )}
     </div>
   );
@@ -67,6 +68,7 @@ export function LinuxApplicationsView() {
     linuxAppsLoading
   );
   const [query, setQuery] = useState("");
+  const [showCommand, setShowCommand] = useState(false);
   const { selected, setSelected, toggle, limited, commandNames, canCopy } = useLinuxSelection(
     "apt",
     linuxApps?.map((row) => row.packageName) ?? [],
@@ -102,71 +104,89 @@ export function LinuxApplicationsView() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold text-white">{t("applications")}</h1>
-          <p className="text-sm text-slate-400">{t("desktopAppUpdatesAvailableThroughApt")}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <LinuxSkipped />
-          {canCopy && <ManualCommandButton source="apt" selection={commandNames} />}
-          <Button
-            variant="ghost"
-            onClick={() => refreshLinuxApps()}
-            busy={linuxAppsLoading}
-            disabled={upgrading}
-          >
-            <RefreshCw size={15} /> {t("rescan")}
-          </Button>
-          {selected.size > 0 ? (
-            <Button busy={upgrading} disabled={blocked} onClick={runSelected}>
-              <Zap size={15} /> {t("updateSelected")}
-              {selected.size})
-            </Button>
-          ) : (
+      <PageHeader
+        title={t("applications")}
+        subtitle={t("desktopAppUpdatesAvailableThroughApt")}
+        actions={
+          <>
             <Button
-              busy={upgrading}
-              disabled={!linuxApps || linuxApps.length === 0 || blocked}
-              onClick={() =>
-                upgradeLinux("apt", linuxApps?.map((app) => app.packageName) ?? [], "root")
-              }
+              variant="ghost"
+              onClick={() => refreshLinuxApps()}
+              busy={linuxAppsLoading}
+              disabled={upgrading}
             >
-              <Zap size={15} /> {t("updateAll")}
+              <RefreshCw size={14} /> {t("rescan")}
             </Button>
-          )}
-        </div>
-      </div>
+            {selected.size > 0 ? (
+              <Button busy={upgrading} disabled={blocked} onClick={runSelected}>
+                <Zap size={14} /> {t("updateSelected")}
+                {selected.size})
+              </Button>
+            ) : (
+              <Button
+                busy={upgrading}
+                disabled={!linuxApps || linuxApps.length === 0 || blocked}
+                onClick={() =>
+                  upgradeLinux("apt", linuxApps?.map((app) => app.packageName) ?? [], "root")
+                }
+              >
+                <Zap size={14} /> {t("updateAll")}
+              </Button>
+            )}
+            {canCopy && (
+              <ActionMenu
+                label={t("moreActions")}
+                size="md"
+                items={[
+                  {
+                    id: "toggle-command",
+                    label: showCommand ? t("hideTerminalCommand") : t("showTerminalCommand"),
+                    icon: <Terminal size={13} />,
+                    onSelect: () => setShowCommand((v) => !v),
+                  },
+                ]}
+              />
+            )}
+          </>
+        }
+      />
+
+      {canCopy && showCommand && (
+        <ManualCommandPanel
+          source="apt"
+          selection={commandNames}
+          onClose={() => setShowCommand(false)}
+        />
+      )}
 
       {secCount > 0 && (
-        <Card className="flex items-center gap-3 border-rose-500/30 p-4">
-          <div className="rounded-xl bg-rose-500/15 p-2.5 text-rose-300">
-            <ShieldCheck size={20} />
+        <div className="flex items-center gap-3 rounded-card border border-rose-500/30 border-l-2 border-l-rose-400 bg-rose-500/10 px-4 py-3">
+          <ShieldCheck size={18} className="shrink-0 text-rose-400" />
+          <div className="text-[13px]">
+            <p className="font-semibold text-rose-200">{t("appsWithSecurityUpdates", secCount)}</p>
+            <p className="mt-0.5 text-xs text-rose-300/80">{t("thesePackagesComeFromAnApt")}</p>
           </div>
-          <div className="text-sm">
-            <p className="font-medium text-rose-200">{t("appsWithSecurityUpdates", secCount)}</p>
-            <p className="mt-0.5 text-rose-300/70">{t("thesePackagesComeFromAnApt")}</p>
-          </div>
-        </Card>
+        </div>
       )}
 
       <LinuxNotice />
-      <div className="relative">
-        <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
-        <input
+
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchInput
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t("searchByAppOrPackageName")}
-          className="w-full rounded-xl border border-slate-800 bg-slate-900/60 py-2.5 pl-10 pr-4 text-sm text-slate-200 placeholder:text-slate-500 focus:border-indigo-500/60 focus:outline-none"
         />
+        <LinuxSkipped />
       </div>
 
       {linuxAppsError && (
-        <Card className="border-rose-500/30 p-4">
-          <div className="flex items-start gap-3 text-sm text-rose-300">
-            <AlertTriangle size={17} className="mt-0.5 shrink-0" />
+        <Card className="border-rose-500/30 border-l-2 border-l-rose-400 p-4">
+          <div className="flex items-start gap-3 text-[13px] text-rose-300">
+            <AlertTriangle size={16} className="mt-0.5 shrink-0" />
             <div>
-              <p className="font-medium">{t("couldNotScanApplications")}</p>
-              <p className="mt-1 text-rose-300/80">{linuxAppsError}</p>
+              <p className="font-semibold">{t("couldNotScanApplications")}</p>
+              <p className="mt-1 text-xs text-rose-300/80">{linuxAppsError}</p>
             </div>
           </div>
         </Card>
@@ -175,20 +195,20 @@ export function LinuxApplicationsView() {
       <Card>
         {linuxAppsLoading ? (
           <EmptyState
-            icon={<RefreshCw size={22} className="animate-spin" />}
+            icon={<RefreshCw size={20} className="animate-spin" />}
             title={t("scanning")}
             description={t("matchingDesktopApplicationsToAptUpdates")}
           />
         ) : linuxAppsError ? (
           // Başarısız tarama "güncel" gibi gösterilmez (D5.1).
           <EmptyState
-            icon={<AlertTriangle size={22} />}
+            icon={<AlertTriangle size={20} />}
             title={t("scanFailed")}
             description={t("theScanCouldNotFinishSelect")}
           />
         ) : !linuxApps || linuxApps.length === 0 ? (
           <EmptyState
-            icon={linuxApps ? <CheckCircle2 size={22} /> : <Package size={22} />}
+            icon={linuxApps ? <CheckCircle2 size={20} /> : <Package size={20} />}
             title={
               limited && linuxApps
                 ? t("noAppUpdatesExceptSkippedPackages")
@@ -201,46 +221,50 @@ export function LinuxApplicationsView() {
             }
           />
         ) : (
-          <table className="w-full text-sm">
+          <table className="w-full text-[13px]">
             <thead>
-              <tr className="border-b border-slate-800/80 text-left text-xs uppercase tracking-wider text-slate-500">
-                <th className="w-10 px-4 py-3" />
-                <th className="px-2 py-3 font-medium">{t("app")}</th>
-                <th className="px-2 py-3 font-medium">{t("current")}</th>
-                <th className="px-2 py-3 font-medium">{t("new")}</th>
-                <th className="px-2 py-3 font-medium">{t("source")}</th>
-                <th className="w-56 px-4 py-3" />
+              <tr className="border-b border-edge text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                <th className="w-10 px-4 py-2.5" />
+                <th className="px-2 py-2.5">{t("app")}</th>
+                <th className="px-2 py-2.5">{t("current")}</th>
+                <th className="px-2 py-2.5">{t("new")}</th>
+                <th className="px-2 py-2.5">{t("source")}</th>
+                <th className="w-36 px-4 py-2.5 text-right">{t("actionColumn")}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60">
+            <tbody className="divide-y divide-edge">
               {sorted.map((app) => {
                 const busy = upgrading && (busyIds.has(app.packageName) || busyIds.has("__all__"));
                 return (
-                  <tr key={app.packageName} className="transition-colors hover:bg-slate-800/30">
-                    <td className="px-4 py-3">
+                  <tr key={app.packageName} className="transition-colors hover:bg-surface-hover">
+                    <td className="px-4 py-2.5">
                       <input
                         type="checkbox"
                         checked={selected.has(app.packageName)}
                         onChange={() => toggle(app.packageName)}
                         disabled={upgrading}
-                        className="h-4 w-4 rounded border-slate-600 bg-slate-800 accent-indigo-500"
+                        className="h-3.5 w-3.5 cursor-pointer rounded-xs border-edge-strong bg-canvas accent-[var(--uf-accent)]"
                       />
                     </td>
-                    <td className="px-2 py-3">
+                    <td className="px-2 py-2.5">
                       <div className="flex min-w-0 items-center gap-3">
                         <AppIcon path={app.iconPath} name={app.name} />
                         <div className="min-w-0">
-                          <p className="truncate font-medium text-slate-200">{app.name}</p>
-                          <p className="truncate text-xs text-slate-500">
-                            {app.packageName}
+                          <p className="truncate font-medium text-ink">{app.name}</p>
+                          <p className="truncate text-[11px] text-ink-muted">
+                            <span className="font-mono">{app.packageName}</span>
                             {app.summary ? ` · ${app.summary}` : ""}
                           </p>
                         </div>
                       </div>
                     </td>
-                    <td className="px-2 py-3 text-slate-400">{app.current || "—"}</td>
-                    <td className="px-2 py-3 font-medium text-emerald-400">{app.available}</td>
-                    <td className="px-2 py-3">
+                    <td className="px-2 py-2.5 font-mono text-xs text-ink-secondary tabular-nums">
+                      {app.current || "—"}
+                    </td>
+                    <td className="px-2 py-2.5 font-mono text-xs font-medium text-emerald-400 tabular-nums">
+                      {app.available}
+                    </td>
+                    <td className="px-2 py-2.5">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <Badge tone="violet">{app.source}</Badge>
                         <Badge tone={app.security ? "rose" : "default"}>
@@ -248,23 +272,23 @@ export function LinuxApplicationsView() {
                         </Badge>
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <LinuxSkip
-                          source="apt"
-                          name={app.packageName}
-                          disabled={upgrading || blocked}
-                        />
-                        <CopyCommandIcon source="apt" name={app.packageName} />
+                    <td className="px-4 py-2.5 text-right">
+                      <div className="inline-flex items-center justify-end gap-1.5">
                         <Button
                           variant="subtle"
-                          className="!px-3 !py-1.5 text-xs"
+                          className="!px-2.5 !py-1 text-xs"
                           busy={busy}
                           disabled={upgrading || blocked}
                           onClick={() => upgradeLinux("apt", [app.packageName], "root")}
                         >
                           {t("updateAction")}
                         </Button>
+                        <LinuxRowActions
+                          source="apt"
+                          name={app.packageName}
+                          version={app.available}
+                          disabled={upgrading || blocked}
+                        />
                       </div>
                     </td>
                   </tr>

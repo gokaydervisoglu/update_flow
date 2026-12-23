@@ -1,28 +1,140 @@
 @import "tailwindcss";
 
-@theme {
-  --font-sans: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-  --font-mono: "Cascadia Code", "Cascadia Mono", ui-monospace, monospace;
-}
-
 :root {
   color-scheme: dark;
+  /* Varsayılan tema: Kurumsal Mor (siyah karbon zemin + keskin mor vurgu) */
+  --uf-canvas: #08080b;
+  --uf-sidebar: #050507;
+  --uf-surface: #101014;
+  --uf-surface-2: #16161d;
+  --uf-hover: #1b1b24;
+  --uf-border: #22222c;
+  --uf-border-strong: #313140;
+  --uf-ink: #f4f4f6;
+  --uf-ink-secondary: #a1a1b0;
+  --uf-ink-muted: #717182;
+  --uf-accent: #7c3aed;
+  --uf-accent-hover: #8b5cf6;
+  --uf-accent-fg: #ffffff;
+  --uf-accent-soft: rgba(124, 58, 237, 0.14);
+  --uf-accent-border: rgba(139, 92, 246, 0.52);
+  --uf-accent-text: #c4b5fd;
+  --uf-accent-bar: #8b5cf6;
+  --uf-radius-card: 8px;
+  --uf-radius-control: 6px;
+  --uf-radius-badge: 4px;
+}
+
+:root[data-theme="obsidian"] {
+  --uf-canvas: #09090b;
+  --uf-sidebar: #050507;
+  --uf-surface: #111114;
+  --uf-surface-2: #18181c;
+  --uf-hover: #1e1e24;
+  --uf-border: #222228;
+  --uf-border-strong: #34343e;
+  --uf-ink: #f4f4f5;
+  --uf-ink-secondary: #a1a1aa;
+  --uf-ink-muted: #71717a;
+  --uf-accent: #f4f4f5;
+  --uf-accent-hover: #ffffff;
+  --uf-accent-fg: #09090b;
+  --uf-accent-soft: rgba(244, 244, 245, 0.08);
+  --uf-accent-border: rgba(244, 244, 245, 0.36);
+  --uf-accent-text: #f4f4f5;
+  --uf-accent-bar: #f4f4f5;
+}
+
+:root[data-theme="steel"] {
+  --uf-canvas: #08090c;
+  --uf-sidebar: #050608;
+  --uf-surface: #101217;
+  --uf-surface-2: #161922;
+  --uf-hover: #1b1f2b;
+  --uf-border: #20242f;
+  --uf-border-strong: #2f3646;
+  --uf-ink: #f1f5f9;
+  --uf-ink-secondary: #94a3b8;
+  --uf-ink-muted: #64748b;
+  --uf-accent: #2563eb;
+  --uf-accent-hover: #3b82f6;
+  --uf-accent-fg: #ffffff;
+  --uf-accent-soft: rgba(37, 99, 235, 0.14);
+  --uf-accent-border: rgba(59, 130, 246, 0.5);
+  --uf-accent-text: #93c5fd;
+  --uf-accent-bar: #3b82f6;
+}
+
+:root[data-theme="oled"] {
+  --uf-canvas: #000000;
+  --uf-sidebar: #000000;
+  --uf-surface: #0a0a0b;
+  --uf-surface-2: #121215;
+  --uf-hover: #18181c;
+  --uf-border: #27272a;
+  --uf-border-strong: #3f3f46;
+  --uf-ink: #ffffff;
+  --uf-ink-secondary: #a1a1aa;
+  --uf-ink-muted: #71717a;
+  --uf-accent: #ffffff;
+  --uf-accent-hover: #e4e4e7;
+  --uf-accent-fg: #000000;
+  --uf-accent-soft: rgba(255, 255, 255, 0.09);
+  --uf-accent-border: rgba(255, 255, 255, 0.42);
+  --uf-accent-text: #ffffff;
+  --uf-accent-bar: #ffffff;
+  --uf-radius-card: 4px;
+  --uf-radius-control: 4px;
+  --uf-radius-badge: 3px;
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", "Inter", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, monospace;
+  --color-canvas: var(--uf-canvas);
+  --color-sidebar: var(--uf-sidebar);
+  --color-surface: var(--uf-surface);
+  --color-surface-2: var(--uf-surface-2);
+  --color-surface-hover: var(--uf-hover);
+  --color-edge: var(--uf-border);
+  --color-edge-strong: var(--uf-border-strong);
+  --color-ink: var(--uf-ink);
+  --color-ink-secondary: var(--uf-ink-secondary);
+  --color-ink-muted: var(--uf-ink-muted);
+  --color-accent: var(--uf-accent);
+  --color-accent-hover: var(--uf-accent-hover);
+  --color-accent-fg: var(--uf-accent-fg);
+  --color-accent-soft: var(--uf-accent-soft);
+  --color-accent-border: var(--uf-accent-border);
+  --color-accent-text: var(--uf-accent-text);
+  --color-accent-bar: var(--uf-accent-bar);
+  --radius-card: var(--uf-radius-card);
+  --radius-control: var(--uf-radius-control);
+  --radius-badge: var(--uf-radius-badge);
 }
 
 body {
-  @apply bg-slate-950 text-slate-200 antialiased select-none;
+  background-color: var(--uf-canvas);
+  color: var(--uf-ink);
+  @apply font-sans antialiased select-none;
   overscroll-behavior: none;
 }
 
+:focus-visible {
+  outline: 2px solid var(--uf-accent-bar);
+  outline-offset: 2px;
+}
+
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 ::-webkit-scrollbar-thumb {
-  @apply rounded-full bg-slate-700/60;
+  background: var(--uf-border-strong);
+  border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  @apply bg-slate-600;
+  background: var(--uf-ink-muted);
 }
 ::-webkit-scrollbar-track {
   background: transparent;
@@ -34,13 +146,13 @@ body {
 }
 
 :root[data-density="compact"] .uf-sidebar {
-  width: 14rem;
+  width: 13.75rem;
   padding: 0.75rem;
 }
 
 :root[data-density="compact"] .uf-nav-item {
-  padding-top: 0.4rem;
-  padding-bottom: 0.4rem;
+  padding-top: 0.375rem;
+  padding-bottom: 0.375rem;
 }
 
 :root[data-density="compact"] table th,
@@ -50,5 +162,5 @@ body {
 }
 
 :root[data-density="compact"] .uf-card {
-  border-radius: 0.85rem;
+  border-radius: calc(var(--uf-radius-card) - 2px);
 }

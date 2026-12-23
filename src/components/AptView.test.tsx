@@ -6,7 +6,7 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 
 const mocks = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
 vi.mock("../store", () => ({ useStore: () => mocks.state }));
-// Satır simgesi pano eklentisini kullanır.
+// Satır menüsü pano eklentisini kullanır.
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: vi.fn() }));
 
 /** AptView'un okuduğu store alanları. */
@@ -40,16 +40,22 @@ describe("AptView", () => {
     expect(mocks.state.upgradeLinux).not.toHaveBeenCalled();
   });
 
-  it("Atla ve modal üzerinden geri getirme APT kimliğini kullanır", () => {
+  it("3 nokta menüsünden Atla ve modal üzerinden geri getirme APT kimliğini kullanır", () => {
     const skipPackagePermanent = vi.fn();
     const unskipPackage = vi.fn();
     setState({ apt: [curl], skipPackagePermanent });
     const view = render(<AptView />);
-    fireEvent.click(screen.getByRole("button", { name: "Atla" }));
+    fireEvent.click(screen.getByRole("button", { name: "curl · Paket işlemleri" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Atla" }));
     expect(skipPackagePermanent).toHaveBeenCalledWith("apt:curl", "curl");
-    setState({ apt: [], platform: "linux", skipped: [{ id: "apt:curl", name: "curl" }], unskipPackage });
+    setState({
+      apt: [],
+      platform: "linux",
+      skipped: [{ id: "apt:curl", name: "curl" }],
+      unskipPackage,
+    });
     view.rerender(<AptView />);
-    expect(screen.queryByText("Komut")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Diğer işlemler" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Atlananlar/ }));
     fireEvent.click(screen.getByRole("button", { name: "Geri Getir" }));
     expect(unskipPackage).toHaveBeenCalledWith("apt:curl");
@@ -73,18 +79,29 @@ describe("AptView", () => {
     expect(screen.getByText("1 güvenlik güncellemesi bekliyor")).toBeInTheDocument();
   });
 
-  it("satırdaki simge o paketin komutunu panoya yazar", async () => {
+  it("satırdaki 3 nokta menüsü o paketin komutunu panoya yazar", async () => {
     vi.mocked(writeText).mockResolvedValue(undefined);
     setState({ apt: [curl] });
     render(<AptView />);
-    const icons = screen.getAllByRole("button", { name: "Terminal komutunu kopyala" });
-    expect(icons).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "curl · Paket işlemleri" }));
     await act(async () => {
-      fireEvent.click(icons[0]);
+      fireEvent.click(screen.getByRole("menuitem", { name: "Terminal komutunu kopyala" }));
     });
     expect(writeText).toHaveBeenCalledWith(
       "sudo apt-get update && sudo apt-get install --no-remove --no-install-recommends --only-upgrade -- curl",
     );
+  });
+
+  it("üst 3 nokta menüsünden terminal komutu paneli açılır", () => {
+    setState({ apt: [curl] });
+    render(<AptView />);
+    fireEvent.click(screen.getByRole("button", { name: "Diğer işlemler" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Terminal komutunu göster" }));
+    expect(
+      screen.getByText(
+        "sudo apt-get update && sudo apt-get upgrade --no-remove --no-install-recommends --with-new-pkgs",
+      ),
+    ).toBeInTheDocument();
   });
 });
 
@@ -92,8 +109,12 @@ it("kalan güvenlik paketini ve değişiklik yapmayan tanı komutunu gösterir",
   setState({ apt: [curl], remainingApt: ["curl"] });
   render(<AptView />);
   expect(screen.getByText("1 güvenlik güncellemesi hâlâ bekliyor.")).toBeInTheDocument();
-  await act(async () => { fireEvent.click(screen.getByText("Tanı komutunu kopyala")); });
-  expect(writeText).toHaveBeenCalledWith("apt-get --simulate --no-remove --no-install-recommends --with-new-pkgs upgrade");
+  await act(async () => {
+    fireEvent.click(screen.getByText("Tanı komutunu kopyala"));
+  });
+  expect(writeText).toHaveBeenCalledWith(
+    "apt-get --simulate --no-remove --no-install-recommends --with-new-pkgs upgrade",
+  );
 });
 
 it("dpkg uyarısı varsa otomatik onarım ve güncelleme başlatmaz", () => {

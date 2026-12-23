@@ -28,7 +28,7 @@ export function NodeRemoval({ row, busy }: { row: DeveloperItem; busy: boolean }
       <div className="space-y-2">
         <Button
           variant="ghost"
-          className="text-rose-300"
+          className="!border-rose-500/35 !px-2.5 !py-1 text-xs !text-rose-300 hover:!bg-rose-500/12"
           busy={loading}
           disabled={busy}
           onClick={inspect}
@@ -43,16 +43,16 @@ export function NodeRemoval({ row, busy }: { row: DeveloperItem; busy: boolean }
       </div>
     );
   return (
-    <div className="space-y-3 rounded-xl border border-rose-400/30 bg-rose-500/5 p-4">
+    <div className="space-y-3 rounded-card border border-rose-500/35 bg-rose-500/8 p-4">
       <h3 className="font-semibold text-rose-200">{t("removeTitle", row.current)}</h3>
-      <p>{t("removeImpact", row.current, row.target)}</p>
-      <p className="text-slate-400">{t("removeScope")}</p>
+      <p className="text-ink-secondary">{t("removeImpact", row.current, row.target)}</p>
+      <p className="text-ink-muted">{t("removeScope")}</p>
       {review.note && <p className="whitespace-pre-line text-amber-300">{review.note}</p>}
       {review.command ? (
-        <label className="block">
+        <label className="block text-ink">
           {t("typeVersion", row.current)}
           <input
-            className="ml-2 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"
+            className="ml-2 rounded-control border border-edge-strong bg-canvas px-2.5 py-1.5 font-mono text-xs text-ink focus:border-accent-border focus:outline-none"
             autoComplete="off"
             value={typed}
             onChange={(e) => setTyped(e.target.value)}

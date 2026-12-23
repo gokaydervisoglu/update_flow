@@ -4,7 +4,7 @@ import { Download, Stethoscope } from "lucide-react";
 import { useStore } from "../store";
 import { api } from "../lib/api";
 import type { CheckStatus, DiagnosticReport, Snapshot } from "../types";
-import { Button, Card } from "./ui";
+import { Badge, Button, Card, PageHeader } from "./ui";
 
 function scan(rows: unknown[] | null, busy: boolean, error: string | null): CheckStatus {
   return busy ? "busy" : error ? "failed" : rows === null ? "unknown" : "ok";
@@ -75,21 +75,26 @@ export function DiagnosticsView() {
     : [];
   return (
     <div className="space-y-4">
-      <h1 className="text-lg font-semibold text-white">{t("diagnostics")}</h1>
-      <p className="text-sm text-slate-400">{t("checkRecentScansAndLocalUpdate")}</p>
-      <div className="flex flex-wrap gap-2">
-        <Button disabled={s.upgrading || busy} onClick={() => run(false)}>
-          <Stethoscope size={15} />
-          {t("runDiagnostics")}
-        </Button>
-        <Button variant="ghost" disabled={!report || busy} onClick={() => run(true)}>
-          <Download size={15} />
-          {t("saveAsJson")}
-        </Button>
-      </div>
+      <PageHeader
+        title={t("diagnostics")}
+        subtitle={t("checkRecentScansAndLocalUpdate")}
+        actions={
+          <>
+            <Button variant="ghost" disabled={!report || busy} onClick={() => run(true)}>
+              <Download size={14} />
+              {t("saveAsJson")}
+            </Button>
+            <Button disabled={s.upgrading || busy} onClick={() => run(false)}>
+              <Stethoscope size={14} />
+              {t("runDiagnostics")}
+            </Button>
+          </>
+        }
+      />
+
       {report && (
-        <Card className="divide-y divide-slate-800 px-4">
-          <p className="py-3 text-xs text-slate-400">
+        <Card className="divide-y divide-edge">
+          <p className="px-4 py-2.5 font-mono text-[11px] text-ink-muted tabular-nums">
             UpdateFlow {s.appVersion} · {s.platform} ·{" "}
             {new Date(report.timestamp * 1000).toLocaleString(
               document.documentElement.lang || undefined,
@@ -98,26 +103,26 @@ export function DiagnosticsView() {
           {rows.map(
             ([name, state]) =>
               state && (
-                <div key={name} className="flex justify-between py-3 text-sm">
-                  <span>{name}</span>
-                  <span className={state === "ok" ? "text-emerald-400" : "text-amber-300"}>
+                <div key={name} className="flex items-center justify-between px-4 py-3 text-[13px]">
+                  <span className="text-ink">{name}</span>
+                  <Badge tone={state === "ok" ? "green" : state === "failed" ? "rose" : "amber"}>
                     {labels[state]}
-                  </span>
+                  </Badge>
                 </div>
               ),
           )}
         </Card>
       )}
       {linux && report?.worker === "missing" && (
-        <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200">
+        <p className="rounded-card border border-amber-500/30 border-l-2 border-l-amber-400 bg-amber-500/10 p-3.5 text-xs text-amber-200">
           {t("workerMissing")}
         </p>
       )}
       {linux && report && report.worker !== "missing" && (
-        <p className="text-sm text-slate-400">{t("snapIsOptionalIfTheHelper")}</p>
+        <p className="text-xs text-ink-secondary">{t("snapIsOptionalIfTheHelper")}</p>
       )}
-      <p className="text-xs text-slate-400">{t("theJsonFileContainsTheVersion")}</p>
-      <p role="status" className="text-sm text-indigo-300">
+      <p className="text-xs text-ink-muted">{t("theJsonFileContainsTheVersion")}</p>
+      <p role="status" className="text-xs font-medium text-accent-text">
         {busy ? t("working") : message}
       </p>
     </div>

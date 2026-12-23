@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, ChevronDown, ChevronRight, FolderPlus, FolderSearch, Layers, RotateCcw, X } from "lucide-react";
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  FolderPlus,
+  FolderSearch,
+  Layers,
+  RotateCcw,
+  X,
+} from "lucide-react";
 import { t } from "../i18n";
 import { api } from "../lib/api";
 import type {
@@ -9,7 +18,7 @@ import type {
   RuntimeGroup,
   VersionsReport,
 } from "../types";
-import { Badge, Button, Card, EmptyState } from "./ui";
+import { Badge, Button, Card, EmptyState, cx } from "./ui";
 
 const PROJECTS_PER_PAGE = 5;
 
@@ -133,38 +142,43 @@ export function RuntimeVersionsView({
 
   return (
     <div className="space-y-3">
-      <Card className="divide-y divide-slate-800">
+      <Card className="divide-y divide-edge">
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div>
-            <h2 className="text-sm font-semibold text-white">{t("smartVersionsTitle")}</h2>
-            <p className="text-xs text-slate-400">{t("smartVersionsDesc")}</p>
+            <h2 className="text-[13px] font-semibold text-ink">{t("smartVersionsTitle")}</h2>
+            <p className="text-xs text-ink-secondary">{t("smartVersionsDesc")}</p>
           </div>
           <label
             title={t("scanProjectsHint")}
-            className="flex cursor-pointer items-center gap-2 text-xs text-slate-300"
+            className="flex cursor-pointer items-center gap-2 text-xs text-ink-secondary"
           >
             <input
               type="checkbox"
               checked={includeProjects}
               disabled={disabled}
               onChange={(e) => setIncludeProjects(e.target.checked)}
-              className="rounded border-slate-700 bg-slate-800"
+              className="h-3.5 w-3.5 cursor-pointer rounded-xs border-edge-strong bg-canvas accent-[var(--uf-accent)]"
             />
-            <FolderSearch size={14} className="text-indigo-400" />
+            <FolderSearch size={14} className="text-accent-text" />
             <span>{t("scanProjectsToggle")}</span>
           </label>
         </div>
 
         {includeProjects && (
-          <div className="space-y-2.5 bg-slate-900/40 px-4 py-3">
+          <div className="space-y-2.5 bg-canvas/50 px-4 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-ink-secondary">
                 {(report?.projectPaths?.length ?? 0) === 0
                   ? t("noProjectPathsYet")
                   : t("scanProjectsHint")}
               </p>
-              <Button variant="ghost" disabled={disabled} onClick={() => void handlePickFolder()}>
-                <FolderPlus size={14} /> {t("pickProjectFolder")}
+              <Button
+                variant="ghost"
+                className="!px-2.5 !py-1 text-xs"
+                disabled={disabled}
+                onClick={() => void handlePickFolder()}
+              >
+                <FolderPlus size={13} /> {t("pickProjectFolder")}
               </Button>
             </div>
             {(report?.projectPaths?.length ?? 0) > 0 && (
@@ -172,15 +186,15 @@ export function RuntimeVersionsView({
                 {report?.projectPaths.map((p) => (
                   <span
                     key={p}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-800/70 px-2.5 py-1 text-xs text-slate-300"
+                    className="inline-flex items-center gap-1.5 rounded-control border border-edge-strong bg-surface-2 px-2.5 py-1 text-xs text-ink"
                   >
-                    <code className="max-w-xs truncate">{p}</code>
+                    <code className="max-w-xs truncate font-mono text-[11px]">{p}</code>
                     <button
                       type="button"
                       disabled={disabled}
                       aria-label={`${t("removeProjectPath")} ${p}`}
                       onClick={() => void handleRemovePath(p)}
-                      className="text-slate-400 hover:text-rose-300 disabled:opacity-50"
+                      className="cursor-pointer text-ink-muted hover:text-rose-300 disabled:opacity-50"
                     >
                       <X size={12} />
                     </button>
@@ -193,27 +207,34 @@ export function RuntimeVersionsView({
       </Card>
 
       {feedback && (
-        <Card className="border-emerald-500/30 p-3 text-sm text-emerald-300">{feedback}</Card>
+        <Card className="border-emerald-500/30 border-l-2 border-l-emerald-400 p-3 text-xs text-emerald-300">
+          {feedback}
+        </Card>
       )}
-      {error && <Card className="border-rose-500/30 p-3 text-sm text-rose-300">{error}</Card>}
+      {error && (
+        <Card className="border-rose-500/30 border-l-2 border-l-rose-400 p-3 text-xs text-rose-300">
+          {error}
+        </Card>
+      )}
       {report?.errors.map((err, i) => (
-        <Card key={i} className="border-amber-500/30 p-3 text-sm text-amber-300">
+        <Card key={i} className="border-amber-500/30 border-l-2 border-l-amber-400 p-3 text-xs text-amber-300">
           {err}
         </Card>
       ))}
 
       {pending && (
-        <Card className="space-y-3 border-indigo-500/40 p-4 text-sm text-slate-200">
-          <h3 className="font-semibold text-white">
+        <Card className="space-y-3 border-accent-border bg-surface-2 p-4 text-[13px] text-ink">
+          <h3 className="font-semibold text-ink">
             {t("confirmSwitchTitle")} — {pending.group.runtime} ({pending.group.manager})
           </h3>
-          <p className="text-xs text-slate-300">
-            {pending.group.activeVersion ?? "—"} → {pending.version.label}
+          <p className="font-mono text-xs text-ink-secondary">
+            {pending.group.activeVersion ?? "—"} →{" "}
+            <span className="text-emerald-400">{pending.version.label}</span>
           </p>
           {pending.version.compatibilityWarnings.length > 0 && (
-            <div className="space-y-1 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+            <div className="space-y-1 rounded-control border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
               <div className="flex items-center gap-1.5 font-medium">
-                <AlertTriangle size={14} /> {t("compatibilityWarnings")}
+                <AlertTriangle size={13} /> {t("compatibilityWarnings")}
               </div>
               <ul className="list-disc pl-4">
                 {pending.version.compatibilityWarnings.map((w, idx) => (
@@ -223,7 +244,7 @@ export function RuntimeVersionsView({
             </div>
           )}
           {pending.version.command && (
-            <code className="block rounded bg-slate-900 px-2.5 py-1.5 text-xs text-slate-300">
+            <code className="block rounded-control border border-edge bg-canvas px-2.5 py-1.5 font-mono text-xs text-ink">
               {pending.version.command}
             </code>
           )}
@@ -239,7 +260,7 @@ export function RuntimeVersionsView({
       )}
 
       {loading && !report ? (
-        <Card className="p-5 text-sm text-slate-400">{t("scanning")}</Card>
+        <Card className="p-5 text-[13px] text-ink-secondary">{t("scanning")}</Card>
       ) : !report || report.runtimes.length === 0 ? (
         <Card>
           <EmptyState
@@ -265,16 +286,16 @@ export function RuntimeVersionsView({
                   type="button"
                   aria-expanded={isOpen}
                   onClick={() => toggleGroup(groupKey)}
-                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
                 >
                   {isOpen ? (
-                    <ChevronDown size={16} className="shrink-0 text-slate-400" />
+                    <ChevronDown size={15} className="shrink-0 text-ink-muted" />
                   ) : (
-                    <ChevronRight size={16} className="shrink-0 text-slate-400" />
+                    <ChevronRight size={15} className="shrink-0 text-ink-muted" />
                   )}
-                  <span className="font-semibold text-white">{group.runtime}</span>
+                  <span className="text-[13px] font-semibold text-ink">{group.runtime}</span>
                   <Badge tone="default">{group.manager}</Badge>
-                  <span className="text-xs text-slate-400">
+                  <span className="font-mono text-xs text-ink-muted">
                     {t("versionCount", String(group.versions.length))}
                   </span>
                   {group.checkFailed && <Badge tone="rose">{t("checkFailed")}</Badge>}
@@ -286,17 +307,18 @@ export function RuntimeVersionsView({
                   {rollbackTarget && (
                     <Button
                       variant="ghost"
+                      className="!px-2.5 !py-1 text-xs"
                       disabled={disabled}
                       onClick={() => setPending({ group, version: rollbackTarget })}
                     >
-                      <RotateCcw size={14} /> {t("rollbackVersion")} ({rollbackTarget.version})
+                      <RotateCcw size={12} /> {t("rollbackVersion")} ({rollbackTarget.version})
                     </Button>
                   )}
                 </div>
               </div>
 
               {isOpen && (
-                <div className="divide-y divide-slate-800/70 border-t border-slate-800">
+                <div className="divide-y divide-edge border-t border-edge">
                   {sortedVersions.map((ver) => {
                     const hasDetails =
                       ver.compatibilityWarnings.length > 0 ||
@@ -306,18 +328,15 @@ export function RuntimeVersionsView({
                     return (
                       <div
                         key={ver.id}
-                        className={
-                          "px-4 py-2.5 text-sm " +
-                          (ver.isActive ? "bg-emerald-500/5" : "")
-                        }
+                        className={cx("px-4 py-2.5 text-[13px]", ver.isActive && "bg-emerald-500/6")}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2">
                             <span
-                              className={
-                                "font-medium " +
-                                (ver.isActive ? "text-emerald-300" : "text-slate-200")
-                              }
+                              className={cx(
+                                "font-mono text-xs font-medium tabular-nums",
+                                ver.isActive ? "text-emerald-300" : "text-ink",
+                              )}
                             >
                               {ver.label}
                             </span>
@@ -325,7 +344,7 @@ export function RuntimeVersionsView({
                             {ver.eolStatus === "eol" && (
                               <Badge tone="rose">{eolLabel(ver.eolStatus)}</Badge>
                             )}
-                            <span className="text-xs text-slate-400">
+                            <span className="text-xs text-ink-muted">
                               {ver.channel}
                               {ver.eolStatus !== "eol" && ` · ${eolLabel(ver.eolStatus)}`}
                               {ver.unused && ` · ${t("unusedBadge")}`}
@@ -333,7 +352,8 @@ export function RuntimeVersionsView({
                           </div>
                           {ver.canSwitch && (
                             <Button
-                              variant="ghost"
+                              variant="subtle"
+                              className="!px-2.5 !py-1 text-xs"
                               disabled={disabled}
                               onClick={() => setPending({ group, version: ver })}
                             >
@@ -343,8 +363,8 @@ export function RuntimeVersionsView({
                         </div>
 
                         {hasDetails && (
-                          <details className="mt-1.5 text-xs text-slate-400">
-                            <summary className="cursor-pointer select-none text-slate-400 hover:text-slate-200">
+                          <details className="mt-1.5 text-xs text-ink-muted">
+                            <summary className="cursor-pointer select-none text-ink-secondary hover:text-ink">
                               {t("detailsSummary")}
                               {ver.compatibilityWarnings.length > 0 && (
                                 <span className="ml-2 text-amber-300">
@@ -352,13 +372,13 @@ export function RuntimeVersionsView({
                                 </span>
                               )}
                               {ver.packageDiff && (
-                                <span className="ml-2 text-indigo-300">
+                                <span className="ml-2 text-accent-text">
                                   · {t("globalPackageDiffs")}
                                 </span>
                               )}
                             </summary>
-                            <div className="mt-2 space-y-1.5 rounded-lg bg-slate-900/70 p-2.5 text-slate-300">
-                              {ver.eolNote && <p className="text-slate-400">{ver.eolNote}</p>}
+                            <div className="mt-2 space-y-1.5 rounded-control border border-edge bg-canvas p-2.5 text-ink-secondary">
+                              {ver.eolNote && <p className="text-ink-muted">{ver.eolNote}</p>}
                               {ver.compatibilityWarnings.length > 0 && (
                                 <ul className="list-disc pl-4 text-amber-300">
                                   {ver.compatibilityWarnings.map((w, idx) => (
@@ -367,10 +387,10 @@ export function RuntimeVersionsView({
                                 </ul>
                               )}
                               {ver.packageDiff && (
-                                <div className="space-y-1 border-t border-slate-800 pt-1.5">
+                                <div className="space-y-1 border-t border-edge pt-1.5 font-mono text-[11px]">
                                   {ver.packageDiff.onlyInActive.length > 0 && (
                                     <p>
-                                      <span className="text-amber-300">
+                                      <span className="font-sans text-amber-300">
                                         {t("onlyInActivePkgs")}:
                                       </span>{" "}
                                       {ver.packageDiff.onlyInActive.join(", ")}
@@ -378,7 +398,7 @@ export function RuntimeVersionsView({
                                   )}
                                   {ver.packageDiff.onlyInTarget.length > 0 && (
                                     <p>
-                                      <span className="text-emerald-300">
+                                      <span className="font-sans text-emerald-300">
                                         {t("onlyInTargetPkgs")}:
                                       </span>{" "}
                                       {ver.packageDiff.onlyInTarget.join(", ")}
@@ -386,7 +406,7 @@ export function RuntimeVersionsView({
                                   )}
                                   {ver.packageDiff.versionDiffs.length > 0 && (
                                     <p>
-                                      <span className="text-indigo-300">
+                                      <span className="font-sans text-accent-text">
                                         {t("differentVersionPkgs")}:
                                       </span>{" "}
                                       {ver.packageDiff.versionDiffs.join(", ")}
@@ -405,10 +425,10 @@ export function RuntimeVersionsView({
                     group.manager === "NVM" &&
                     nodeMajorReleases.length > 0 &&
                     onReviewMajor && (
-                      <div className="flex flex-wrap items-center gap-3 bg-slate-900/40 px-4 py-3 text-sm">
+                      <div className="flex flex-wrap items-center gap-3 bg-canvas/50 px-4 py-3 text-sm">
                         <label
                           htmlFor="node-major-install"
-                          className="mr-auto text-xs font-medium text-slate-300"
+                          className="mr-auto text-xs font-medium text-ink-secondary"
                         >
                           {t("availableVersions")}
                         </label>
@@ -416,7 +436,7 @@ export function RuntimeVersionsView({
                           id="node-major-install"
                           value={majorId}
                           disabled={disabled}
-                          className="w-52 max-w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-100 focus:border-indigo-400"
+                          className="w-52 max-w-full rounded-control border border-edge-strong bg-surface px-3 py-1.5 text-xs text-ink focus:border-accent-border focus:outline-none"
                           onChange={(e) => setMajorId(e.target.value)}
                         >
                           <option value="">{t("chooseVersion")}</option>
@@ -427,7 +447,8 @@ export function RuntimeVersionsView({
                           ))}
                         </select>
                         <Button
-                          variant="ghost"
+                          variant="subtle"
+                          className="!px-3 !py-1.5 text-xs"
                           disabled={disabled || !majorId}
                           onClick={() => {
                             const picked = nodeMajorReleases.find((r) => r.id === majorId);
@@ -439,78 +460,85 @@ export function RuntimeVersionsView({
                       </div>
                     )}
 
-                  {group.projects.length > 0 && (() => {
-                    const projOpen = openProjects[groupKey] ?? true;
-                    const totalPages = Math.ceil(group.projects.length / PROJECTS_PER_PAGE);
-                    const currentPage = Math.min(projectPages[groupKey] ?? 1, totalPages);
-                    const start = (currentPage - 1) * PROJECTS_PER_PAGE;
-                    const visibleProjects = group.projects.slice(
-                      start,
-                      start + PROJECTS_PER_PAGE,
-                    );
+                  {group.projects.length > 0 &&
+                    (() => {
+                      const projOpen = openProjects[groupKey] ?? true;
+                      const totalPages = Math.ceil(group.projects.length / PROJECTS_PER_PAGE);
+                      const currentPage = Math.min(projectPages[groupKey] ?? 1, totalPages);
+                      const start = (currentPage - 1) * PROJECTS_PER_PAGE;
+                      const visibleProjects = group.projects.slice(
+                        start,
+                        start + PROJECTS_PER_PAGE,
+                      );
 
-                    return (
-                      <div className="bg-slate-900/40 px-4 py-3 text-xs">
-                        <button
-                          type="button"
-                          aria-expanded={projOpen}
-                          onClick={() => toggleProjects(groupKey)}
-                          className="flex w-full items-center gap-1.5 text-left font-medium text-slate-300 hover:text-white"
-                        >
-                          {projOpen ? (
-                            <ChevronDown size={14} className="shrink-0 text-slate-400" />
-                          ) : (
-                            <ChevronRight size={14} className="shrink-0 text-slate-400" />
-                          )}
-                          <span>
-                            {t("projectRefsTitle")} ({group.projects.length})
-                          </span>
-                        </button>
-                        {projOpen && (
-                          <div className="mt-2 space-y-1.5">
-                            {visibleProjects.map((pr, idx) => (
-                              <div
-                                key={`${start + idx}-${pr.project}-${pr.file}`}
-                                className="flex flex-wrap items-center justify-between gap-2"
-                              >
-                                <span className="text-slate-300">
-                                  {pr.project} · <code className="text-slate-400">{pr.file}</code> (
-                                  {pr.required})
-                                </span>
-                                <Badge tone={pr.matchesActive ? "green" : "amber"}>
-                                  {pr.matchesActive
-                                    ? t("projectMatchesActive")
-                                    : t("projectMismatchesActive")}
-                                </Badge>
-                              </div>
-                            ))}
-                            {totalPages > 1 && (
-                              <div className="flex flex-wrap items-center justify-end gap-1 pt-2">
-                                {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-                                  <button
-                                    key={page}
-                                    type="button"
-                                    aria-current={page === currentPage ? "page" : undefined}
-                                    onClick={() =>
-                                      setProjectPages((prev) => ({ ...prev, [groupKey]: page }))
-                                    }
-                                    className={
-                                      "min-w-6 rounded-md px-2 py-0.5 text-xs font-medium transition-colors " +
-                                      (page === currentPage
-                                        ? "bg-indigo-500/25 text-indigo-200 ring-1 ring-indigo-400/40"
-                                        : "text-slate-400 hover:bg-slate-800 hover:text-slate-200")
-                                    }
-                                  >
-                                    {page}
-                                  </button>
-                                ))}
-                              </div>
+                      return (
+                        <div className="bg-canvas/50 px-4 py-3 text-xs">
+                          <button
+                            type="button"
+                            aria-expanded={projOpen}
+                            onClick={() => toggleProjects(groupKey)}
+                            className="flex w-full cursor-pointer items-center gap-1.5 text-left font-medium text-ink-secondary hover:text-ink"
+                          >
+                            {projOpen ? (
+                              <ChevronDown size={13} className="shrink-0 text-ink-muted" />
+                            ) : (
+                              <ChevronRight size={13} className="shrink-0 text-ink-muted" />
                             )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
+                            <span>
+                              {t("projectRefsTitle")} ({group.projects.length})
+                            </span>
+                          </button>
+                          {projOpen && (
+                            <div className="mt-2 space-y-1.5">
+                              {visibleProjects.map((pr, idx) => (
+                                <div
+                                  key={`${start + idx}-${pr.project}-${pr.file}`}
+                                  className="flex flex-wrap items-center justify-between gap-2"
+                                >
+                                  <span className="text-ink-secondary">
+                                    {pr.project} ·{" "}
+                                    <code className="font-mono text-ink-muted">{pr.file}</code> (
+                                    {pr.required})
+                                  </span>
+                                  <Badge tone={pr.matchesActive ? "green" : "amber"}>
+                                    {pr.matchesActive
+                                      ? t("projectMatchesActive")
+                                      : t("projectMismatchesActive")}
+                                  </Badge>
+                                </div>
+                              ))}
+                              {totalPages > 1 && (
+                                <div className="flex flex-wrap items-center justify-end gap-1 pt-2">
+                                  {Array.from({ length: totalPages }, (_, i) => i + 1).map(
+                                    (page) => (
+                                      <button
+                                        key={page}
+                                        type="button"
+                                        aria-current={page === currentPage ? "page" : undefined}
+                                        onClick={() =>
+                                          setProjectPages((prev) => ({
+                                            ...prev,
+                                            [groupKey]: page,
+                                          }))
+                                        }
+                                        className={cx(
+                                          "min-w-6 cursor-pointer rounded-control border px-2 py-0.5 font-mono text-xs font-medium transition-colors",
+                                          page === currentPage
+                                            ? "border-accent-border bg-accent-soft text-accent-text"
+                                            : "border-transparent text-ink-muted hover:bg-surface-2 hover:text-ink",
+                                        )}
+                                      >
+                                        {page}
+                                      </button>
+                                    ),
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                 </div>
               )}
             </Card>

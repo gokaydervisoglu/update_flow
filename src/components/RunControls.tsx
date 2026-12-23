@@ -36,31 +36,33 @@ export function CancelButton() {
   return (
     <div className="relative" ref={rootRef}>
       <Button variant="danger" busy={cancelling} onClick={() => setOpen((o) => !o)}>
-        <OctagonX size={15} /> {t("cancelQueue")}
+        <OctagonX size={14} /> {t("cancelQueue")}
       </Button>
       {open && !cancelling && (
-        <div className="absolute right-0 top-full z-20 mt-2 w-80 rounded-xl border border-slate-700 bg-slate-900 p-1.5 shadow-2xl shadow-black/50">
+        <div className="absolute right-0 top-full z-30 mt-1.5 w-80 rounded-card border border-edge-strong bg-surface-2 p-1.5 shadow-2xl shadow-black/70">
           <button
+            type="button"
             onClick={() => {
               setOpen(false);
               void cancel(false);
             }}
-            className="w-full rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-slate-800"
+            className="w-full cursor-pointer rounded-control px-3 py-2 text-left transition-colors hover:bg-surface-hover"
           >
-            <p className="text-sm font-medium text-slate-200">
+            <p className="text-[13px] font-medium text-ink">
               {t("stopQueue")} <span className="text-emerald-400">{t("recommended")}</span>
             </p>
-            <p className="mt-0.5 text-xs text-slate-400">{t("finishTheCurrentPackageAndSkip")}</p>
+            <p className="mt-0.5 text-xs text-ink-secondary">{t("finishTheCurrentPackageAndSkip")}</p>
           </button>
           <button
+            type="button"
             onClick={() => {
               setOpen(false);
               void cancel(true);
             }}
-            className="w-full rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-rose-500/10"
+            className="w-full cursor-pointer rounded-control px-3 py-2 text-left transition-colors hover:bg-rose-500/12"
           >
-            <p className="text-sm font-medium text-rose-300">{t("forceStopAction")}</p>
-            <p className="mt-0.5 text-xs text-slate-400">{t("forceWarning")}</p>
+            <p className="text-[13px] font-medium text-rose-300">{t("forceStopAction")}</p>
+            <p className="mt-0.5 text-xs text-ink-secondary">{t("forceWarning")}</p>
           </button>
         </div>
       )}
@@ -74,7 +76,7 @@ export function SkipButton() {
   if (!upgrading) return null;
   return (
     <Button variant="ghost" onClick={() => void skipPackage()}>
-      <SkipForward size={15} /> {t("skip")}
+      <SkipForward size={14} /> {t("skip")}
     </Button>
   );
 }
@@ -102,7 +104,7 @@ export function KillWingetButton() {
       onClick={run}
       title={t("stopTheActiveUpdateflowWingetProcess")}
     >
-      <OctagonX size={15} className="text-rose-400" /> {t("forceStop")}
+      <OctagonX size={14} className="text-rose-400" /> {t("forceStop")}
     </Button>
   );
 }

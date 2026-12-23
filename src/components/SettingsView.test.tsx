@@ -115,6 +115,7 @@ describe("Ayarlar ve Arayüz Özelleştirme", () => {
   afterEach(() => {
     localStorage.clear();
     delete document.documentElement.dataset.density;
+    delete document.documentElement.dataset.theme;
     applyLanguage("tr");
   });
 
@@ -225,5 +226,28 @@ describe("Ayarlar ve Arayüz Özelleştirme", () => {
     expect(scheduleSelect.textContent).toContain("Her 6 saatte bir");
     expect(scheduleSelect.textContent).toContain("Her 12 saatte bir");
     expect(scheduleSelect.textContent).toContain("Her 24 saatte bir");
+  });
+
+  it("Görünüm sekmesinde 4 renk temasını değiştirir, varsayılan mor olur ve sıfırlamayla mora döner", () => {
+    setLinuxState();
+    render(<App />);
+    expect(document.documentElement.dataset.theme).toBe("purple");
+
+    fireEvent.click(screen.getByRole("button", { name: "Ayarlar" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Görünüm ve Arayüz" }));
+
+    expect(screen.getByRole("button", { name: /^Mor/ })).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: /^Obsidyen/ }));
+    expect(document.documentElement.dataset.theme).toBe("obsidian");
+
+    fireEvent.click(screen.getByRole("button", { name: /^Çelik Mavi/ }));
+    expect(document.documentElement.dataset.theme).toBe("steel");
+
+    fireEvent.click(screen.getByRole("button", { name: /^Saf OLED/ }));
+    expect(document.documentElement.dataset.theme).toBe("oled");
+
+    fireEvent.click(screen.getByRole("button", { name: "Varsayılanlara Sıfırla" }));
+    expect(document.documentElement.dataset.theme).toBe("purple");
   });
 });

@@ -6,15 +6,9 @@ import type { WingetPackage } from "../types";
 
 const mocks = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
 vi.mock("../store", () => ({ useStore: () => mocks.state }));
-// Satır simgesi pano eklentisini kullanır.
+// Satır menüsü pano eklentisini kullanır.
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: vi.fn() }));
 
-/**
- * WingetView'un okuduğu store alanları: winget, wingetLoading, wingetError, refreshWinget,
- * upgrade, upgrading, pkgRun, completed, lastRun, pinned, togglePin, skipped,
- * skipPackagePermanent, adminOnce, setAdminOnce, elevated. Ayrıca CancelButton (upgrading, cancelling, cancel, killWinget)
- * ve SkipButton (upgrading, skipPackage).
- */
 function setState(patch: Record<string, unknown> = {}) {
   mocks.state = {
     winget: null,
@@ -54,7 +48,9 @@ describe("WingetView", () => {
     expect(screen.getByText("winget çalıştırılamadı")).toBeInTheDocument();
   });
 
-  it("satırdaki simge o paketin komutunu panoya yazar", async () => {
+  it("satırdaki 3 nokta menüsü komut kopyalama ve pin/atlama işlemlerini çalıştırır", async () => {
+    const togglePin = vi.fn();
+    const skipPackagePermanent = vi.fn();
     const gitPkg: WingetPackage = {
       name: "Git",
       id: "Git.Git",
@@ -64,20 +60,35 @@ describe("WingetView", () => {
       iconPath: "lucide:git-branch",
     };
     vi.mocked(writeText).mockResolvedValue(undefined);
-    setState({ winget: [gitPkg] });
+    setState({ winget: [gitPkg], togglePin, skipPackagePermanent });
     render(<WingetView />);
-    const icons = screen.getAllByRole("button", { name: "Terminal komutunu kopyala" });
-    expect(icons).toHaveLength(1);
+
+    const trigger = screen.getByRole("button", { name: "Git · Paket işlemleri" });
+    fireEvent.click(trigger);
     await act(async () => {
-      fireEvent.click(icons[0]);
+      fireEvent.click(screen.getByRole("menuitem", { name: "Terminal komutunu kopyala" }));
     });
     expect(writeText).toHaveBeenCalledWith("winget upgrade --id Git.Git --exact");
+
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Askıya al" }));
+    expect(togglePin).toHaveBeenCalledWith("Git.Git");
+
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("menuitem", { name: /Sürümü atla/ }));
+    expect(skipPackagePermanent).toHaveBeenCalledWith("Git.Git", "Git", {
+      skippedVersion: "2.46.0",
+    });
   });
 });
 
 it("askıdaki paketi tekil ve toplu işlem dışında bırakır", () => {
   // elevated: yönetici seçeneği gizlenir; sayfadaki tek onay kutusu satırınki kalır.
-  setState({ winget: [{ id: "Git.Git", name: "Git", version: "1", available: "2", source: "winget" }], pinned: new Set(["Git.Git"]), elevated: true });
+  setState({
+    winget: [{ id: "Git.Git", name: "Git", version: "1", available: "2", source: "winget" }],
+    pinned: new Set(["Git.Git"]),
+    elevated: true,
+  });
   render(<WingetView />);
   expect(screen.getByRole("checkbox")).toBeDisabled();
   expect(screen.getByText("Tümünü Güncelle")).toBeDisabled();

@@ -1,11 +1,20 @@
 import { t } from "../i18n";
-import { LinuxSkip, LinuxSkipped, useLinuxSelection } from "./LinuxSkip";
+import { LinuxRowActions, LinuxSkipped, useLinuxSelection } from "./LinuxSkip";
 import { LinuxNotice } from "./LinuxNotice";
 import { useMemo, useState } from "react";
-import { Package, RefreshCw, Search, Zap, CheckCircle2, AlertTriangle, Info } from "lucide-react";
+import {
+  Package,
+  RefreshCw,
+  Zap,
+  CheckCircle2,
+  AlertTriangle,
+  Info,
+  Terminal,
+} from "lucide-react";
 import { useStore } from "../store";
-import { Badge, Button, Card, EmptyState } from "./ui";
-import { CopyCommandIcon, ManualCommandButton } from "./ManualCommandButton";
+import { ActionMenu } from "./ActionMenu";
+import { Badge, Button, Card, EmptyState, PageHeader, SearchInput } from "./ui";
+import { ManualCommandPanel } from "./ManualCommandButton";
 
 export function SnapView() {
   const {
@@ -20,6 +29,7 @@ export function SnapView() {
   } = useStore();
   const blocked = !!(linuxHealth?.sessionActive || snapError || snapLoading);
   const [query, setQuery] = useState("");
+  const [showCommand, setShowCommand] = useState(false);
   const { selected, setSelected, toggle, limited, commandNames, canCopy } = useLinuxSelection(
     "snap",
     snap?.map((row) => row.name) ?? [],
@@ -42,57 +52,77 @@ export function SnapView() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold text-white">{t("snapTitle")}</h1>
-          <p className="text-sm text-slate-400">{t("sandboxedAppsWithUpdatesAvailableThrough")}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <LinuxSkipped />
-          {canCopy && <ManualCommandButton source="snap" selection={commandNames} />}
-          <Button
-            variant="ghost"
-            onClick={() => refreshSnap()}
-            busy={snapLoading}
-            disabled={upgrading}
-          >
-            <RefreshCw size={15} /> {t("rescan")}
-          </Button>
-          {selected.size > 0 ? (
-            <Button busy={upgrading} disabled={blocked} onClick={runSelected}>
-              <Zap size={15} /> {t("refreshSelected")}
-              {selected.size})
-            </Button>
-          ) : (
+      <PageHeader
+        title={t("snapTitle")}
+        subtitle={t("sandboxedAppsWithUpdatesAvailableThrough")}
+        actions={
+          <>
             <Button
-              busy={upgrading}
-              disabled={!snap || snap.length === 0 || blocked}
-              onClick={() => upgradeLinux("snap", [], "root")}
+              variant="ghost"
+              onClick={() => refreshSnap()}
+              busy={snapLoading}
+              disabled={upgrading}
             >
-              <Zap size={15} /> {t("refreshAll")}
+              <RefreshCw size={14} /> {t("rescan")}
             </Button>
-          )}
-        </div>
-      </div>
+            {selected.size > 0 ? (
+              <Button busy={upgrading} disabled={blocked} onClick={runSelected}>
+                <Zap size={14} /> {t("refreshSelected")}
+                {selected.size})
+              </Button>
+            ) : (
+              <Button
+                busy={upgrading}
+                disabled={!snap || snap.length === 0 || blocked}
+                onClick={() => upgradeLinux("snap", [], "root")}
+              >
+                <Zap size={14} /> {t("refreshAll")}
+              </Button>
+            )}
+            {canCopy && (
+              <ActionMenu
+                label={t("moreActions")}
+                size="md"
+                items={[
+                  {
+                    id: "toggle-command",
+                    label: showCommand ? t("hideTerminalCommand") : t("showTerminalCommand"),
+                    icon: <Terminal size={13} />,
+                    onSelect: () => setShowCommand((v) => !v),
+                  },
+                ]}
+              />
+            )}
+          </>
+        }
+      />
+
+      {canCopy && showCommand && (
+        <ManualCommandPanel
+          source="snap"
+          selection={commandNames}
+          onClose={() => setShowCommand(false)}
+        />
+      )}
 
       <LinuxNotice />
-      <div className="relative">
-        <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
-        <input
+
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchInput
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t("searchByPackageOrPublisher")}
-          className="w-full rounded-xl border border-slate-800 bg-slate-900/60 py-2.5 pl-10 pr-4 text-sm text-slate-200 placeholder:text-slate-500 focus:border-indigo-500/60 focus:outline-none"
         />
+        <LinuxSkipped />
       </div>
 
       {snapError && (
-        <Card className="border-rose-500/30 p-4">
-          <div className="flex items-start gap-3 text-sm text-rose-300">
-            <AlertTriangle size={17} className="mt-0.5 shrink-0" />
+        <Card className="border-rose-500/30 border-l-2 border-l-rose-400 p-4">
+          <div className="flex items-start gap-3 text-[13px] text-rose-300">
+            <AlertTriangle size={16} className="mt-0.5 shrink-0" />
             <div>
-              <p className="font-medium">{t("couldNotStartSnap")}</p>
-              <p className="mt-1 text-rose-300/80">{snapError}</p>
+              <p className="font-semibold">{t("couldNotStartSnap")}</p>
+              <p className="mt-1 text-xs text-rose-300/80">{snapError}</p>
             </div>
           </div>
         </Card>
@@ -101,20 +131,20 @@ export function SnapView() {
       <Card>
         {snapLoading ? (
           <EmptyState
-            icon={<RefreshCw size={22} className="animate-spin" />}
+            icon={<RefreshCw size={20} className="animate-spin" />}
             title={t("scanning")}
             description={t("loadingSnapPackages")}
           />
         ) : snapError ? (
           // Başarısız tarama "güncel" gibi gösterilmez (D5.1).
           <EmptyState
-            icon={<AlertTriangle size={22} />}
+            icon={<AlertTriangle size={20} />}
             title={t("scanFailed")}
             description={t("theScanCouldNotFinishSelect")}
           />
         ) : !snap || snap.length === 0 ? (
           <EmptyState
-            icon={snap ? <CheckCircle2 size={22} /> : <Package size={22} />}
+            icon={snap ? <CheckCircle2 size={20} /> : <Package size={20} />}
             title={
               limited && snap
                 ? t("noUpdatesExceptSkippedPackages")
@@ -125,50 +155,56 @@ export function SnapView() {
             description={snap ? t("allSnapPackagesAreUpTo") : t("thisListStaysEmptyWithoutSnapd")}
           />
         ) : (
-          <table className="w-full text-sm">
+          <table className="w-full text-[13px]">
             <thead>
-              <tr className="border-b border-slate-800/80 text-left text-xs uppercase tracking-wider text-slate-500">
-                <th className="w-10 px-4 py-3" />
-                <th className="px-2 py-3 font-medium">{t("package")}</th>
-                <th className="px-2 py-3 font-medium">{t("publisher")}</th>
-                <th className="px-2 py-3 font-medium">{t("newVersion")}</th>
-                <th className="w-56 px-4 py-3" />
+              <tr className="border-b border-edge text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                <th className="w-10 px-4 py-2.5" />
+                <th className="px-2 py-2.5">{t("package")}</th>
+                <th className="px-2 py-2.5">{t("publisher")}</th>
+                <th className="px-2 py-2.5">{t("newVersion")}</th>
+                <th className="w-36 px-4 py-2.5 text-right">{t("actionColumn")}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60">
+            <tbody className="divide-y divide-edge">
               {filtered.map((p) => {
                 const busy = upgrading && (busyIds.has(p.name) || busyIds.has("__all__"));
                 return (
-                  <tr key={p.name} className="transition-colors hover:bg-slate-800/30">
-                    <td className="px-4 py-3">
+                  <tr key={p.name} className="transition-colors hover:bg-surface-hover">
+                    <td className="px-4 py-2.5">
                       <input
                         type="checkbox"
                         checked={selected.has(p.name)}
                         onChange={() => toggle(p.name)}
                         disabled={upgrading}
-                        className="h-4 w-4 rounded border-slate-600 bg-slate-800 accent-indigo-500"
+                        className="h-3.5 w-3.5 cursor-pointer rounded-xs border-edge-strong bg-canvas accent-[var(--uf-accent)]"
                       />
                     </td>
-                    <td className="px-2 py-3">
-                      <p className="font-medium text-slate-200">{p.name}</p>
+                    <td className="px-2 py-2.5">
+                      <p className="font-medium text-ink">{p.name}</p>
                     </td>
-                    <td className="px-2 py-3">
+                    <td className="px-2 py-2.5">
                       <Badge tone="violet">{p.publisher}</Badge>
                     </td>
-                    <td className="px-2 py-3 font-medium text-emerald-400">{p.available}</td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <LinuxSkip source="snap" name={p.name} disabled={upgrading || blocked} />
-                        <CopyCommandIcon source="snap" name={p.name} />
+                    <td className="px-2 py-2.5 font-mono text-xs font-medium text-emerald-400 tabular-nums">
+                      {p.available}
+                    </td>
+                    <td className="px-4 py-2.5 text-right">
+                      <div className="inline-flex items-center justify-end gap-1.5">
                         <Button
                           variant="subtle"
-                          className="!px-3 !py-1.5 text-xs"
+                          className="!px-2.5 !py-1 text-xs"
                           busy={busy}
                           disabled={upgrading || blocked}
                           onClick={() => upgradeLinux("snap", [p.name], "root")}
                         >
                           {t("refresh")}
                         </Button>
+                        <LinuxRowActions
+                          source="snap"
+                          name={p.name}
+                          version={p.available}
+                          disabled={upgrading || blocked}
+                        />
                       </div>
                     </td>
                   </tr>
@@ -181,11 +217,11 @@ export function SnapView() {
 
       {/* snap yoksa bilgilendirme notu */}
       {snap && snap.length === 0 && !snapLoading && (
-        <Card className="flex items-start gap-3 border-slate-700/50 p-4">
-          <Info size={17} className="mt-0.5 shrink-0 text-slate-400" />
-          <p className="text-sm text-slate-400">
+        <Card className="flex items-start gap-3 p-4">
+          <Info size={16} className="mt-0.5 shrink-0 text-ink-muted" />
+          <p className="text-xs leading-5 text-ink-secondary">
             {t("snapPackagesRequireSnapdUbuntuDesktop")}{" "}
-            <code className="rounded bg-slate-800 px-1.5 py-0.5 text-xs text-slate-300">
+            <code className="rounded-badge border border-edge bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-ink">
               sudo apt install snapd
             </code>{" "}
             {t("toInstallIt")}

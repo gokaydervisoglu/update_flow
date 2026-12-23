@@ -1,6 +1,9 @@
 import type { Platform, ViewId } from "../types";
 
 export type UiDensity = "standard" | "compact";
+export type UiTheme = "purple" | "obsidian" | "steel" | "oled";
+
+export const UI_THEMES: readonly UiTheme[] = ["purple", "obsidian", "steel", "oled"];
 
 export type DashboardSectionId =
   // Linux kartlar & bölümler
@@ -20,6 +23,7 @@ export type DashboardSectionId =
   | "pendingWinget";
 
 export interface UiPreferences {
+  theme: UiTheme;
   density: UiDensity;
   defaultView: ViewId;
   showSidebarBadges: boolean;
@@ -92,6 +96,7 @@ const LEGACY_DEVELOPER_KEY = "updateflow.developerEnabled";
 
 export function defaultUiPreferences(): UiPreferences {
   return {
+    theme: "purple",
     density: "standard",
     defaultView: "dashboard",
     showSidebarBadges: true,
@@ -110,6 +115,10 @@ export function sanitizeUiPreferences(raw: unknown): UiPreferences {
   if (!raw || typeof raw !== "object") return base;
   const obj = raw as Record<string, unknown>;
 
+  const theme: UiTheme =
+    typeof obj.theme === "string" && (UI_THEMES as readonly string[]).includes(obj.theme)
+      ? (obj.theme as UiTheme)
+      : "purple";
   const density: UiDensity = obj.density === "compact" ? "compact" : "standard";
   const showSidebarBadges =
     typeof obj.showSidebarBadges === "boolean" ? obj.showSidebarBadges : base.showSidebarBadges;
@@ -151,6 +160,7 @@ export function sanitizeUiPreferences(raw: unknown): UiPreferences {
   }
 
   return {
+    theme,
     density,
     defaultView,
     showSidebarBadges,
@@ -190,6 +200,11 @@ export function saveUiPreferences(prefs: UiPreferences): UiPreferences {
     /* Depolama kapalıysa yalnız mevcut oturumda geçerli kalır. */
   }
   return clean;
+}
+
+export function applyUiTheme(theme: UiTheme): void {
+  if (typeof document === "undefined") return;
+  document.documentElement.dataset.theme = theme;
 }
 
 export function applyUiDensity(density: UiDensity): void {

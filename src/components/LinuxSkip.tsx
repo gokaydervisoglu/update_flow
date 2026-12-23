@@ -1,8 +1,11 @@
 import { t } from "../i18n";
 import { useState } from "react";
-import { Ban, Clock } from "lucide-react";
+import { Ban, Check, Clock, SkipForward, Terminal } from "lucide-react";
 import { useStore } from "../store";
 import { snoozeUntilDays } from "../lib/tracking";
+import { manualCommand } from "../lib/manualCommands";
+import { ActionMenu, type ActionMenuItem } from "./ActionMenu";
+import { useCopyFeedback } from "./ManualCommandButton";
 import { Button } from "./ui";
 import { SkipModal } from "./SkipModal";
 
@@ -12,8 +15,13 @@ export function LinuxSkipped() {
   if (!skipped?.length && !open) return null;
   return (
     <>
-      <Button variant="ghost" disabled={upgrading} onClick={() => setOpen(true)}>
-        <Ban size={15} className="text-amber-400" /> {t("skippedCount")}
+      <Button
+        variant="ghost"
+        disabled={upgrading}
+        onClick={() => setOpen(true)}
+        className="!border-amber-500/30 !px-3 !py-1.5 text-xs !text-amber-300 hover:!bg-amber-500/10"
+      >
+        <Ban size={13} className="text-amber-400" /> {t("skippedCount")}
         {skipped.length})
       </Button>
       {open && <SkipModal onClose={() => setOpen(false)} />}
@@ -21,7 +29,12 @@ export function LinuxSkipped() {
   );
 }
 
-export function LinuxSkip({
+/**
+ * Linux paket satırlarındaki 3 nokta (`⋯`) işlem menüsü.
+ * Terminal komutu kopyalama, sürüm atlama, 7 gün erteleme ve kalıcı atlama
+ * işlemlerini tek erişilebilir menüde toplar.
+ */
+export function LinuxRowActions({
   source,
   name,
   version,
@@ -33,40 +46,51 @@ export function LinuxSkip({
   disabled: boolean;
 }) {
   const { skipPackagePermanent } = useStore();
+  const { copied, copy } = useCopyFeedback();
   const id = source + ":" + name;
-  return (
-    <div className="inline-flex items-center gap-1">
-      {version && (
-        <Button
-          variant="ghost"
-          disabled={disabled}
-          className="!px-2 !py-1 text-xs"
-          title={t("skipThisVersionHint", version)}
-          onClick={() => void skipPackagePermanent(id, name, { skippedVersion: version })}
-        >
-          {t("skipVersion")}
-        </Button>
-      )}
-      <Button
-        variant="ghost"
-        disabled={disabled}
-        className="!px-2 !py-1 text-xs"
-        title={t("snooze7DaysHint")}
-        onClick={() => void skipPackagePermanent(id, name, { snoozeUntil: snoozeUntilDays(7) })}
-      >
-        <Clock size={12} /> {t("snooze7d")}
-      </Button>
-      <Button
-        variant="ghost"
-        disabled={disabled}
-        className="!px-2 !py-1 text-xs"
-        title={t("hideFromUpdateflowRestoreItFrom")}
-        onClick={() => void skipPackagePermanent(id, name)}
-      >
-        {t("skip")}
-      </Button>
-    </div>
-  );
+
+  const items: ActionMenuItem[] = [
+    {
+      id: "copy-cmd",
+      label: copied ? t("copied") : t("copyTerminalCommand"),
+      icon: copied ? <Check size={13} className="text-emerald-400" /> : <Terminal size={13} />,
+      onSelect: () => void copy(manualCommand(source, [name])),
+    },
+    ...(version
+      ? [
+          {
+            id: "skip-version",
+            label: t("skipVersion"),
+            hint: version,
+            title: t("skipThisVersionHint", version),
+            icon: <SkipForward size={13} />,
+            dividerBefore: true,
+            disabled,
+            onSelect: () => void skipPackagePermanent(id, name, { skippedVersion: version }),
+          } satisfies ActionMenuItem,
+        ]
+      : []),
+    {
+      id: "snooze-7d",
+      label: t("snooze7d"),
+      title: t("snooze7DaysHint"),
+      icon: <Clock size={13} />,
+      dividerBefore: !version,
+      disabled,
+      onSelect: () => void skipPackagePermanent(id, name, { snoozeUntil: snoozeUntilDays(7) }),
+    },
+    {
+      id: "skip-perm",
+      label: t("skip"),
+      title: t("hideFromUpdateflowRestoreItFrom"),
+      icon: <Ban size={13} />,
+      tone: "danger",
+      disabled,
+      onSelect: () => void skipPackagePermanent(id, name),
+    },
+  ];
+
+  return <ActionMenu label={`${name} · ${t("packageActions")}`} items={items} />;
 }
 
 // Eski seçimler, tarama veya atlama sonrasında komuta sızmamalı.

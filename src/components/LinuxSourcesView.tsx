@@ -1,19 +1,21 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   Copy,
   Info,
   Layers,
   RefreshCw,
-  Search,
   ShieldCheck,
+  Terminal,
 } from "lucide-react";
 import { t } from "../i18n";
 import { useStore } from "../store";
 import type { LinuxSourceItem } from "../types";
+import { ActionMenu, type ActionMenuItem } from "./ActionMenu";
 import { useCopyFeedback } from "./ManualCommandButton";
-import { Badge, Button, Card, EmptyState } from "./ui";
+import { Badge, Button, Card, EmptyState, PageHeader, SearchInput, cx } from "./ui";
 
 type FilterKey = "all" | "packages" | "system" | "update" | "failed";
 
@@ -30,21 +32,66 @@ function StatusBadge({ status }: { status: LinuxSourceItem["status"] }) {
   return <Badge tone="default">{t("linuxSourcesStatusTracked")}</Badge>;
 }
 
-function CommandSnippet({ command }: { command: string }) {
+function SourceRowActions({
+  item,
+  expanded,
+  onToggleExpand,
+}: {
+  item: LinuxSourceItem;
+  expanded: boolean;
+  onToggleExpand: () => void;
+}) {
+  const { copy, copied } = useCopyFeedback();
+  const hasDetails = Boolean(item.note || item.advisory || item.command);
+
+  const menuItems: ActionMenuItem[] = [
+    ...(item.command
+      ? [
+          {
+            id: "copy-cmd",
+            label: copied ? t("copied") : t("copyCommand"),
+            icon: copied ? <Check size={13} className="text-emerald-400" /> : <Terminal size={13} />,
+            onSelect: () => void copy(item.command),
+          } satisfies ActionMenuItem,
+        ]
+      : []),
+    ...(hasDetails
+      ? [
+          {
+            id: "toggle-details",
+            label: t("toggleDetails"),
+            icon: <Info size={13} />,
+            dividerBefore: Boolean(item.command),
+            onSelect: onToggleExpand,
+          } satisfies ActionMenuItem,
+        ]
+      : []),
+  ];
+
+  return (
+    <ActionMenu
+      label={`${item.name} · ${expanded ? t("close") : t("moreActions")}`}
+      items={menuItems}
+    />
+  );
+}
+
+function CommandLine({ command }: { command: string }) {
   const { copy, copied } = useCopyFeedback();
   if (!command) return null;
   return (
-    <div className="mt-1.5 flex items-center gap-2 text-xs text-slate-400">
-      <code className="rounded bg-slate-800/80 px-1.5 py-0.5 text-[11px] text-slate-300">
+    <div className="flex flex-wrap items-center gap-2">
+      <code className="select-text rounded-control border border-edge bg-canvas px-2.5 py-1 font-mono text-[11px] text-ink">
         {command}
       </code>
       <button
         type="button"
-        onClick={() => copy(command)}
+        onClick={() => void copy(command)}
         aria-label={t("copyCommand")}
-        className="inline-flex cursor-pointer items-center gap-1 text-indigo-300 hover:text-indigo-200"
+        className="inline-flex cursor-pointer items-center gap-1 rounded-control border border-edge px-2 py-1 text-xs text-accent-text transition-colors hover:border-edge-strong hover:bg-surface-2"
       >
-        {copied ? t("copied") : <Copy size={12} />}
+        {copied ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+        <span>{copied ? t("copied") : t("copy")}</span>
       </button>
     </div>
   );
@@ -55,6 +102,7 @@ export function LinuxSourcesView() {
     useStore();
   const [filter, setFilter] = useState<FilterKey>("all");
   const [query, setQuery] = useState("");
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!linuxSources && !linuxSourcesLoading && !linuxSourcesError) {
@@ -106,44 +154,44 @@ export function LinuxSourcesView() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold text-white">{t("linuxSourcesTitle")}</h1>
-          <p className="text-sm text-slate-400">{t("linuxSourcesSubtitle")}</p>
-        </div>
-        <Button
-          variant="ghost"
-          busy={linuxSourcesLoading}
-          disabled={upgrading}
-          onClick={() => void refreshLinuxSources()}
-        >
-          <RefreshCw size={15} /> {t("rescan")}
-        </Button>
-      </div>
+      <PageHeader
+        title={t("linuxSourcesTitle")}
+        subtitle={t("linuxSourcesSubtitle")}
+        actions={
+          <Button
+            variant="ghost"
+            busy={linuxSourcesLoading}
+            disabled={upgrading}
+            onClick={() => void refreshLinuxSources()}
+          >
+            <RefreshCw size={14} /> {t("rescan")}
+          </Button>
+        }
+      />
 
-      <div className="flex items-start gap-2.5 rounded-xl border border-indigo-500/25 bg-indigo-500/10 px-3.5 py-2.5 text-xs text-indigo-200">
-        <ShieldCheck size={15} className="mt-0.5 shrink-0 text-indigo-400" />
+      <div className="flex items-start gap-2.5 rounded-card border border-accent-border bg-accent-soft px-3.5 py-2.5 text-xs text-accent-text">
+        <ShieldCheck size={14} className="mt-0.5 shrink-0" />
         <span>{t("linuxSourcesReadOnlyNotice")}</span>
       </div>
 
       {linuxSourcesError && (
-        <Card className="border-rose-500/30 p-4">
-          <div className="flex items-start gap-3 text-sm text-rose-300">
-            <AlertTriangle size={17} className="mt-0.5 shrink-0" />
+        <Card className="border-rose-500/30 border-l-2 border-l-rose-400 p-4">
+          <div className="flex items-start gap-3 text-[13px] text-rose-300">
+            <AlertTriangle size={16} className="mt-0.5 shrink-0" />
             <div>
-              <p className="font-medium">{t("scanFailed")}</p>
-              <p className="mt-1 text-rose-300/80">{linuxSourcesError}</p>
+              <p className="font-semibold">{t("scanFailed")}</p>
+              <p className="mt-1 text-xs text-rose-300/80">{linuxSourcesError}</p>
             </div>
           </div>
         </Card>
       )}
 
       {errors.length > 0 && (
-        <Card className="border-amber-500/30 p-4">
-          <div className="flex items-start gap-3 text-sm text-amber-200">
-            <AlertTriangle size={17} className="mt-0.5 shrink-0 text-amber-400" />
+        <Card className="border-amber-500/30 border-l-2 border-l-amber-400 p-4">
+          <div className="flex items-start gap-3 text-[13px] text-amber-200">
+            <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-400" />
             <div className="min-w-0 flex-1">
-              <p className="font-medium">{t("linuxSourcesFailedBanner")}</p>
+              <p className="font-semibold">{t("linuxSourcesFailedBanner")}</p>
               <ul className="mt-1.5 space-y-1 text-xs text-amber-200/80">
                 {errors.map((err, idx) => (
                   <li key={`${err.source}-${idx}`}>
@@ -156,104 +204,136 @@ export function LinuxSourcesView() {
         </Card>
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-1.5">
         {filterButtons.map((btn) => (
           <button
             key={btn.key}
             type="button"
             onClick={() => setFilter(btn.key)}
-            className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+            className={cx(
+              "cursor-pointer rounded-control border px-2.5 py-1.5 text-xs font-medium transition-colors",
               filter === btn.key
-                ? "border-indigo-500/60 bg-indigo-500/20 text-indigo-200"
-                : "border-slate-800 bg-slate-900/60 text-slate-400 hover:border-slate-700 hover:text-slate-200"
-            }`}
+                ? "border-accent-border bg-accent-soft text-accent-text"
+                : "border-edge bg-surface text-ink-secondary hover:border-edge-strong hover:text-ink",
+            )}
           >
             {btn.label} ({btn.count})
           </button>
         ))}
       </div>
 
-      <div className="relative">
-        <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={t("linuxSourcesSearchPlaceholder")}
-          className="w-full rounded-xl border border-slate-800 bg-slate-900/60 py-2.5 pl-10 pr-4 text-sm text-slate-200 placeholder:text-slate-500 focus:border-indigo-500/60 focus:outline-none"
-        />
-      </div>
+      <SearchInput
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder={t("linuxSourcesSearchPlaceholder")}
+      />
 
       <Card>
         {linuxSourcesLoading ? (
           <EmptyState
-            icon={<RefreshCw size={22} className="animate-spin" />}
+            icon={<RefreshCw size={20} className="animate-spin" />}
             title={t("scanning")}
             description={t("linuxSourcesLoading")}
           />
         ) : linuxSourcesError ? (
           <EmptyState
-            icon={<AlertTriangle size={22} />}
+            icon={<AlertTriangle size={20} />}
             title={t("scanFailed")}
             description={t("theScanCouldNotFinishSelect")}
           />
         ) : items.length === 0 ? (
           <EmptyState
-            icon={<Layers size={22} />}
+            icon={<Layers size={20} />}
             title={t("linuxSourcesEmptyTitle")}
             description={t("linuxSourcesEmptyDesc")}
           />
         ) : filtered.length === 0 ? (
           <EmptyState
-            icon={<CheckCircle2 size={22} />}
+            icon={<CheckCircle2 size={20} />}
             title={t("noMatches")}
             description={t("linuxSourcesSearchPlaceholder")}
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-slate-800/80 text-left text-xs uppercase tracking-wider text-slate-500">
-                  <th className="px-4 py-3 font-medium">{t("linuxSourcesColName")}</th>
-                  <th className="px-3 py-3 font-medium">{t("linuxSourcesColOrigin")}</th>
-                  <th className="px-3 py-3 font-medium">{t("linuxSourcesColCurrent")}</th>
-                  <th className="px-3 py-3 font-medium">{t("linuxSourcesColAvailable")}</th>
-                  <th className="px-4 py-3 font-medium">{t("linuxSourcesColStatus")}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/60">
-                {filtered.map((item) => (
-                  <tr key={item.id} className="align-top transition-colors hover:bg-slate-800/30">
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium text-slate-200">{item.name}</span>
-                        <Badge tone={item.category === "system" ? "violet" : "default"}>
-                          {item.source}
-                        </Badge>
-                      </div>
-                      {item.note && <p className="mt-1 text-xs text-slate-400">{item.note}</p>}
-                      {item.advisory && (
-                        <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
-                          <Info size={12} className="shrink-0" />
-                          <span>{item.advisory}</span>
-                        </p>
+          <table className="w-full text-[13px]">
+            <thead>
+              <tr className="border-b border-edge text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                <th className="px-4 py-2.5">{t("linuxSourcesColName")}</th>
+                <th className="px-3 py-2.5">{t("linuxSourcesColOrigin")}</th>
+                <th className="px-3 py-2.5">{t("linuxSourcesColCurrent")}</th>
+                <th className="px-3 py-2.5">{t("linuxSourcesColAvailable")}</th>
+                <th className="px-3 py-2.5">{t("linuxSourcesColStatus")}</th>
+                <th className="w-16 px-4 py-2.5 text-right">{t("actionColumn")}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-edge">
+              {filtered.map((item) => {
+                const isExpanded = expandedId === item.id;
+                const hasDetails = Boolean(item.note || item.advisory || item.command);
+                return (
+                  <Fragment key={item.id}>
+                    <tr
+                      className={cx(
+                        "transition-colors",
+                        isExpanded ? "bg-accent-soft" : "hover:bg-surface-hover",
                       )}
-                      <CommandSnippet command={item.command} />
-                    </td>
-                    <td className="px-3 py-3 text-xs text-slate-400">{item.origin || "—"}</td>
-                    <td className="px-3 py-3 font-mono text-xs text-slate-300">
-                      {item.current || "—"}
-                    </td>
-                    <td className="px-3 py-3 font-mono text-xs font-medium text-emerald-400">
-                      {item.available || "—"}
-                    </td>
-                    <td className="px-4 py-3">
-                      <StatusBadge status={item.status} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    >
+                      <td className="px-4 py-2.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={!hasDetails}
+                            onClick={() => setExpandedId(isExpanded ? null : item.id)}
+                            className={cx(
+                              "text-left font-medium text-ink",
+                              hasDetails && "cursor-pointer hover:text-accent-text",
+                            )}
+                          >
+                            {item.name}
+                          </button>
+                          <Badge tone={item.category === "system" ? "violet" : "default"}>
+                            {item.source}
+                          </Badge>
+                        </div>
+                      </td>
+                      <td className="max-w-xs truncate px-3 py-2.5 font-mono text-[11px] text-ink-muted">
+                        {item.origin || "—"}
+                      </td>
+                      <td className="px-3 py-2.5 font-mono text-xs text-ink-secondary tabular-nums">
+                        {item.current || "—"}
+                      </td>
+                      <td className="px-3 py-2.5 font-mono text-xs font-medium text-emerald-400 tabular-nums">
+                        {item.available || "—"}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <StatusBadge status={item.status} />
+                      </td>
+                      <td className="px-4 py-2.5 text-right">
+                        <SourceRowActions
+                          item={item}
+                          expanded={isExpanded}
+                          onToggleExpand={() => setExpandedId(isExpanded ? null : item.id)}
+                        />
+                      </td>
+                    </tr>
+                    {isExpanded && hasDetails && (
+                      <tr className="bg-canvas/70">
+                        <td colSpan={6} className="space-y-2 px-5 py-3 text-xs text-ink-secondary">
+                          {item.note && <p>{item.note}</p>}
+                          {item.advisory && (
+                            <p className="flex items-start gap-1.5 text-ink-muted">
+                              <Info size={13} className="mt-0.5 shrink-0" />
+                              <span>{item.advisory}</span>
+                            </p>
+                          )}
+                          <CommandLine command={item.command} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
         )}
       </Card>
     </div>

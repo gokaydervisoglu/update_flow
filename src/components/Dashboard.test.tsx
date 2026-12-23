@@ -114,8 +114,8 @@ describe("Dashboard — Linux (D5.2)", () => {
     renderDashboard();
     expect(screen.queryByText("Güncel")).toBeNull();
     expect(screen.getByText("1 kaynak taranamadı.")).toBeInTheDocument();
-    const aptCard = screen.getByText("Taranamadı").closest(".rounded-2xl");
-    expect(aptCard).toHaveClass("border-rose-500/30");
+    const aptCard = screen.getByText("Taranamadı").closest(".uf-card");
+    expect(aptCard).toHaveClass("border-t-rose-500");
   });
 
   it("Uygulamalar henüz taranmadıysa Güncel denmez", () => {

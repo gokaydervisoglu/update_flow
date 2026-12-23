@@ -5,6 +5,7 @@ import { StoreProvider, useStore } from "./store";
 import { api } from "./lib/api";
 import {
   applyUiDensity,
+  applyUiTheme,
   defaultUiPreferences,
   isSidebarViewVisible,
   readUiPreferences,
@@ -57,27 +58,27 @@ function WingetMissingBanner() {
   };
 
   return (
-    <div className="border-b border-amber-500/30 bg-amber-500/10 px-6 py-3">
+    <div className="border-b border-amber-500/30 bg-amber-500/10 px-6 py-2.5">
       <div className="mx-auto flex max-w-5xl items-start gap-3">
-        <AlertTriangle size={17} className="mt-0.5 shrink-0 text-amber-400" />
-        <div className="min-w-0 flex-1 text-sm">
+        <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-400" />
+        <div className="min-w-0 flex-1 text-xs leading-5">
           <div>
-            <span className="font-medium text-amber-300">
+            <span className="font-semibold text-amber-200">
               {t("couldNotStartWingetAppInstaller")}
             </span>{" "}
-            <span className="text-amber-300/80">{t("windowsUpdateAndDriverInformationAre")}</span>{" "}
+            <span className="text-amber-200/80">{t("windowsUpdateAndDriverInformationAre")}</span>{" "}
             <button
               type="button"
               onClick={() => void openStore()}
-              className="inline-flex cursor-pointer items-center gap-1 font-medium text-amber-300 underline underline-offset-2 hover:text-amber-200"
+              className="inline-flex cursor-pointer items-center gap-1 font-medium text-amber-200 underline underline-offset-2 hover:text-amber-100"
             >
-              {t("installFromMicrosoftStore")} <ExternalLink size={12} />
+              {t("installFromMicrosoftStore")} <ExternalLink size={11} />
             </button>{" "}
             <button
               type="button"
               disabled={rechecking}
               onClick={() => void handleRecheck()}
-              className="ml-2 inline-flex cursor-pointer items-center gap-1 rounded-md border border-amber-400/30 bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-200 hover:bg-amber-500/25 disabled:opacity-50"
+              className="ml-2 inline-flex cursor-pointer items-center gap-1 rounded-control border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-100 hover:bg-amber-500/25 disabled:opacity-50"
             >
               <RefreshCw size={11} className={rechecking ? "animate-spin" : ""} /> {t("retry")}
             </button>
@@ -97,12 +98,12 @@ function WingetMissingBanner() {
 function StartupSkeleton() {
   return (
     <div role="status" aria-label={t("detectingPlatform")} className="space-y-4">
-      <div className="h-7 w-48 animate-pulse rounded-lg bg-slate-800/60" />
-      <div className="h-4 w-72 animate-pulse rounded-lg bg-slate-800/40" />
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <div className="h-32 animate-pulse rounded-2xl bg-slate-800/40" />
-        <div className="h-32 animate-pulse rounded-2xl bg-slate-800/40" />
-        <div className="h-32 animate-pulse rounded-2xl bg-slate-800/40" />
+      <div className="h-6 w-48 animate-pulse rounded-control bg-surface-2" />
+      <div className="h-4 w-72 animate-pulse rounded-control bg-surface" />
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="h-28 animate-pulse rounded-card border border-edge bg-surface" />
+        <div className="h-28 animate-pulse rounded-card border border-edge bg-surface" />
+        <div className="h-28 animate-pulse rounded-card border border-edge bg-surface" />
       </div>
     </div>
   );
@@ -125,6 +126,10 @@ function AppShell() {
   const [view, setView] = useState<ViewId>("dashboard");
   const startupApplied = useRef(false);
   const { platform, setAdminOnce, setOpenNvidiaAfterUpdate } = useStore();
+
+  useEffect(() => {
+    applyUiTheme(uiPrefs.theme);
+  }, [uiPrefs.theme]);
 
   useEffect(() => {
     applyUiDensity(uiPrefs.density);
@@ -165,6 +170,7 @@ function AppShell() {
   const handleResetDefaults = useCallback(() => {
     const resetPrefs = saveUiPreferences(defaultUiPreferences());
     setUiPrefs(resetPrefs);
+    applyUiTheme(resetPrefs.theme);
     applyUiDensity(resetPrefs.density);
     setChoice("system");
     setLocale(applyLanguage("system", true));
@@ -173,14 +179,10 @@ function AppShell() {
   }, [setAdminOnce, setOpenNvidiaAfterUpdate]);
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden">
+    <div className="flex h-screen flex-col overflow-hidden bg-canvas text-ink">
       <WingetMissingBanner />
       <div className="flex flex-1 overflow-hidden">
-        <Sidebar
-          uiPrefs={uiPrefs}
-          view={view}
-          onSelect={handleSelectView}
-        />
+        <Sidebar uiPrefs={uiPrefs} view={view} onSelect={handleSelectView} />
         <main className="uf-main flex-1 overflow-y-auto p-6">
           <div className="mx-auto max-w-5xl">
             {platform === "unknown" ? (
@@ -188,10 +190,7 @@ function AppShell() {
             ) : (
               <>
                 {view === "dashboard" && (
-                  <Dashboard
-                    sections={uiPrefs.dashboardSections}
-                    onNavigate={handleSelectView}
-                  />
+                  <Dashboard sections={uiPrefs.dashboardSections} onNavigate={handleSelectView} />
                 )}
                 {/* Windows — yalnız Windows'ta çizilir */}
                 {platform === "windows" && view === "winget" && <WingetView />}

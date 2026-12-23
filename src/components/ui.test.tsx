@@ -1,30 +1,59 @@
-import { render } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
-import { Card, HeroGlow } from "./ui";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { ActionMenu } from "./ActionMenu";
+import { Card } from "./ui";
 
-// Store kullanılmaz: Card ve HeroGlow saf görünümlü bileşenlerdir.
-describe("ui — siyah kare düzeltmesi (D6)", () => {
+describe("ui — siyah kare düzeltmesi (#17) ve ActionMenu", () => {
   it("Card bulanıklaştırma filtresi kullanmaz", () => {
     const { container } = render(<Card>İçerik</Card>);
     const root = container.firstElementChild;
     expect(root).not.toBeNull();
-    expect(root?.className ?? "").not.toMatch(/backdrop-blur/);
+    expect(root?.className ?? "").not.toMatch(/backdrop-blur|\bblur-/);
   });
 
-  it("HeroGlow bulanıklıksız iki radyal degrade çizer; hiçbir öğe blur sınıfı taşımaz", () => {
-    const { container } = render(<HeroGlow />);
-    const elements = Array.from(container.querySelectorAll("*"));
-    expect(elements).toHaveLength(2);
-    for (const el of elements) {
-      expect(el.className).not.toMatch(/\bblur-/);
-      // Süs katmanı ekran okuyucuya okunmaz, tıklamayı yutmaz.
-      expect(el).toHaveAttribute("aria-hidden", "true");
-      expect(el).toHaveClass("pointer-events-none", "absolute", "rounded-full", "h-64", "w-64");
-      // Bulanıklaştırma filtresi yerine kenara doğru saydamlaşan degrade.
-      expect(el).toHaveClass("bg-radial", "to-transparent");
-    }
-    // İki leke: aynı yerleşim, farklı renk.
-    expect(elements[0]).toHaveClass("-right-24", "-top-24", "from-indigo-600/20");
-    expect(elements[1]).toHaveClass("-bottom-32", "right-32", "from-violet-600/10");
+  it("ActionMenu açılır, öğeyi çalıştırıp kapanır; Esc ve dışarı tıklama ile kapanır", () => {
+    const onCopy = vi.fn();
+    const onSkip = vi.fn();
+    render(
+      <div>
+        <button type="button">Dışarı</button>
+        <ActionMenu
+          label="Paket işlemleri"
+          items={[
+            { id: "copy", label: "Komutu kopyala", onSelect: onCopy },
+            { id: "skip", label: "Atla", tone: "danger", dividerBefore: true, onSelect: onSkip },
+          ]}
+        />
+      </div>,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Paket işlemleri" });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    // Aç ve öğeyi seç.
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Komutu kopyala" }));
+    expect(onCopy).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    // Tekrar aç ve Esc ile kapat.
+    fireEvent.click(trigger);
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    // Tekrar aç ve dışarı tıklayarak kapat.
+    fireEvent.click(trigger);
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByRole("button", { name: "Dışarı" }));
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(onSkip).not.toHaveBeenCalled();
+  });
+
+  it("ActionMenu öğe listesi boşsa tetikleyici çizmez", () => {
+    const { container } = render(<ActionMenu label="Boş menü" items={[]} />);
+    expect(container.firstChild).toBeNull();
   });
 });

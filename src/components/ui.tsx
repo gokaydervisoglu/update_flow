@@ -1,5 +1,5 @@
-import type { ReactNode, ButtonHTMLAttributes } from "react";
-import { Loader2 } from "lucide-react";
+import type { ReactNode, ButtonHTMLAttributes, InputHTMLAttributes } from "react";
+import { Loader2, Search } from "lucide-react";
 
 export function cx(...parts: Array<string | false | null | undefined>) {
   return parts.filter(Boolean).join(" ");
@@ -9,13 +9,13 @@ type ButtonVariant = "primary" | "ghost" | "danger" | "subtle";
 
 const variants: Record<ButtonVariant, string> = {
   primary:
-    "bg-gradient-to-r from-indigo-500 to-violet-500 text-white shadow-lg shadow-indigo-500/25 hover:from-indigo-400 hover:to-violet-400 disabled:from-slate-700 disabled:to-slate-700 disabled:text-slate-400 disabled:shadow-none",
+    "bg-accent text-accent-fg font-semibold hover:bg-accent-hover disabled:bg-surface-2 disabled:text-ink-muted disabled:border disabled:border-edge",
   ghost:
-    "border border-slate-700/80 bg-slate-900/40 text-slate-300 hover:border-slate-500 hover:text-white disabled:opacity-50",
+    "border border-edge bg-transparent text-ink-secondary hover:border-edge-strong hover:bg-surface hover:text-ink disabled:opacity-45",
   danger:
-    "bg-rose-600/90 text-white hover:bg-rose-500 disabled:bg-slate-700 disabled:text-slate-400",
+    "border border-rose-500/40 bg-rose-600/90 text-white hover:bg-rose-500 disabled:bg-surface-2 disabled:text-ink-muted disabled:border-edge",
   subtle:
-    "bg-slate-800/80 text-slate-200 hover:bg-slate-700 disabled:opacity-50",
+    "border border-edge-strong bg-surface-2 text-ink hover:bg-surface-hover disabled:opacity-45",
 };
 
 export function Button({
@@ -24,6 +24,7 @@ export function Button({
   className,
   children,
   disabled,
+  type = "button",
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: ButtonVariant;
@@ -31,15 +32,16 @@ export function Button({
 }) {
   return (
     <button
+      type={type}
       className={cx(
-        "inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed",
+        "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-control px-3.5 py-2 text-[13px] font-medium tracking-[-0.005em] transition-colors disabled:cursor-not-allowed",
         variants[variant],
         className,
       )}
       disabled={disabled || busy}
       {...rest}
     >
-      {busy && <Loader2 size={15} className="animate-spin" />}
+      {busy && <Loader2 size={14} className="animate-spin" />}
       {children}
     </button>
   );
@@ -54,53 +56,77 @@ export function Card({
 }) {
   // #17: backdrop-blur, WebKitGTK + NVIDIA'da siyah dikdörtgen çiziyor.
   return (
-    <div className={cx("uf-card rounded-2xl border border-slate-800/80 bg-slate-900/50", className)}>
+    <div className={cx("uf-card rounded-card border border-edge bg-surface", className)}>
       {children}
     </div>
   );
 }
 
-/**
- * Dashboard başlık kartının süs katmanı (iki yumuşak renk lekesi).
- *
- * #17: WebKitGTK + NVIDIA'da `blur` filtresi siyah dikdörtgen çizdiği için
- * burada bulanıklaştırma filtresi kullanılmaz; aynı yumuşaklığı kenara doğru
- * saydamlaşan radyal degrade verir. CSS her iki platformda aynıdır.
- */
-export function HeroGlow() {
+export function PageHeader({
+  title,
+  subtitle,
+  badge,
+  actions,
+}: {
+  title: string;
+  subtitle?: ReactNode;
+  badge?: ReactNode;
+  actions?: ReactNode;
+}) {
   return (
-    <>
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-radial from-indigo-600/20 to-transparent"
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-edge pb-4">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-lg font-semibold tracking-[-0.015em] text-ink">{title}</h1>
+          {badge}
+        </div>
+        {subtitle && <p className="mt-0.5 text-[13px] text-ink-secondary">{subtitle}</p>}
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </div>
+  );
+}
+
+export function SearchInput({
+  className,
+  ...rest
+}: InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <div className={cx("relative min-w-0 flex-1", className)}>
+      <Search
+        size={14}
+        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted"
       />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-32 right-32 h-64 w-64 rounded-full bg-radial from-violet-600/10 to-transparent"
+      <input
+        {...rest}
+        className="w-full rounded-control border border-edge bg-surface py-2 pl-9 pr-3 text-[13px] text-ink placeholder:text-ink-muted transition-colors focus:border-accent-border focus:outline-none"
       />
-    </>
+    </div>
   );
 }
 
 export function Badge({
   tone = "default",
   children,
+  className,
 }: {
   tone?: "default" | "green" | "amber" | "violet" | "rose";
   children: ReactNode;
+  className?: string;
 }) {
   const tones = {
-    default: "bg-slate-800 text-slate-300",
-    green: "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30",
-    amber: "bg-amber-500/15 text-amber-300 border border-amber-500/30",
-    violet: "bg-violet-500/15 text-violet-300 border border-violet-500/30",
-    rose: "bg-rose-500/15 text-rose-300 border border-rose-500/30",
+    default: "border-edge bg-surface-2 text-ink-secondary",
+    green: "border-emerald-500/30 bg-emerald-500/12 text-emerald-300",
+    amber: "border-amber-500/30 bg-amber-500/12 text-amber-300",
+    violet: "border-accent-border bg-accent-soft text-accent-text",
+    rose: "border-rose-500/30 bg-rose-500/12 text-rose-300",
   };
   return (
     <span
       className={cx(
-        "inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium",
+        "inline-flex items-center rounded-badge border px-2 py-0.5 text-[11px] font-medium leading-4",
         tones[tone],
+        className,
       )}
     >
       {children}
@@ -118,10 +144,12 @@ export function EmptyState({
   description?: string;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
-      <div className="rounded-2xl bg-slate-800/60 p-4 text-slate-400">{icon}</div>
-      <p className="text-base font-medium text-slate-200">{title}</p>
-      {description && <p className="max-w-sm text-sm text-slate-400">{description}</p>}
+    <div className="flex flex-col items-center justify-center gap-2.5 py-14 text-center">
+      <div className="rounded-card border border-edge bg-surface-2 p-3.5 text-ink-muted">
+        {icon}
+      </div>
+      <p className="text-sm font-medium text-ink">{title}</p>
+      {description && <p className="max-w-sm text-xs leading-5 text-ink-secondary">{description}</p>}
     </div>
   );
 }

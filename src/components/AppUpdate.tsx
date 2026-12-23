@@ -68,9 +68,9 @@ export function AppUpdate({ busy }: { busy: boolean }) {
           disabled
           aria-label={t("checkingAppUpdate")}
           title={t("checkingAppUpdate")}
-          className="inline-flex h-6 w-6 items-center justify-center rounded-lg text-slate-500"
+          className="inline-flex h-6 w-6 items-center justify-center rounded-control text-ink-muted"
         >
-          <RefreshCw size={13} className="animate-spin" />
+          <RefreshCw size={12} className="animate-spin" />
         </button>
       )}
 
@@ -81,9 +81,9 @@ export function AppUpdate({ busy }: { busy: boolean }) {
           onClick={() => void install()}
           aria-label={t("installAppUpdate")}
           title={busy ? t("updateBusy") : t("appUpdateAvailable", version)}
-          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/20 px-2 py-0.5 text-[11px] font-semibold text-emerald-200 shadow-sm shadow-emerald-500/20 transition-colors hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex cursor-pointer items-center gap-1 rounded-badge border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-300 transition-colors hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
           <ArrowUpCircle size={12} className="shrink-0" />
           <span>v{version}</span>
         </button>
@@ -92,7 +92,7 @@ export function AppUpdate({ busy }: { busy: boolean }) {
       {status === "installing" && (
         <span
           title={t("installingAppUpdate")}
-          className="inline-flex items-center gap-1 rounded-lg border border-indigo-400/30 bg-indigo-500/15 px-2 py-0.5 text-[11px] font-medium text-indigo-200"
+          className="inline-flex items-center gap-1 rounded-badge border border-accent-border bg-accent-soft px-2 py-0.5 font-mono text-[11px] font-medium text-accent-text"
         >
           <Loader2 size={12} className="animate-spin" />
           <span>v{version}</span>
@@ -111,18 +111,18 @@ export function AppUpdate({ busy }: { busy: boolean }) {
                 ? t("appCurrent")
                 : t("checkAppUpdate")
           }
-          className={`inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg transition-colors ${
+          className={`inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-control transition-colors ${
             status === "failed"
               ? "text-amber-400 hover:bg-amber-500/15"
-              : "text-slate-500 hover:bg-slate-800 hover:text-slate-200"
+              : "text-ink-muted hover:bg-surface-2 hover:text-ink"
           }`}
         >
-          <RefreshCw size={13} />
+          <RefreshCw size={12} />
         </button>
       )}
 
       {status === "elevated" && (
-        <span title={t("appUpdateElevated")} className="text-[10px] text-amber-300">
+        <span title={t("appUpdateElevated")} className="text-[10px] font-semibold text-amber-300">
           !
         </span>
       )}

@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   BatteryCharging,
   Bell,
+  Check,
   CheckCircle2,
   Clock,
   LayoutDashboard,
@@ -24,15 +25,48 @@ import {
   type DashboardSectionId,
   type UiDensity,
   type UiPreferences,
+  type UiTheme,
 } from "../lib/uiPreferences";
 import { useStore } from "../store";
 import type { ViewId } from "../types";
-import { Badge, Button, Card, cx } from "./ui";
+import { Badge, Button, Card, PageHeader, cx } from "./ui";
 
 type SettingsTab = "general" | "tracking" | "appearance" | "dashboard" | "sidebar";
 
 const SWITCH_CLS =
-  "h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full bg-slate-600 p-1 transition-colors before:block before:h-4 before:w-4 before:rounded-full before:bg-white before:transition-transform checked:bg-indigo-500 checked:before:translate-x-5 focus-visible:outline-2 focus-visible:outline-indigo-300 disabled:cursor-not-allowed disabled:opacity-50";
+  "h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full bg-edge-strong p-0.5 transition-colors before:block before:h-4 before:w-4 before:rounded-full before:bg-ink-secondary before:transition-transform checked:bg-accent checked:before:translate-x-4 checked:before:bg-accent-fg disabled:cursor-not-allowed disabled:opacity-50";
+
+const THEME_OPTIONS: readonly {
+  value: UiTheme;
+  titleKey: "themePurple" | "themeObsidian" | "themeSteel" | "themeOled";
+  descKey: "themePurpleDesc" | "themeObsidianDesc" | "themeSteelDesc" | "themeOledDesc";
+  swatches: readonly [string, string, string];
+}[] = [
+  {
+    value: "purple",
+    titleKey: "themePurple",
+    descKey: "themePurpleDesc",
+    swatches: ["#08080b", "#101014", "#7c3aed"],
+  },
+  {
+    value: "obsidian",
+    titleKey: "themeObsidian",
+    descKey: "themeObsidianDesc",
+    swatches: ["#09090b", "#111114", "#f4f4f5"],
+  },
+  {
+    value: "steel",
+    titleKey: "themeSteel",
+    descKey: "themeSteelDesc",
+    swatches: ["#08090c", "#101217", "#2563eb"],
+  },
+  {
+    value: "oled",
+    titleKey: "themeOled",
+    descKey: "themeOledDesc",
+    swatches: ["#000000", "#0a0a0b", "#ffffff"],
+  },
+];
 
 export function viewLabel(id: ViewId): string {
   switch (id) {
@@ -64,6 +98,19 @@ export function viewLabel(id: ViewId): string {
   }
 }
 
+function SettingsGroup({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <div className="space-y-2">
+      {title && (
+        <h2 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+          {title}
+        </h2>
+      )}
+      <Card className="divide-y divide-edge">{children}</Card>
+    </div>
+  );
+}
+
 function ToggleRow({
   title,
   description,
@@ -80,14 +127,14 @@ function ToggleRow({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <label className="flex items-center justify-between gap-5 rounded-xl border border-slate-800/90 bg-slate-900/60 p-4 text-sm transition-colors hover:border-slate-700/80">
+    <label className="flex cursor-pointer items-center justify-between gap-5 px-4 py-3.5 text-[13px] transition-colors hover:bg-surface-hover">
       <span className="min-w-0 flex-1">
-        <span className="flex flex-wrap items-center gap-2 font-medium text-white">
+        <span className="flex flex-wrap items-center gap-2 font-medium text-ink">
           <span>{title}</span>
           {badge}
         </span>
         {description && (
-          <span className="mt-1 block text-xs leading-5 text-slate-400">{description}</span>
+          <span className="mt-0.5 block text-xs leading-5 text-ink-muted">{description}</span>
         )}
       </span>
       <input
@@ -279,6 +326,10 @@ export function SettingsView({
     });
   };
 
+  const handleThemeChange = (theme: UiTheme) => {
+    onUpdateUiPrefs((prev) => ({ ...prev, theme }));
+  };
+
   const handleDensityChange = (density: UiDensity) => {
     onUpdateUiPrefs((prev) => ({ ...prev, density }));
   };
@@ -295,31 +346,31 @@ export function SettingsView({
 
   return (
     <section className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold text-white">{t("settings")}</h1>
-          <p className="text-sm text-slate-400">{t("settingsSubtitle")}</p>
-        </div>
-        <Button
-          variant="ghost"
-          disabled={upgrading || developerLoading}
-          onClick={handleReset}
-        >
-          <RotateCcw size={15} /> {t("settingsResetDefaults")}
-        </Button>
-      </div>
+      <PageHeader
+        title={t("settings")}
+        subtitle={t("settingsSubtitle")}
+        actions={
+          <Button
+            variant="ghost"
+            disabled={upgrading || developerLoading}
+            onClick={handleReset}
+          >
+            <RotateCcw size={14} /> {t("settingsResetDefaults")}
+          </Button>
+        }
+      />
 
       {resetNotice && (
         <div
           role="status"
-          className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200"
+          className="flex items-center gap-2 rounded-card border border-emerald-500/30 border-l-2 border-l-emerald-400 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200"
         >
-          <CheckCircle2 size={15} className="shrink-0 text-emerald-400" />
+          <CheckCircle2 size={14} className="shrink-0 text-emerald-400" />
           <span>{t("settingsResetDone")}</span>
         </div>
       )}
 
-      <div role="tablist" className="flex flex-wrap gap-2 border-b border-slate-800 pb-3">
+      <div role="tablist" className="flex flex-wrap gap-5 border-b border-edge">
         {tabs.map(({ id, label, icon: Icon }) => {
           const active = tab === id;
           return (
@@ -330,13 +381,13 @@ export function SettingsView({
               aria-selected={active}
               onClick={() => setTab(id)}
               className={cx(
-                "inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors",
+                "inline-flex cursor-pointer items-center gap-1.5 border-b-2 px-0.5 pb-2.5 text-[13px] font-medium transition-colors",
                 active
-                  ? "border-indigo-500/60 bg-indigo-500/15 text-indigo-200"
-                  : "border-slate-800 bg-slate-900/50 text-slate-400 hover:border-slate-700 hover:text-slate-200",
+                  ? "border-accent-bar text-ink"
+                  : "border-transparent text-ink-muted hover:text-ink-secondary",
               )}
             >
-              <Icon size={14} />
+              <Icon size={14} className={active ? "text-accent-text" : ""} />
               <span>{label}</span>
             </button>
           );
@@ -344,53 +395,55 @@ export function SettingsView({
       </div>
 
       {tab === "general" && (
-        <div className="space-y-3">
-          <label className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-800/90 bg-slate-900/60 p-4 text-sm">
-            <span className="font-medium text-white">{t("interfaceLanguage")}</span>
-            <select
-              aria-label={t("interfaceLanguage")}
-              className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-slate-200 focus:border-indigo-500 focus:outline-none"
-              value={languageChoice}
-              onChange={(event) => onLanguageChange(event.target.value as Preference)}
-            >
-              <option value="system">{t("systemLanguage")}</option>
-              <option value="tr" lang="tr">
-                Türkçe
-              </option>
-              <option value="en" lang="en">
-                English
-              </option>
-            </select>
-          </label>
-
-          <label className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-800/90 bg-slate-900/60 p-4 text-sm">
-            <span>
-              <span className="font-medium text-white">{t("settingsDefaultStartupView")}</span>
-              <span className="mt-1 block text-xs leading-5 text-slate-400">
-                {t("settingsDefaultStartupViewHint")}
-              </span>
-            </span>
-            <select
-              aria-label={t("settingsDefaultStartupView")}
-              className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-slate-200 focus:border-indigo-500 focus:outline-none"
-              value={visibleTabs.includes(uiPrefs.defaultView) ? uiPrefs.defaultView : "dashboard"}
-              onChange={(event) =>
-                onUpdateUiPrefs((prev) => ({
-                  ...prev,
-                  defaultView: event.target.value as ViewId,
-                }))
-              }
-            >
-              {visibleTabs.map((id) => (
-                <option key={id} value={id}>
-                  {viewLabel(id)}
+        <div className="space-y-4">
+          <SettingsGroup title={t("settingsGroupGeneral")}>
+            <label className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5 text-[13px]">
+              <span className="font-medium text-ink">{t("interfaceLanguage")}</span>
+              <select
+                aria-label={t("interfaceLanguage")}
+                className="rounded-control border border-edge-strong bg-canvas px-3 py-1.5 text-[13px] text-ink focus:border-accent-border focus:outline-none"
+                value={languageChoice}
+                onChange={(event) => onLanguageChange(event.target.value as Preference)}
+              >
+                <option value="system">{t("systemLanguage")}</option>
+                <option value="tr" lang="tr">
+                  Türkçe
                 </option>
-              ))}
-            </select>
-          </label>
+                <option value="en" lang="en">
+                  English
+                </option>
+              </select>
+            </label>
+
+            <label className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5 text-[13px]">
+              <span>
+                <span className="font-medium text-ink">{t("settingsDefaultStartupView")}</span>
+                <span className="mt-0.5 block text-xs leading-5 text-ink-muted">
+                  {t("settingsDefaultStartupViewHint")}
+                </span>
+              </span>
+              <select
+                aria-label={t("settingsDefaultStartupView")}
+                className="rounded-control border border-edge-strong bg-canvas px-3 py-1.5 text-[13px] text-ink focus:border-accent-border focus:outline-none"
+                value={visibleTabs.includes(uiPrefs.defaultView) ? uiPrefs.defaultView : "dashboard"}
+                onChange={(event) =>
+                  onUpdateUiPrefs((prev) => ({
+                    ...prev,
+                    defaultView: event.target.value as ViewId,
+                  }))
+                }
+              >
+                {visibleTabs.map((id) => (
+                  <option key={id} value={id}>
+                    {viewLabel(id)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </SettingsGroup>
 
           {platform === "windows" && (
-            <>
+            <SettingsGroup title={t("settingsGroupWindows")}>
               <ToggleRow
                 title={t("askForAdministratorRightsOnce")}
                 description={t("askForAdministratorRightsOnceHint")}
@@ -405,77 +458,81 @@ export function SettingsView({
                 disabled={upgrading}
                 onChange={setOpenNvidiaAfterUpdate}
               />
-            </>
+            </SettingsGroup>
           )}
         </div>
       )}
 
       {tab === "tracking" && (
-        <div className="space-y-3">
-          <ToggleRow
-            title={t("settingsCloseToTray")}
-            description={t("settingsCloseToTrayHint")}
-            checked={trackingSettings.closeToTray}
-            onChange={(closeToTray) => updateTracking({ closeToTray })}
-          />
+        <div className="space-y-4">
+          <SettingsGroup title={t("settingsGroupBackground")}>
+            <ToggleRow
+              title={t("settingsCloseToTray")}
+              description={t("settingsCloseToTrayHint")}
+              checked={trackingSettings.closeToTray}
+              onChange={(closeToTray) => updateTracking({ closeToTray })}
+            />
 
-          <ToggleRow
-            title={t("settingsAutostart")}
-            description={t("settingsAutostartHint")}
-            checked={trackingSettings.autostart}
-            onChange={(autostart) => updateTracking({ autostart })}
-          />
+            <ToggleRow
+              title={t("settingsAutostart")}
+              description={t("settingsAutostartHint")}
+              checked={trackingSettings.autostart}
+              onChange={(autostart) => updateTracking({ autostart })}
+            />
 
-          <label className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-800/90 bg-slate-900/60 p-4 text-sm">
-            <span>
-              <span className="font-medium text-white">{t("settingsScheduleInterval")}</span>
-              <span className="mt-1 block text-xs leading-5 text-slate-400">
-                {t("settingsScheduleIntervalHint")}
+            <label className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5 text-[13px]">
+              <span>
+                <span className="font-medium text-ink">{t("settingsScheduleInterval")}</span>
+                <span className="mt-0.5 block text-xs leading-5 text-ink-muted">
+                  {t("settingsScheduleIntervalHint")}
+                </span>
               </span>
-            </span>
-            <select
-              aria-label={t("settingsScheduleInterval")}
-              className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-slate-200 focus:border-indigo-500 focus:outline-none"
-              value={String(trackingSettings.scheduleHours)}
-              onChange={(event) =>
-                updateTracking({
-                  scheduleHours: Number(event.target.value) as 0 | 6 | 12 | 24,
-                })
-              }
-            >
-              <option value="0">{t("scheduleOff")}</option>
-              <option value="6">{t("scheduleEveryHours", 6)}</option>
-              <option value="12">{t("scheduleEveryHours", 12)}</option>
-              <option value="24">{t("scheduleEveryHours", 24)}</option>
-            </select>
-          </label>
+              <select
+                aria-label={t("settingsScheduleInterval")}
+                className="rounded-control border border-edge-strong bg-canvas px-3 py-1.5 text-[13px] text-ink focus:border-accent-border focus:outline-none"
+                value={String(trackingSettings.scheduleHours)}
+                onChange={(event) =>
+                  updateTracking({
+                    scheduleHours: Number(event.target.value) as 0 | 6 | 12 | 24,
+                  })
+                }
+              >
+                <option value="0">{t("scheduleOff")}</option>
+                <option value="6">{t("scheduleEveryHours", 6)}</option>
+                <option value="12">{t("scheduleEveryHours", 12)}</option>
+                <option value="24">{t("scheduleEveryHours", 24)}</option>
+              </select>
+            </label>
+          </SettingsGroup>
 
-          <ToggleRow
-            title={t("settingsNotifySecurity")}
-            description={t("settingsNotifySecurityHint")}
-            checked={trackingSettings.notifySecurity}
-            onChange={(notifySecurity) => updateTracking({ notifySecurity })}
-          />
+          <SettingsGroup title={t("settingsGroupNotifications")}>
+            <ToggleRow
+              title={t("settingsNotifySecurity")}
+              description={t("settingsNotifySecurityHint")}
+              checked={trackingSettings.notifySecurity}
+              onChange={(notifySecurity) => updateTracking({ notifySecurity })}
+            />
 
-          <ToggleRow
-            title={t("settingsNotifyUpdates")}
-            description={t("settingsNotifyUpdatesHint")}
-            checked={trackingSettings.notifyUpdates}
-            onChange={(notifyUpdates) => updateTracking({ notifyUpdates })}
-          />
+            <ToggleRow
+              title={t("settingsNotifyUpdates")}
+              description={t("settingsNotifyUpdatesHint")}
+              checked={trackingSettings.notifyUpdates}
+              onChange={(notifyUpdates) => updateTracking({ notifyUpdates })}
+            />
 
-          <ToggleRow
-            title={t("settingsRespectPowerSaver")}
-            description={t("settingsRespectPowerSaverHint")}
-            checked={trackingSettings.respectPowerSaver}
-            onChange={(respectPowerSaver) => updateTracking({ respectPowerSaver })}
-          />
+            <ToggleRow
+              title={t("settingsRespectPowerSaver")}
+              description={t("settingsRespectPowerSaverHint")}
+              checked={trackingSettings.respectPowerSaver}
+              onChange={(respectPowerSaver) => updateTracking({ respectPowerSaver })}
+            />
+          </SettingsGroup>
 
           <Card className="p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-1">
-                <p className="text-sm font-medium text-white">{t("trackingStatusTitle")}</p>
-                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+              <div className="space-y-1.5">
+                <p className="text-[13px] font-semibold text-ink">{t("trackingStatusTitle")}</p>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-ink-secondary">
                   {envStatus && (
                     <Badge tone={envStatus.online ? "green" : "amber"}>
                       {envStatus.online ? (
@@ -492,7 +549,7 @@ export function SettingsView({
                       {envStatus.powerSaver ? t("envPowerSaver") : t("envOnBattery")}
                     </Badge>
                   )}
-                  <span className="inline-flex items-center gap-1">
+                  <span className="inline-flex items-center gap-1 font-mono text-[11px] text-ink-muted tabular-nums">
                     <Clock size={12} />
                     {scanState?.lastSuccessfulScanAt
                       ? t(
@@ -514,32 +571,75 @@ export function SettingsView({
                   <p className="text-xs text-amber-300">{t("lastScanDeferredPower")}</p>
                 )}
               </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="ghost"
-                  className="!px-3 !py-1.5 text-xs"
-                  disabled={upgrading}
-                  onClick={() => {
-                    void refreshEnvironment?.();
-                    void runTrackedScan?.(false);
-                  }}
-                >
-                  <RefreshCw size={13} /> {t("checkNow")}
-                </Button>
-              </div>
+              <Button
+                variant="subtle"
+                className="!px-3 !py-1.5 text-xs"
+                disabled={upgrading}
+                onClick={() => {
+                  void refreshEnvironment?.();
+                  void runTrackedScan?.(false);
+                }}
+              >
+                <RefreshCw size={13} /> {t("checkNow")}
+              </Button>
             </div>
           </Card>
         </div>
       )}
 
       {tab === "appearance" && (
-        <div className="space-y-3">
+        <div className="space-y-4">
           <Card className="p-4">
             <div className="mb-3">
-              <p className="text-sm font-medium text-white">{t("settingsDensity")}</p>
-              <p className="mt-1 text-xs text-slate-400">{t("settingsDensityHint")}</p>
+              <p className="text-[13px] font-semibold text-ink">{t("settingsTheme")}</p>
+              <p className="mt-0.5 text-xs text-ink-muted">{t("settingsThemeHint")}</p>
             </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {THEME_OPTIONS.map((option) => {
+                const selected = uiPrefs.theme === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => handleThemeChange(option.value)}
+                    className={cx(
+                      "flex cursor-pointer items-start justify-between gap-3 rounded-control border p-3 text-left transition-colors",
+                      selected
+                        ? "border-accent-border bg-accent-soft text-ink"
+                        : "border-edge bg-canvas text-ink-secondary hover:border-edge-strong hover:text-ink",
+                    )}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex items-center gap-1" aria-hidden="true">
+                          {option.swatches.map((hex, idx) => (
+                            <span
+                              key={idx}
+                              className="h-3.5 w-3.5 rounded-xs border border-white/20"
+                              style={{ backgroundColor: hex }}
+                            />
+                          ))}
+                        </span>
+                        <span className="text-[13px] font-medium text-ink">
+                          {t(option.titleKey)}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-xs text-ink-muted">{t(option.descKey)}</p>
+                    </div>
+                    {selected && <Check size={15} className="mt-0.5 shrink-0 text-accent-text" />}
+                  </button>
+                );
+              })}
+            </div>
+          </Card>
+
+          <Card className="p-4">
+            <div className="mb-3">
+              <p className="text-[13px] font-semibold text-ink">{t("settingsDensity")}</p>
+              <p className="mt-0.5 text-xs text-ink-muted">{t("settingsDensityHint")}</p>
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               {(
                 [
                   {
@@ -562,55 +662,57 @@ export function SettingsView({
                     aria-pressed={selected}
                     onClick={() => handleDensityChange(option.value)}
                     className={cx(
-                      "cursor-pointer rounded-xl border p-3.5 text-left transition-colors",
+                      "cursor-pointer rounded-control border p-3 text-left transition-colors",
                       selected
-                        ? "border-indigo-500/70 bg-indigo-500/15 text-white"
-                        : "border-slate-800 bg-slate-900/60 text-slate-300 hover:border-slate-700",
+                        ? "border-accent-border bg-accent-soft text-ink"
+                        : "border-edge bg-canvas text-ink-secondary hover:border-edge-strong hover:text-ink",
                     )}
                   >
-                    <p className="text-sm font-medium">{option.title}</p>
-                    <p className="mt-1 text-xs text-slate-400">{option.desc}</p>
+                    <p className="text-[13px] font-medium text-ink">{option.title}</p>
+                    <p className="mt-1 text-xs text-ink-muted">{option.desc}</p>
                   </button>
                 );
               })}
             </div>
           </Card>
 
-          <ToggleRow
-            title={t("settingsShowSidebarBadges")}
-            description={t("settingsShowSidebarBadgesHint")}
-            checked={uiPrefs.showSidebarBadges}
-            onChange={(showSidebarBadges) =>
-              onUpdateUiPrefs((prev) => ({ ...prev, showSidebarBadges }))
-            }
-          />
+          <SettingsGroup title={t("settingsGroupInterface")}>
+            <ToggleRow
+              title={t("settingsShowSidebarBadges")}
+              description={t("settingsShowSidebarBadgesHint")}
+              checked={uiPrefs.showSidebarBadges}
+              onChange={(showSidebarBadges) =>
+                onUpdateUiPrefs((prev) => ({ ...prev, showSidebarBadges }))
+              }
+            />
 
-          <ToggleRow
-            title={t("settingsShowSidebarSystemCard")}
-            description={t("settingsShowSidebarSystemCardHint")}
-            checked={uiPrefs.showSystemCardInSidebar}
-            onChange={(showSystemCardInSidebar) =>
-              onUpdateUiPrefs((prev) => ({ ...prev, showSystemCardInSidebar }))
-            }
-          />
+            <ToggleRow
+              title={t("settingsShowSidebarSystemCard")}
+              description={t("settingsShowSidebarSystemCardHint")}
+              checked={uiPrefs.showSystemCardInSidebar}
+              onChange={(showSystemCardInSidebar) =>
+                onUpdateUiPrefs((prev) => ({ ...prev, showSystemCardInSidebar }))
+              }
+            />
+          </SettingsGroup>
         </div>
       )}
 
       {tab === "dashboard" && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs text-slate-400">{t("settingsDashboardHint")}</p>
+            <p className="text-xs text-ink-muted">{t("settingsDashboardHint")}</p>
             <div className="flex items-center gap-2">
               <Button
                 variant="ghost"
-                className="!px-3 !py-1.5 text-xs"
+                className="!px-2.5 !py-1 text-xs"
                 onClick={() => handleSetAllDashboardSections(true)}
               >
                 {t("settingsShowAll")}
               </Button>
               <Button
                 variant="ghost"
-                className="!px-3 !py-1.5 text-xs"
+                className="!px-2.5 !py-1 text-xs"
                 onClick={() => handleSetAllDashboardSections(false)}
               >
                 {t("settingsHideAll")}
@@ -618,10 +720,7 @@ export function SettingsView({
             </div>
           </div>
 
-          <div className="space-y-2.5">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              {t("settingsDashboardCardsGroup")}
-            </h2>
+          <SettingsGroup title={t("settingsDashboardCardsGroup")}>
             {cardOptions.map((opt) => (
               <ToggleRow
                 key={opt.id}
@@ -631,12 +730,9 @@ export function SettingsView({
                 onChange={(checked) => handleToggleDashboardSection(opt.id, checked)}
               />
             ))}
-          </div>
+          </SettingsGroup>
 
-          <div className="space-y-2.5">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              {t("settingsDashboardSectionsGroup")}
-            </h2>
+          <SettingsGroup title={t("settingsDashboardSectionsGroup")}>
             {sectionOptions.map((opt) => (
               <ToggleRow
                 key={opt.id}
@@ -646,40 +742,42 @@ export function SettingsView({
                 onChange={(checked) => handleToggleDashboardSection(opt.id, checked)}
               />
             ))}
-          </div>
+          </SettingsGroup>
         </div>
       )}
 
       {tab === "sidebar" && (
         <div className="space-y-3">
-          <p className="text-xs text-slate-400">{t("settingsSidebarHint")}</p>
-          {allPlatformTabs.map((id) => {
-            const locked = isLockedSidebarView(id);
-            const devDisabled = id === "developer" && !developerEnabled;
-            const visible = isSidebarViewVisible(id, uiPrefs, developerEnabled);
-            return (
-              <ToggleRow
-                key={id}
-                title={viewLabel(id)}
-                description={
-                  devDisabled ? t("settingsSidebarDeveloperDisabledHint") : undefined
-                }
-                checked={visible}
-                disabled={locked || devDisabled}
-                badge={
-                  locked ? (
-                    <Badge tone="default">
-                      <Lock size={10} className="mr-1" />
-                      {t("settingsSidebarLocked")}
-                    </Badge>
-                  ) : id === "developer" ? (
-                    <Badge tone="amber">{t("betaBadge")}</Badge>
-                  ) : undefined
-                }
-                onChange={(checked) => handleToggleSidebarView(id, checked)}
-              />
-            );
-          })}
+          <p className="text-xs text-ink-muted">{t("settingsSidebarHint")}</p>
+          <SettingsGroup>
+            {allPlatformTabs.map((id) => {
+              const locked = isLockedSidebarView(id);
+              const devDisabled = id === "developer" && !developerEnabled;
+              const visible = isSidebarViewVisible(id, uiPrefs, developerEnabled);
+              return (
+                <ToggleRow
+                  key={id}
+                  title={viewLabel(id)}
+                  description={
+                    devDisabled ? t("settingsSidebarDeveloperDisabledHint") : undefined
+                  }
+                  checked={visible}
+                  disabled={locked || devDisabled}
+                  badge={
+                    locked ? (
+                      <Badge tone="default">
+                        <Lock size={10} className="mr-1" />
+                        {t("settingsSidebarLocked")}
+                      </Badge>
+                    ) : id === "developer" ? (
+                      <Badge tone="amber">{t("betaBadge")}</Badge>
+                    ) : undefined
+                  }
+                  onChange={(checked) => handleToggleSidebarView(id, checked)}
+                />
+              );
+            })}
+          </SettingsGroup>
         </div>
       )}
     </section>
