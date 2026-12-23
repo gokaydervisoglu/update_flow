@@ -10,7 +10,7 @@ Bu talimatı çağıran kullanıcı elle kontrolü bitirmiştir; push, `main` he
    - Gerçek Windows / Linux masaüstü kabulü yapılmadıysa bunu açıkça raporlayın; gizlemeyin.
 4. **Kayıtlar ve sürüm hazırlığı.**
    - İlgili GitHub issue, etiket ve belgeler (`ROADMAP.md`, `docs/`, `README.md`, `README.tr.md`) güncel olmalı.
-   - Sürüm yayını yapılacaksa `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` sürümleri ve `src/lib/changelog.ts` / `src/i18n/releases.*.json` sürüm notlarının tutarlı olduğunu doğrulayın.
+   - Sürüm yayını yapılacaksa `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock` sürümleri ve `src/lib/changelog.ts` / `src/i18n/releases.en.json` sürüm notlarının tutarlı olduğunu doğrulayın.
 5. **PR.** Dal `origin/main`'in gerisindeyse güncelleyin. Push edin ve ilgili issue'ya bağlı `main` hedefli PR açın.
 6. **CI.** `.github/workflows/build.yml` altındaki `Frontend (typecheck + build)` ve `Rust tests (windows-latest, ubuntu-22.04)` kontrolleri yeşil olmalı. Düşerse nedenini bulup düzeltin; nedenini bilmeden yeniden çalıştırmayın.
 7. **Merge ve release doğrulaması.**
