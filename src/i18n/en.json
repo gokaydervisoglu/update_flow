@@ -585,5 +585,9 @@
   "toggleDetails": "Toggle details",
   "installedShort": "Installed",
   "secureInstalledShort": "Secure · Installed",
+  "changeMajor": "Major update",
+  "changeMinor": "Minor update",
+  "changePatch": "Patch",
+  "changeBreakingRisk": "Breaking risk",
   "riskyChangeHint": "Pre-1.0 (0.x) or major updates may introduce breaking changes; excluded from batch updates and require separate confirmation."
 }

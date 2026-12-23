@@ -585,5 +585,9 @@
   "toggleDetails": "Ayrıntıları aç / kapat",
   "installedShort": "Kurulu",
   "secureInstalledShort": "Güvenli · Kurulu",
-  "riskyChangeHint": "1.0 öncesi (0.x) veya ana sürüm (Major) geçişleri uyumsuzluk getirebilir; toplu güncellenmez, ayrı onay ister."
+  "changeMajor": "Ana sürüm",
+  "changeMinor": "Ara sürüm",
+  "changePatch": "Düzeltme",
+  "changeBreakingRisk": "Uyumluluk riski",
+  "riskyChangeHint": "1.0 öncesi (0.x) veya ana sürüm geçişleri uyumsuzluk getirebilir; toplu güncellenmez, ayrı onay ister."
 }

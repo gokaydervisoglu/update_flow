@@ -53,6 +53,24 @@ function status(row: DeveloperItem) {
   return row.checked ? "upToDate" : "trackedOnly";
 }
 
+function formatChange(change: string): string {
+  switch (change) {
+    case "Major":
+      return t("changeMajor");
+    case "Minor":
+      return t("changeMinor");
+    case "Patch":
+      return t("changePatch");
+    case "Minor · 0.x riskli":
+    case "Minor · 0.x risk":
+    case "Uyumluluk riski":
+    case "Breaking risk":
+      return t("changeBreakingRisk");
+    default:
+      return change;
+  }
+}
+
 export function DeveloperToolsView() {
   const {
     developer,
@@ -240,7 +258,7 @@ export function DeveloperToolsView() {
                 {r.nodeAction === "setDefault"
                   ? t("switchWarning")
                   : r.single && t("separateApproval")}
-                {r.change} {!r.nodeAction && r.note}
+                {formatChange(r.change)} {!r.nodeAction && r.note}
               </p>
               <Preview row={r} />
             </div>
@@ -373,8 +391,10 @@ export function DeveloperToolsView() {
                           {r.target || "—"}
                         </div>
                         {!r.targetInstalled && r.change && (
-                          <span title={r.single ? t("riskyChangeHint") : undefined} className="inline-block mt-1">
-                            <Badge tone={r.single ? "amber" : "violet"}>{r.change}</Badge>
+                          <span title={r.single ? t("riskyChangeHint") : undefined} className="mt-1 inline-block">
+                            <Badge tone={r.single ? "amber" : "violet"}>
+                              {formatChange(r.change)}
+                            </Badge>
                           </span>
                         )}
                       </td>
