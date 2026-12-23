@@ -28,7 +28,7 @@ export function NodeRemoval({ row, busy }: { row: DeveloperItem; busy: boolean }
       <div className="space-y-2">
         <Button
           variant="ghost"
-          className="!border-rose-500/35 !px-2.5 !py-1 text-xs !text-rose-300 hover:!bg-rose-500/12"
+          className="!border-danger-border !px-2.5 !py-1 text-xs !text-danger hover:!bg-danger-bg"
           busy={loading}
           disabled={busy}
           onClick={inspect}
@@ -36,18 +36,18 @@ export function NodeRemoval({ row, busy }: { row: DeveloperItem; busy: boolean }
           {t("removeOld")}
         </Button>
         {error && (
-          <p role="alert" className="text-amber-300">
+          <p role="alert" className="text-warn">
             {error}
           </p>
         )}
       </div>
     );
   return (
-    <div className="space-y-3 rounded-card border border-rose-500/35 bg-rose-500/8 p-4">
-      <h3 className="font-semibold text-rose-200">{t("removeTitle", row.current)}</h3>
+    <div className="space-y-3 rounded-card border border-danger-border bg-danger-bg p-4">
+      <h3 className="font-semibold text-danger-text">{t("removeTitle", row.current)}</h3>
       <p className="text-ink-secondary">{t("removeImpact", row.current, row.target)}</p>
       <p className="text-ink-muted">{t("removeScope")}</p>
-      {review.note && <p className="whitespace-pre-line text-amber-300">{review.note}</p>}
+      {review.note && <p className="whitespace-pre-line text-warn">{review.note}</p>}
       {review.command ? (
         <label className="block text-ink">
           {t("typeVersion", row.current)}
@@ -59,7 +59,7 @@ export function NodeRemoval({ row, busy }: { row: DeveloperItem; busy: boolean }
           />
         </label>
       ) : (
-        <p role="alert" className="font-medium text-rose-300">
+        <p role="alert" className="font-medium text-danger">
           {t("removeBlocked")}
         </p>
       )}

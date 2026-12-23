@@ -148,7 +148,7 @@ export function Sidebar({
         <Icon size={15} className={cx("shrink-0", active ? "text-accent-text" : "text-ink-muted")} />
         <span className="flex-1 truncate text-left">{label}</span>
         {id === "developer" && (
-          <span className="rounded-badge border border-amber-500/30 bg-amber-500/12 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-amber-300">
+          <span className="rounded-badge border border-warn-border bg-warn-bg px-1.5 py-0.5 text-[10px] font-semibold leading-none text-warn">
             {t("betaBadge")}
           </span>
         )}

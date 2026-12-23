@@ -83,7 +83,7 @@ export function ManualCommandButton({
         <Terminal size={14} /> {label ?? t("command")}
       </Button>
       {open && (
-        <div className="absolute right-0 top-full z-30 mt-2 w-96 rounded-card border border-edge-strong bg-surface-2 p-3 shadow-2xl shadow-black/70">
+        <div className="absolute right-0 top-full z-30 mt-2 w-96 rounded-card border border-edge-strong bg-surface-2 p-3 shadow-[0_12px_32px_var(--uf-shadow)]">
           <code className="block select-text break-all rounded-control border border-edge bg-canvas px-3 py-2 font-mono text-xs leading-5 text-ink">
             {command}
           </code>
@@ -155,7 +155,7 @@ export function ManualCommandPanel({
             className="!px-3 !py-1.5 text-xs"
             onClick={() => void copy(command)}
           >
-            {copied ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
+            {copied ? <Check size={13} className="text-ok" /> : <Copy size={13} />}
             {copied ? t("copied") : t("copy")}
           </Button>
         </span>
@@ -180,8 +180,8 @@ export function CopyCommandIcon({ source, name }: { source: ManualSource; name: 
       title={t("copyTerminalCommand")}
       className="inline-flex cursor-pointer items-center gap-1 rounded-control px-1.5 py-1 text-ink-muted transition-colors hover:bg-surface-2 hover:text-accent-text"
     >
-      {copied ? <Check size={14} className="text-emerald-400" /> : <Terminal size={14} />}
-      {copied && <span className="text-xs text-emerald-400">{t("copied")}</span>}
+      {copied ? <Check size={14} className="text-ok" /> : <Terminal size={14} />}
+      {copied && <span className="text-xs text-ok">{t("copied")}</span>}
     </button>
   );
 }

@@ -19,13 +19,13 @@ export function SkipModal({ onClose }: { onClose: () => void }) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="skip-modal-title"
-        className="w-full max-w-lg rounded-card border border-edge-strong bg-surface-2 shadow-2xl shadow-black/80"
+        className="w-full max-w-lg rounded-card border border-edge-strong bg-surface-2 shadow-[0_20px_48px_var(--uf-shadow)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Başlık */}
         <div className="flex items-center justify-between border-b border-edge px-5 py-3.5">
           <div className="flex items-center gap-2">
-            <Ban size={16} className="text-amber-400" />
+            <Ban size={16} className="text-warn" />
             <h2 id="skip-modal-title" className="text-sm font-semibold text-ink">
               {t("skippedPackages")}
             </h2>
@@ -44,7 +44,7 @@ export function SkipModal({ onClose }: { onClose: () => void }) {
         {/* İçerik */}
         <div className="max-h-96 overflow-y-auto p-4">
           {platform === "linux" && (
-            <p className="mb-3 rounded-control border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+            <p className="mb-3 rounded-control border border-warn-border bg-warn-bg px-3 py-2 text-xs text-warn-text">
               {t("updateflowHidesSkippedPackagesAptDependencies")}
             </p>
           )}
@@ -62,8 +62,8 @@ export function SkipModal({ onClose }: { onClose: () => void }) {
                       <span
                         className={
                           entry.reason === "auto-failed"
-                            ? "h-1.5 w-1.5 shrink-0 rounded-full bg-rose-500"
-                            : "h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
+                            ? "h-1.5 w-1.5 shrink-0 rounded-full bg-danger"
+                            : "h-1.5 w-1.5 shrink-0 rounded-full bg-warn"
                         }
                       />
                       <p className="truncate text-[13px] font-medium text-ink">{entry.name}</p>

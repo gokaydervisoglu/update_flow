@@ -53,7 +53,7 @@ export function LinuxNotice({ aptDetails = false }: { aptDetails?: boolean }) {
   )
     return null;
   return (
-    <Card className="space-y-2 border-amber-500/30 border-l-2 border-l-amber-400 p-4 text-[13px] text-ink-secondary">
+    <Card className="space-y-2 border-warn-border border-l-2 border-l-warn bg-warn-bg p-4 text-[13px] text-ink-secondary">
       {skipError && (
         <div>
           {t("couldNotVerifyTheSkipList")} {skipError}{" "}
@@ -67,7 +67,7 @@ export function LinuxNotice({ aptDetails = false }: { aptDetails?: boolean }) {
       {healthError && <p>{t("systemCheckFailedRescanThePackages")}</p>}
       {linuxHealth?.auditPending && !linuxHealth.sessionActive && (
         <div>
-          <p className="font-semibold text-amber-300">{t("thePackageDatabaseNeedsAttention")}</p>
+          <p className="font-semibold text-warn-text">{t("thePackageDatabaseNeedsAttention")}</p>
           <p className="mt-1">
             {t("reviewTheReadonlyCheckBelowIf")}{" "}
             <code className="select-text rounded-badge bg-surface-2 px-1.5 py-0.5 font-mono text-xs text-ink">
@@ -79,7 +79,7 @@ export function LinuxNotice({ aptDetails = false }: { aptDetails?: boolean }) {
         </div>
       )}
       {linuxHealth?.rebootRequired && (
-        <p className="font-medium text-amber-300">{t("aRestartIsRequiredSaveYour")}</p>
+        <p className="font-medium text-warn-text">{t("aRestartIsRequiredSaveYour")}</p>
       )}
       {mismatch && !left.length && (
         <div>
@@ -89,13 +89,13 @@ export function LinuxNotice({ aptDetails = false }: { aptDetails?: boolean }) {
       )}
       {left.length > 0 && (
         <div>
-          <p className="font-semibold text-amber-300">
+          <p className="font-semibold text-warn-text">
             {t("remainingPackages")}
             {left.length})
           </p>
           <p className="mt-0.5 break-words font-mono text-xs text-ink">{left.map((p) => p.name).join(", ")}</p>
           {security > 0 && (
-            <p className="mt-1 text-rose-300">{t("securityUpdatesStillPending", security)}</p>
+            <p className="mt-1 text-danger">{t("securityUpdatesStillPending", security)}</p>
           )}
           <p className="mt-1">{t("dependenciesHeldPackagesOrPhasedReleases")}</p>
           <Diagnostic command="apt-get --simulate --no-remove --no-install-recommends --with-new-pkgs upgrade" />

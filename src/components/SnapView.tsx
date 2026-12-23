@@ -117,12 +117,12 @@ export function SnapView() {
       </div>
 
       {snapError && (
-        <Card className="border-rose-500/30 border-l-2 border-l-rose-400 p-4">
-          <div className="flex items-start gap-3 text-[13px] text-rose-300">
-            <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+        <Card className="border-danger-border border-l-2 border-l-danger bg-danger-bg p-4">
+          <div className="flex items-start gap-3 text-[13px] text-danger-text">
+            <AlertTriangle size={16} className="mt-0.5 shrink-0 text-danger" />
             <div>
               <p className="font-semibold">{t("couldNotStartSnap")}</p>
-              <p className="mt-1 text-xs text-rose-300/80">{snapError}</p>
+              <p className="mt-1 text-xs text-danger-text/85">{snapError}</p>
             </div>
           </div>
         </Card>
@@ -185,7 +185,7 @@ export function SnapView() {
                     <td className="px-2 py-2.5">
                       <Badge tone="violet">{p.publisher}</Badge>
                     </td>
-                    <td className="px-2 py-2.5 font-mono text-xs font-medium text-emerald-400 tabular-nums">
+                    <td className="px-2 py-2.5 font-mono text-xs font-medium text-ok tabular-nums">
                       {p.available}
                     </td>
                     <td className="px-4 py-2.5 text-right">

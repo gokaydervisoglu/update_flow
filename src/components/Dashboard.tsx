@@ -38,14 +38,14 @@ function StatCard({
   tone: CardTone;
   onClick?: () => void;
 }) {
-  // "error" tonu: başarısız tarama — üst kırmızı şerit ve gül değer (D5.2).
+  // "error" tonu: başarısız tarama — üst tehlike şeridi ve tehlike değer rengi (D5.2).
   const topBar =
     tone === "error"
-      ? "border-t-2 border-t-rose-500"
+      ? "border-t-2 border-t-danger"
       : tone === "warn"
-        ? "border-t-2 border-t-amber-500"
+        ? "border-t-2 border-t-warn"
         : tone === "ok"
-          ? "border-t-2 border-t-emerald-500"
+          ? "border-t-2 border-t-ok"
           : "";
   return (
     <Card
@@ -68,7 +68,7 @@ function StatCard({
         <p
           className={cx(
             "text-2xl font-semibold tracking-[-0.02em] tabular-nums",
-            tone === "error" ? "text-rose-300" : "text-ink",
+            tone === "error" ? "text-danger" : "text-ink",
           )}
         >
           {value}
@@ -119,7 +119,7 @@ export function Dashboard({
     );
   }
 
-  // ─── Windows (v0.2.0: paket bazlı canlı durum + iptal) ─────────────────────
+  // ─── Windows (sade durum özeti — tek tek paket listesi yok) ───────────────
   const runningId = Object.entries(pkgRun).find(([, st]) => st.status === "running")?.[0];
   const runningPct = runningId ? pkgRun[runningId]?.percent : undefined;
 
@@ -134,7 +134,7 @@ export function Dashboard({
   const nvidia = gpus.find((g) => /nvidia/i.test(g.name));
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-edge pb-4">
         <div className="min-w-0">
           <h1 className="text-lg font-semibold tracking-[-0.015em] text-ink">
@@ -166,10 +166,10 @@ export function Dashboard({
             )}
           </div>
           {trackingScanState?.lastStatus === "skipped-offline" && (
-            <p className="mt-1 text-xs text-amber-300">{t("lastScanSkippedOffline")}</p>
+            <p className="mt-1 text-xs text-warn">{t("lastScanSkippedOffline")}</p>
           )}
           {trackingScanState?.lastStatus === "deferred-power" && (
-            <p className="mt-1 text-xs text-amber-300">{t("lastScanDeferredPower")}</p>
+            <p className="mt-1 text-xs text-warn">{t("lastScanDeferredPower")}</p>
           )}
         </div>
         <div className="flex items-center gap-2.5">
@@ -275,44 +275,10 @@ export function Dashboard({
         </div>
       )}
 
-      {visible.pendingWinget && winget && winget.length > 0 && (
-        <Card>
-          <div className="flex items-center justify-between border-b border-edge px-4 py-3">
-            <h2 className="text-[13px] font-semibold text-ink">{t("pendingAppUpdates")}</h2>
-            <Button
-              variant="ghost"
-              className="!px-2.5 !py-1 text-xs"
-              onClick={() => onNavigate("winget")}
-            >
-              {t("viewAll")} <ArrowRight size={12} />
-            </Button>
-          </div>
-          <ul className="divide-y divide-edge">
-            {winget.slice(0, 5).map((p) => (
-              <li
-                key={p.id}
-                className="flex items-center justify-between gap-4 px-4 py-2.5 transition-colors hover:bg-surface-hover"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-[13px] font-medium text-ink">{p.name}</p>
-                  <p className="truncate font-mono text-[11px] text-ink-muted">{p.id}</p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5 font-mono text-xs tabular-nums">
-                  <span className="text-ink-muted">{p.version}</span>
-                  <span className="text-ink-muted">→</span>
-                  <span className="font-medium text-emerald-400">{p.available}</span>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-
       {!visible.lastRun &&
         !visible.cardWinget &&
         !visible.cardWindowsUpdate &&
-        !visible.cardGpu &&
-        !visible.pendingWinget && (
+        !visible.cardGpu && (
           <Card className="flex flex-wrap items-center justify-between gap-3 p-5 text-sm">
             <div>
               <p className="font-medium text-ink">{t("dashboardAllHiddenTitle")}</p>
@@ -331,7 +297,7 @@ export function Dashboard({
   );
 }
 
-// ─── Linux Dashboard ─────────────────────────────────────────────────────────
+// ─── Linux Dashboard (sade durum özeti — tek tek paket listesi yok) ──────────
 
 function LinuxDashboard({
   onNavigate,
@@ -395,10 +361,10 @@ function LinuxDashboard({
             : "";
   const head = summary.fresh && problem ? { fresh: false, text: problem } : summary;
   const showDevBanner = developerEnabled && sections.developerBanner;
-  const bothSecondary = sections.linuxSourcesBanner && showDevBanner;
+  const hasSecondary = sections.linuxSourcesBanner || showDevBanner;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-edge pb-4">
         <div className="min-w-0">
           <h1 className="text-lg font-semibold tracking-[-0.015em] text-ink">
@@ -426,10 +392,10 @@ function LinuxDashboard({
             )}
           </div>
           {trackingScanState?.lastStatus === "skipped-offline" && (
-            <p className="mt-1 text-xs text-amber-300">{t("lastScanSkippedOffline")}</p>
+            <p className="mt-1 text-xs text-warn">{t("lastScanSkippedOffline")}</p>
           )}
           {trackingScanState?.lastStatus === "deferred-power" && (
-            <p className="mt-1 text-xs text-amber-300">{t("lastScanDeferredPower")}</p>
+            <p className="mt-1 text-xs text-warn">{t("lastScanDeferredPower")}</p>
           )}
         </div>
         <div className="flex items-center gap-2.5">
@@ -455,16 +421,27 @@ function LinuxDashboard({
         </div>
       </div>
 
-      {/* Güvenlik özeti — bekleyen security update varsa öne çıkar */}
+      {/* Güvenlik özeti — yalnızca güvenlik güncellemesi varsa kompakt uyarı */}
       {sections.securityAlert && secCount > 0 && !aptLoading && (
-        <div className="flex items-center gap-3 rounded-card border border-rose-500/30 border-l-2 border-l-rose-400 bg-rose-500/10 px-4 py-3">
-          <ShieldAlert size={18} className="shrink-0 text-rose-400" />
-          <div className="min-w-0 flex-1 text-[13px]">
-            <p className="font-semibold text-rose-200">{t("pendingSecurityUpdates", secCount)}</p>
-            <p className="mt-0.5 text-xs text-rose-300/80">
-              {t("weRecommendInstallingSecurityUpdatesFirst")}
-            </p>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-danger-border border-l-2 border-l-danger bg-danger-bg px-4 py-3">
+          <div className="flex items-center gap-3">
+            <ShieldAlert size={17} className="shrink-0 text-danger" />
+            <div className="text-[13px]">
+              <p className="font-semibold text-danger-text">
+                {t("pendingSecurityUpdates", secCount)}
+              </p>
+              <p className="mt-0.5 text-xs text-danger-text/80">
+                {t("weRecommendInstallingSecurityUpdatesFirst")}
+              </p>
+            </div>
           </div>
+          <Button
+            variant="ghost"
+            className="!border-danger-border !px-2.5 !py-1 text-xs !text-danger-text hover:!bg-surface"
+            onClick={() => onNavigate("apt")}
+          >
+            {t("systemPackages")} <ArrowRight size={12} />
+          </Button>
         </div>
       )}
 
@@ -505,18 +482,21 @@ function LinuxDashboard({
 
       <LinuxNotice />
 
-      {(sections.linuxSourcesBanner || showDevBanner) && (
-        <div className={cx("grid grid-cols-1 gap-3", bothSecondary && "sm:grid-cols-2")}>
-          {sections.linuxSourcesBanner && (
-            <button
-              type="button"
-              onClick={() => onNavigate("linux-sources")}
-              className="group flex cursor-pointer items-center justify-between gap-3 rounded-card border border-edge bg-surface px-4 py-3 text-left transition-colors hover:border-edge-strong hover:bg-surface-hover"
-            >
-              <div className="flex min-w-0 items-center gap-2.5">
-                <Layers size={15} className="shrink-0 text-ink-muted" />
-                <div className="min-w-0">
-                  <p className="truncate text-[13px] font-medium text-ink">
+      {hasSecondary && (
+        <div className="space-y-2">
+          <h2 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+            {t("dashboardOtherSources")}
+          </h2>
+          <Card className="divide-y divide-edge overflow-hidden">
+            {sections.linuxSourcesBanner && (
+              <button
+                type="button"
+                onClick={() => onNavigate("linux-sources")}
+                className="group flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-hover"
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <Layers size={15} className="shrink-0 text-ink-muted" />
+                  <span className="truncate text-[13px] font-medium text-ink">
                     {t("linuxSourcesDashboardLabel")}{" "}
                     <span className="font-normal text-ink-secondary">
                       {linuxSourcesLoading
@@ -528,25 +508,23 @@ function LinuxDashboard({
                               linuxSources.items.filter((r) => r.status === "update").length,
                             ) + (linuxSources.errors.length ? " · " + t("incompleteScan") : "")}
                     </span>
-                  </p>
+                  </span>
                 </div>
-              </div>
-              <ArrowRight
-                size={14}
-                className="shrink-0 text-ink-muted transition-transform group-hover:translate-x-0.5 group-hover:text-ink"
-              />
-            </button>
-          )}
-          {showDevBanner && (
-            <button
-              type="button"
-              onClick={() => onNavigate("developer")}
-              className="group flex cursor-pointer items-center justify-between gap-3 rounded-card border border-edge bg-surface px-4 py-3 text-left transition-colors hover:border-edge-strong hover:bg-surface-hover"
-            >
-              <div className="flex min-w-0 items-center gap-2.5">
-                <Code2 size={15} className="shrink-0 text-ink-muted" />
-                <div className="min-w-0">
-                  <p className="truncate text-[13px] font-medium text-ink">
+                <ArrowRight
+                  size={14}
+                  className="shrink-0 text-ink-muted transition-transform group-hover:translate-x-0.5 group-hover:text-ink"
+                />
+              </button>
+            )}
+            {showDevBanner && (
+              <button
+                type="button"
+                onClick={() => onNavigate("developer")}
+                className="group flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-hover"
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <Code2 size={15} className="shrink-0 text-ink-muted" />
+                  <span className="truncate text-[13px] font-medium text-ink">
                     {t("developerTools")}{" "}
                     <span className="font-normal text-ink-secondary">
                       {developerLoading
@@ -560,87 +538,16 @@ function LinuxDashboard({
                               ).length,
                             ) + (developer.errors.length ? " · " + t("incompleteScan") : "")}
                     </span>
-                  </p>
+                  </span>
                 </div>
-              </div>
-              <ArrowRight
-                size={14}
-                className="shrink-0 text-ink-muted transition-transform group-hover:translate-x-0.5 group-hover:text-ink"
-              />
-            </button>
-          )}
+                <ArrowRight
+                  size={14}
+                  className="shrink-0 text-ink-muted transition-transform group-hover:translate-x-0.5 group-hover:text-ink"
+                />
+              </button>
+            )}
+          </Card>
         </div>
-      )}
-
-      {sections.pendingApps && linuxApps && linuxApps.length > 0 && (
-        <Card>
-          <div className="flex items-center justify-between border-b border-edge px-4 py-3">
-            <h2 className="text-[13px] font-semibold text-ink">{t("pendingAppUpdates")}</h2>
-            <Button
-              variant="ghost"
-              className="!px-2.5 !py-1 text-xs"
-              onClick={() => onNavigate("linux-apps")}
-            >
-              {t("viewAll")} <ArrowRight size={12} />
-            </Button>
-          </div>
-          <ul className="divide-y divide-edge">
-            {linuxApps.slice(0, 5).map((app) => (
-              <li
-                key={app.packageName}
-                className="flex items-center justify-between gap-4 px-4 py-2.5 transition-colors hover:bg-surface-hover"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-[13px] font-medium text-ink">{app.name}</p>
-                  <p className="truncate font-mono text-[11px] text-ink-muted">{app.packageName}</p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5 font-mono text-xs tabular-nums">
-                  <span className="text-ink-muted">{app.current || "—"}</span>
-                  <span className="text-ink-muted">→</span>
-                  <span className="font-medium text-emerald-400">{app.available}</span>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-
-      {sections.pendingSystem && apt && apt.length > 0 && (
-        <Card>
-          <div className="flex items-center justify-between border-b border-edge px-4 py-3">
-            <h2 className="text-[13px] font-semibold text-ink">{t("pendingSystemPackages")}</h2>
-            <Button
-              variant="ghost"
-              className="!px-2.5 !py-1 text-xs"
-              onClick={() => onNavigate("apt")}
-            >
-              {t("viewAll")} <ArrowRight size={12} />
-            </Button>
-          </div>
-          <ul className="divide-y divide-edge">
-            {apt
-              .slice()
-              .sort((a, b) => Number(b.security) - Number(a.security))
-              .slice(0, 5)
-              .map((p) => (
-                <li
-                  key={p.name}
-                  className="flex items-center justify-between gap-4 px-4 py-2.5 transition-colors hover:bg-surface-hover"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-[13px] font-medium text-ink">{p.name}</p>
-                    <p className="truncate font-mono text-[11px] text-ink-muted">{p.origin}</p>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2 font-mono text-xs tabular-nums">
-                    {p.security && <Badge tone="rose">{t("security")}</Badge>}
-                    <span className="text-ink-muted">{p.current || "—"}</span>
-                    <span className="text-ink-muted">→</span>
-                    <span className="font-medium text-emerald-400">{p.available}</span>
-                  </div>
-                </li>
-              ))}
-          </ul>
-        </Card>
       )}
 
       {!sections.securityAlert &&
@@ -648,9 +555,7 @@ function LinuxDashboard({
         !sections.cardApt &&
         !sections.cardSnap &&
         !sections.linuxSourcesBanner &&
-        (!developerEnabled || !sections.developerBanner) &&
-        !sections.pendingApps &&
-        !sections.pendingSystem && (
+        (!developerEnabled || !sections.developerBanner) && (
           <Card className="flex flex-wrap items-center justify-between gap-3 p-5 text-sm">
             <div>
               <p className="font-medium text-ink">{t("dashboardAllHiddenTitle")}</p>

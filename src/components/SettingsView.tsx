@@ -23,9 +23,10 @@ import {
   platformViews,
   visibleViewsForPlatform,
   type DashboardSectionId,
+  type UiAccent,
   type UiDensity,
   type UiPreferences,
-  type UiTheme,
+  type UiSurface,
 } from "../lib/uiPreferences";
 import { useStore } from "../store";
 import type { ViewId } from "../types";
@@ -36,35 +37,72 @@ type SettingsTab = "general" | "tracking" | "appearance" | "dashboard" | "sideba
 const SWITCH_CLS =
   "h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full bg-edge-strong p-0.5 transition-colors before:block before:h-4 before:w-4 before:rounded-full before:bg-ink-secondary before:transition-transform checked:bg-accent checked:before:translate-x-4 checked:before:bg-accent-fg disabled:cursor-not-allowed disabled:opacity-50";
 
-const THEME_OPTIONS: readonly {
-  value: UiTheme;
-  titleKey: "themePurple" | "themeObsidian" | "themeSteel" | "themeOled";
-  descKey: "themePurpleDesc" | "themeObsidianDesc" | "themeSteelDesc" | "themeOledDesc";
-  swatches: readonly [string, string, string];
+const SURFACE_OPTIONS: readonly {
+  value: UiSurface;
+  titleKey: "surfaceMidnight" | "surfaceCarbon" | "surfaceOled" | "surfaceLight";
+  descKey: "surfaceMidnightDesc" | "surfaceCarbonDesc" | "surfaceOledDesc" | "surfaceLightDesc";
+  swatch: readonly [string, string];
 }[] = [
   {
-    value: "purple",
-    titleKey: "themePurple",
-    descKey: "themePurpleDesc",
-    swatches: ["#08080b", "#101015", "#585be6"],
+    value: "midnight",
+    titleKey: "surfaceMidnight",
+    descKey: "surfaceMidnightDesc",
+    swatch: ["#060914", "#0d1324"],
   },
   {
-    value: "obsidian",
-    titleKey: "themeObsidian",
-    descKey: "themeObsidianDesc",
-    swatches: ["#09090b", "#111114", "#f4f4f5"],
-  },
-  {
-    value: "steel",
-    titleKey: "themeSteel",
-    descKey: "themeSteelDesc",
-    swatches: ["#08090c", "#101217", "#2563eb"],
+    value: "carbon",
+    titleKey: "surfaceCarbon",
+    descKey: "surfaceCarbonDesc",
+    swatch: ["#08080b", "#101015"],
   },
   {
     value: "oled",
-    titleKey: "themeOled",
-    descKey: "themeOledDesc",
-    swatches: ["#000000", "#0a0a0b", "#ffffff"],
+    titleKey: "surfaceOled",
+    descKey: "surfaceOledDesc",
+    swatch: ["#000000", "#0a0a0b"],
+  },
+  {
+    value: "light",
+    titleKey: "surfaceLight",
+    descKey: "surfaceLightDesc",
+    swatch: ["#f5f6f9", "#ffffff"],
+  },
+];
+
+const ACCENT_OPTIONS: readonly {
+  value: UiAccent;
+  titleKey: "accentIndigo" | "accentMono" | "accentSteel" | "accentViolet";
+  descKey: "accentIndigoDesc" | "accentMonoDesc" | "accentSteelDesc" | "accentVioletDesc";
+  darkColor: string;
+  lightColor: string;
+}[] = [
+  {
+    value: "indigo",
+    titleKey: "accentIndigo",
+    descKey: "accentIndigoDesc",
+    darkColor: "#585be6",
+    lightColor: "#4f46e5",
+  },
+  {
+    value: "mono",
+    titleKey: "accentMono",
+    descKey: "accentMonoDesc",
+    darkColor: "#f4f4f5",
+    lightColor: "#111827",
+  },
+  {
+    value: "steel",
+    titleKey: "accentSteel",
+    descKey: "accentSteelDesc",
+    darkColor: "#2563eb",
+    lightColor: "#1d4ed8",
+  },
+  {
+    value: "violet",
+    titleKey: "accentViolet",
+    descKey: "accentVioletDesc",
+    darkColor: "#7c3aed",
+    lightColor: "#6d28d9",
   },
 ];
 
@@ -184,12 +222,6 @@ function dashboardOptionsFor(platform: string): SectionOption[] {
         description: t("settingsSectionLastRunDesc"),
         group: "sections",
       },
-      {
-        id: "pendingWinget",
-        title: t("settingsSectionPendingApps"),
-        description: t("settingsSectionPendingAppsDesc"),
-        group: "sections",
-      },
     ];
   }
 
@@ -228,18 +260,6 @@ function dashboardOptionsFor(platform: string): SectionOption[] {
       id: "developerBanner",
       title: t("settingsSectionDeveloper"),
       description: t("settingsSectionDeveloperDesc"),
-      group: "sections",
-    },
-    {
-      id: "pendingApps",
-      title: t("settingsSectionPendingApps"),
-      description: t("settingsSectionPendingAppsDesc"),
-      group: "sections",
-    },
-    {
-      id: "pendingSystem",
-      title: t("settingsSectionPendingSystem"),
-      description: t("settingsSectionPendingSystemDesc"),
       group: "sections",
     },
   ];
@@ -326,8 +346,12 @@ export function SettingsView({
     });
   };
 
-  const handleThemeChange = (theme: UiTheme) => {
-    onUpdateUiPrefs((prev) => ({ ...prev, theme }));
+  const handleSurfaceChange = (surface: UiSurface) => {
+    onUpdateUiPrefs((prev) => ({ ...prev, surface }));
+  };
+
+  const handleAccentChange = (accent: UiAccent) => {
+    onUpdateUiPrefs((prev) => ({ ...prev, accent }));
   };
 
   const handleDensityChange = (density: UiDensity) => {
@@ -363,9 +387,9 @@ export function SettingsView({
       {resetNotice && (
         <div
           role="status"
-          className="flex items-center gap-2 rounded-card border border-emerald-500/30 border-l-2 border-l-emerald-400 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200"
+          className="flex items-center gap-2 rounded-card border border-ok-border border-l-2 border-l-ok bg-ok-bg px-4 py-2.5 text-xs text-ok"
         >
-          <CheckCircle2 size={14} className="shrink-0 text-emerald-400" />
+          <CheckCircle2 size={14} className="shrink-0" />
           <span>{t("settingsResetDone")}</span>
         </div>
       )}
@@ -560,15 +584,15 @@ export function SettingsView({
                   </span>
                 </div>
                 {scanState?.lastStatus === "failed" && (
-                  <p className="text-xs text-rose-300">
+                  <p className="text-xs text-danger">
                     {t("lastScanFailed", scanState.lastError || t("scanFailed"))}
                   </p>
                 )}
                 {scanState?.lastStatus === "skipped-offline" && (
-                  <p className="text-xs text-amber-300">{t("lastScanSkippedOffline")}</p>
+                  <p className="text-xs text-warn">{t("lastScanSkippedOffline")}</p>
                 )}
                 {scanState?.lastStatus === "deferred-power" && (
-                  <p className="text-xs text-amber-300">{t("lastScanDeferredPower")}</p>
+                  <p className="text-xs text-warn">{t("lastScanDeferredPower")}</p>
                 )}
               </div>
               <Button
@@ -589,48 +613,93 @@ export function SettingsView({
 
       {tab === "appearance" && (
         <div className="space-y-4">
-          <Card className="p-4">
-            <div className="mb-3">
-              <p className="text-[13px] font-semibold text-ink">{t("settingsTheme")}</p>
-              <p className="mt-0.5 text-xs text-ink-muted">{t("settingsThemeHint")}</p>
-            </div>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {THEME_OPTIONS.map((option) => {
-                const selected = uiPrefs.theme === option.value;
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => handleThemeChange(option.value)}
-                    className={cx(
-                      "flex cursor-pointer items-start justify-between gap-3 rounded-control border p-3 text-left transition-colors",
-                      selected
-                        ? "border-accent-border bg-accent-soft text-ink"
-                        : "border-edge bg-canvas text-ink-secondary hover:border-edge-strong hover:text-ink",
-                    )}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="inline-flex items-center gap-1" aria-hidden="true">
-                          {option.swatches.map((hex, idx) => (
-                            <span
-                              key={idx}
-                              className="h-3.5 w-3.5 rounded-xs border border-white/20"
-                              style={{ backgroundColor: hex }}
-                            />
-                          ))}
-                        </span>
-                        <span className="text-[13px] font-medium text-ink">
-                          {t(option.titleKey)}
-                        </span>
+          <Card className="divide-y divide-edge">
+            <div className="p-4">
+              <div className="mb-3">
+                <p className="text-[13px] font-semibold text-ink">{t("settingsSurface")}</p>
+                <p className="mt-0.5 text-xs text-ink-muted">{t("settingsSurfaceHint")}</p>
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                {SURFACE_OPTIONS.map((option) => {
+                  const selected = uiPrefs.surface === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => handleSurfaceChange(option.value)}
+                      className={cx(
+                        "flex cursor-pointer items-start justify-between gap-2 rounded-control border p-3 text-left transition-colors",
+                        selected
+                          ? "border-accent-border bg-accent-soft text-ink"
+                          : "border-edge bg-canvas text-ink-secondary hover:border-edge-strong hover:text-ink",
+                      )}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="inline-flex items-center gap-1" aria-hidden="true">
+                            {option.swatch.map((hex, idx) => (
+                              <span
+                                key={idx}
+                                className="h-3.5 w-3.5 rounded-xs border border-edge-strong"
+                                style={{ backgroundColor: hex }}
+                              />
+                            ))}
+                          </span>
+                          <span className="text-[13px] font-medium text-ink">
+                            {t(option.titleKey)}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-[11px] text-ink-muted">{t(option.descKey)}</p>
                       </div>
-                      <p className="mt-1.5 text-xs text-ink-muted">{t(option.descKey)}</p>
-                    </div>
-                    {selected && <Check size={15} className="mt-0.5 shrink-0 text-accent-text" />}
-                  </button>
-                );
-              })}
+                      {selected && <Check size={14} className="mt-0.5 shrink-0 text-accent-text" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="p-4">
+              <div className="mb-3">
+                <p className="text-[13px] font-semibold text-ink">{t("settingsAccent")}</p>
+                <p className="mt-0.5 text-xs text-ink-muted">{t("settingsAccentHint")}</p>
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                {ACCENT_OPTIONS.map((option) => {
+                  const selected = uiPrefs.accent === option.value;
+                  const swatchColor =
+                    uiPrefs.surface === "light" ? option.lightColor : option.darkColor;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => handleAccentChange(option.value)}
+                      className={cx(
+                        "flex cursor-pointer items-start justify-between gap-2 rounded-control border p-3 text-left transition-colors",
+                        selected
+                          ? "border-accent-border bg-accent-soft text-ink"
+                          : "border-edge bg-canvas text-ink-secondary hover:border-edge-strong hover:text-ink",
+                      )}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span
+                            aria-hidden="true"
+                            className="h-3.5 w-3.5 shrink-0 rounded-full border border-edge-strong"
+                            style={{ backgroundColor: swatchColor }}
+                          />
+                          <span className="text-[13px] font-medium text-ink">
+                            {t(option.titleKey)}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-[11px] text-ink-muted">{t(option.descKey)}</p>
+                      </div>
+                      {selected && <Check size={14} className="mt-0.5 shrink-0 text-accent-text" />}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </Card>
 

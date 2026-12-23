@@ -34,7 +34,7 @@ export function HistoryView() {
               variant="ghost"
               disabled={upgrading}
               onClick={() => void clearHistory?.()}
-              className="hover:!border-rose-500/35 hover:!text-rose-300"
+              className="hover:!border-danger-border hover:!text-danger"
             >
               <Trash2 size={14} /> {t("clearHistory")}
             </Button>
@@ -109,11 +109,11 @@ export function HistoryView() {
                   {(entry.fromVersion || entry.toVersion) && (
                     <p className="mt-1 font-mono text-xs text-ink-muted tabular-nums">
                       {entry.fromVersion || "—"} →{" "}
-                      <span className="text-emerald-400">{entry.toVersion || "—"}</span>
+                      <span className="text-ok">{entry.toVersion || "—"}</span>
                     </p>
                   )}
                   {entry.message && (
-                    <p className="mt-1 text-xs text-rose-300/85">{entry.message}</p>
+                    <p className="mt-1 text-xs text-danger">{entry.message}</p>
                   )}
                 </div>
                 <div className="flex items-center gap-1.5 font-mono text-[11px] text-ink-muted tabular-nums">

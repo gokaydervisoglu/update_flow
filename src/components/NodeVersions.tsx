@@ -33,7 +33,7 @@ export function NodeVersions({
     <Card className="divide-y divide-edge text-[13px]">
       <div className="flex flex-wrap items-center justify-between gap-4 p-4">
         <div className="flex items-center gap-3">
-          <div className="rounded-control border border-emerald-500/30 bg-emerald-500/12 p-2.5 text-emerald-400">
+          <div className="rounded-control border border-ok-border bg-ok-bg p-2.5 text-ok">
             <Code2 size={18} />
           </div>
           <div>
@@ -87,9 +87,9 @@ export function NodeVersions({
           </Button>
         </div>
         <p className="max-w-prose text-xs leading-5 text-ink-secondary">{t("nodeScope")}</p>
-        {!current && <p className="text-xs text-amber-300">{t("noDefault")}</p>}
+        {!current && <p className="text-xs text-warn">{t("noDefault")}</p>}
         {current && !switches.length && nodes.length > 1 && (
-          <p className="text-xs text-amber-300">{t("switchUnavailable")}</p>
+          <p className="text-xs text-warn">{t("switchUnavailable")}</p>
         )}
         {selected && (
           <p className="max-h-32 overflow-auto break-words rounded-control border border-edge bg-canvas p-3 text-xs leading-5 text-ink-secondary">

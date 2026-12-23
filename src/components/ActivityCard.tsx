@@ -28,10 +28,10 @@ export function ActivityCard() {
   const tone = live
     ? "text-accent-text"
     : state === "success"
-      ? "text-emerald-300"
+      ? "text-ok"
       : state === "failed"
-        ? "text-rose-300"
-        : "text-amber-300";
+        ? "text-danger"
+        : "text-warn";
   return (
     <Card className="p-4">
       <div role="status" className={cx("flex items-center gap-2.5 text-[13px] font-medium", tone)}>

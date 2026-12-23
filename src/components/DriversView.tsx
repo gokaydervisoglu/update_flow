@@ -52,7 +52,7 @@ export function DriversView() {
       />
 
       {nvidiaMsg && (
-        <Card className="border-amber-500/30 border-l-2 border-l-amber-400 p-3.5 text-xs text-amber-200">
+        <Card className="border-warn-border border-l-2 border-l-warn bg-warn-bg p-3.5 text-xs text-warn-text">
           {nvidiaMsg}
         </Card>
       )}
@@ -77,7 +77,7 @@ export function DriversView() {
                     <div className="rounded-control border border-edge bg-surface-2 p-2">
                       <Gauge
                         size={16}
-                        className={isNvidia ? "text-emerald-400" : "text-ink-secondary"}
+                        className={isNvidia ? "text-ok" : "text-ink-secondary"}
                       />
                     </div>
                     <div>
@@ -123,7 +123,7 @@ export function DriversView() {
                   <div>
                     <p className="text-[13px] font-medium text-ink">{p.name}</p>
                     <p className="font-mono text-xs text-ink-muted tabular-nums">
-                      {p.version} → <span className="text-emerald-400">{p.available}</span>
+                      {p.version} → <span className="text-ok">{p.available}</span>
                     </p>
                   </div>
                   {run ? (

@@ -50,7 +50,7 @@ export function ReleaseNotesDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="release-notes-title"
-        className="flex max-h-[80vh] w-full max-w-lg flex-col rounded-card border border-edge-strong bg-surface-2 shadow-2xl shadow-black/80"
+        className="flex max-h-[80vh] w-full max-w-lg flex-col rounded-card border border-edge-strong bg-surface-2 shadow-[0_20px_48px_var(--uf-shadow)]"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-edge px-5 py-3.5">

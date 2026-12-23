@@ -19,9 +19,9 @@ export function LinuxSkipped() {
         variant="ghost"
         disabled={upgrading}
         onClick={() => setOpen(true)}
-        className="!border-amber-500/30 !px-3 !py-1.5 text-xs !text-amber-300 hover:!bg-amber-500/10"
+        className="!border-warn-border !bg-warn-bg !px-3 !py-1.5 text-xs !text-warn hover:opacity-85"
       >
-        <Ban size={13} className="text-amber-400" /> {t("skippedCount")}
+        <Ban size={13} className="text-warn" /> {t("skippedCount")}
         {skipped.length})
       </Button>
       {open && <SkipModal onClose={() => setOpen(false)} />}
@@ -53,7 +53,7 @@ export function LinuxRowActions({
     {
       id: "copy-cmd",
       label: copied ? t("copied") : t("copyTerminalCommand"),
-      icon: copied ? <Check size={13} className="text-emerald-400" /> : <Terminal size={13} />,
+      icon: copied ? <Check size={13} className="text-ok" /> : <Terminal size={13} />,
       onSelect: () => void copy(manualCommand(source, [name])),
     },
     ...(version

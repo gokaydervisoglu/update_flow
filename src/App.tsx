@@ -4,8 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { StoreProvider, useStore } from "./store";
 import { api } from "./lib/api";
 import {
+  applyUiAppearance,
   applyUiDensity,
-  applyUiTheme,
   defaultUiPreferences,
   isSidebarViewVisible,
   readUiPreferences,
@@ -58,19 +58,19 @@ function WingetMissingBanner() {
   };
 
   return (
-    <div className="border-b border-amber-500/30 bg-amber-500/10 px-6 py-2.5">
+    <div className="border-b border-warn-border bg-warn-bg px-6 py-2.5">
       <div className="mx-auto flex max-w-5xl items-start gap-3">
-        <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-400" />
+        <AlertTriangle size={16} className="mt-0.5 shrink-0 text-warn" />
         <div className="min-w-0 flex-1 text-xs leading-5">
           <div>
-            <span className="font-semibold text-amber-200">
+            <span className="font-semibold text-warn-text">
               {t("couldNotStartWingetAppInstaller")}
             </span>{" "}
-            <span className="text-amber-200/80">{t("windowsUpdateAndDriverInformationAre")}</span>{" "}
+            <span className="text-warn-text/85">{t("windowsUpdateAndDriverInformationAre")}</span>{" "}
             <button
               type="button"
               onClick={() => void openStore()}
-              className="inline-flex cursor-pointer items-center gap-1 font-medium text-amber-200 underline underline-offset-2 hover:text-amber-100"
+              className="inline-flex cursor-pointer items-center gap-1 font-medium text-warn-text underline underline-offset-2 hover:opacity-80"
             >
               {t("installFromMicrosoftStore")} <ExternalLink size={11} />
             </button>{" "}
@@ -78,15 +78,15 @@ function WingetMissingBanner() {
               type="button"
               disabled={rechecking}
               onClick={() => void handleRecheck()}
-              className="ml-2 inline-flex cursor-pointer items-center gap-1 rounded-control border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-100 hover:bg-amber-500/25 disabled:opacity-50"
+              className="ml-2 inline-flex cursor-pointer items-center gap-1 rounded-control border border-warn-border bg-surface px-2 py-0.5 text-[11px] font-medium text-warn-text hover:bg-surface-2 disabled:opacity-50"
             >
               <RefreshCw size={11} className={rechecking ? "animate-spin" : ""} /> {t("retry")}
             </button>
           </div>
           {wingetCheckError && (
-            <p className="mt-1 whitespace-pre-line text-xs text-amber-200/80">{wingetCheckError}</p>
+            <p className="mt-1 whitespace-pre-line text-xs text-warn-text/85">{wingetCheckError}</p>
           )}
-          {storeError && <p className="mt-1 text-xs text-rose-300">{storeError}</p>}
+          {storeError && <p className="mt-1 text-xs text-danger">{storeError}</p>}
         </div>
       </div>
     </div>
@@ -128,8 +128,8 @@ function AppShell() {
   const { platform, setAdminOnce, setOpenNvidiaAfterUpdate } = useStore();
 
   useEffect(() => {
-    applyUiTheme(uiPrefs.theme);
-  }, [uiPrefs.theme]);
+    applyUiAppearance(uiPrefs.surface, uiPrefs.accent);
+  }, [uiPrefs.surface, uiPrefs.accent]);
 
   useEffect(() => {
     applyUiDensity(uiPrefs.density);
@@ -170,7 +170,7 @@ function AppShell() {
   const handleResetDefaults = useCallback(() => {
     const resetPrefs = saveUiPreferences(defaultUiPreferences());
     setUiPrefs(resetPrefs);
-    applyUiTheme(resetPrefs.theme);
+    applyUiAppearance(resetPrefs.surface, resetPrefs.accent);
     applyUiDensity(resetPrefs.density);
     setChoice("system");
     setLocale(applyLanguage("system", true));

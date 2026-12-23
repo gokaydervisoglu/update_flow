@@ -77,12 +77,12 @@ export function WindowsUpdateView() {
       )}
 
       {wuError && (
-        <Card className="border-rose-500/30 border-l-2 border-l-rose-400 p-4">
-          <div className="flex items-start gap-3 text-[13px] text-rose-300">
-            <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+        <Card className="border-danger-border border-l-2 border-l-danger bg-danger-bg p-4">
+          <div className="flex items-start gap-3 text-[13px] text-danger-text">
+            <AlertTriangle size={16} className="mt-0.5 shrink-0 text-danger" />
             <div>
               <p className="font-semibold">{t("windowsUpdateScanFailed")}</p>
-              <p className="mt-1 text-xs text-rose-300/80">{wuError}</p>
+              <p className="mt-1 text-xs text-danger-text/85">{wuError}</p>
             </div>
           </div>
         </Card>

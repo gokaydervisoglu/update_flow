@@ -81,9 +81,9 @@ export function AppUpdate({ busy }: { busy: boolean }) {
           onClick={() => void install()}
           aria-label={t("installAppUpdate")}
           title={busy ? t("updateBusy") : t("appUpdateAvailable", version)}
-          className="inline-flex cursor-pointer items-center gap-1 rounded-badge border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-300 transition-colors hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex cursor-pointer items-center gap-1 rounded-badge border border-ok-border bg-ok-bg px-2 py-0.5 font-mono text-[11px] font-semibold text-ok transition-colors hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-ok" />
           <ArrowUpCircle size={12} className="shrink-0" />
           <span>v{version}</span>
         </button>
@@ -113,7 +113,7 @@ export function AppUpdate({ busy }: { busy: boolean }) {
           }
           className={`inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-control transition-colors ${
             status === "failed"
-              ? "text-amber-400 hover:bg-amber-500/15"
+              ? "text-warn hover:bg-warn-bg"
               : "text-ink-muted hover:bg-surface-2 hover:text-ink"
           }`}
         >
@@ -122,7 +122,7 @@ export function AppUpdate({ busy }: { busy: boolean }) {
       )}
 
       {status === "elevated" && (
-        <span title={t("appUpdateElevated")} className="text-[10px] font-semibold text-amber-300">
+        <span title={t("appUpdateElevated")} className="text-[10px] font-semibold text-warn">
           !
         </span>
       )}

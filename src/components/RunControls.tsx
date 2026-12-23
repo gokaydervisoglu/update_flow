@@ -39,7 +39,7 @@ export function CancelButton() {
         <OctagonX size={14} /> {t("cancelQueue")}
       </Button>
       {open && !cancelling && (
-        <div className="absolute right-0 top-full z-30 mt-1.5 w-80 rounded-card border border-edge-strong bg-surface-2 p-1.5 shadow-2xl shadow-black/70">
+        <div className="absolute right-0 top-full z-30 mt-1.5 w-80 rounded-card border border-edge-strong bg-surface-2 p-1.5 shadow-[0_12px_32px_var(--uf-shadow)]">
           <button
             type="button"
             onClick={() => {
@@ -49,7 +49,7 @@ export function CancelButton() {
             className="w-full cursor-pointer rounded-control px-3 py-2 text-left transition-colors hover:bg-surface-hover"
           >
             <p className="text-[13px] font-medium text-ink">
-              {t("stopQueue")} <span className="text-emerald-400">{t("recommended")}</span>
+              {t("stopQueue")} <span className="text-ok">{t("recommended")}</span>
             </p>
             <p className="mt-0.5 text-xs text-ink-secondary">{t("finishTheCurrentPackageAndSkip")}</p>
           </button>
@@ -59,9 +59,9 @@ export function CancelButton() {
               setOpen(false);
               void cancel(true);
             }}
-            className="w-full cursor-pointer rounded-control px-3 py-2 text-left transition-colors hover:bg-rose-500/12"
+            className="w-full cursor-pointer rounded-control px-3 py-2 text-left transition-colors hover:bg-danger-bg"
           >
-            <p className="text-[13px] font-medium text-rose-300">{t("forceStopAction")}</p>
+            <p className="text-[13px] font-medium text-danger">{t("forceStopAction")}</p>
             <p className="mt-0.5 text-xs text-ink-secondary">{t("forceWarning")}</p>
           </button>
         </div>
@@ -104,7 +104,7 @@ export function KillWingetButton() {
       onClick={run}
       title={t("stopTheActiveUpdateflowWingetProcess")}
     >
-      <OctagonX size={14} className="text-rose-400" /> {t("forceStop")}
+      <OctagonX size={14} className="text-danger" /> {t("forceStop")}
     </Button>
   );
 }

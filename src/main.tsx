@@ -4,11 +4,11 @@ import "@fontsource/jetbrains-mono/500.css";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
-import { applyUiDensity, applyUiTheme, readUiPreferences } from "./lib/uiPreferences";
+import { applyUiAppearance, applyUiDensity, readUiPreferences } from "./lib/uiPreferences";
 import "./index.css";
 
 const initialPrefs = readUiPreferences();
-applyUiTheme(initialPrefs.theme);
+applyUiAppearance(initialPrefs.surface, initialPrefs.accent);
 applyUiDensity(initialPrefs.density);
 
 ReactDOM.createRoot(document.getElementById("root")!).render(

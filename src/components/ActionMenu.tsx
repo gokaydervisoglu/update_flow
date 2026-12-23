@@ -94,7 +94,7 @@ export function ActionMenu({
           role="menu"
           aria-label={label}
           className={cx(
-            "absolute z-40 w-56 rounded-card border border-edge-strong bg-surface-2 p-1 shadow-xl shadow-black/70",
+            "absolute z-40 w-56 rounded-card border border-edge-strong bg-surface-2 p-1 shadow-[0_12px_28px_var(--uf-shadow)]",
             align === "right" ? "right-0" : "left-0",
             dropUp ? "bottom-full mb-1.5" : "top-full mt-1.5",
           )}
@@ -115,9 +115,9 @@ export function ActionMenu({
                 className={cx(
                   "flex w-full cursor-pointer items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
                   item.tone === "danger"
-                    ? "text-rose-400 hover:bg-rose-500/12"
+                    ? "text-danger hover:bg-danger-bg"
                     : item.tone === "warn"
-                      ? "text-amber-300 hover:bg-amber-500/12"
+                      ? "text-warn hover:bg-warn-bg"
                       : "text-ink hover:bg-surface-hover",
                 )}
               >

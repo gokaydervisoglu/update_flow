@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  applyUiAppearance,
   applyUiDensity,
-  applyUiTheme,
   defaultUiPreferences,
   isSidebarViewVisible,
   readUiPreferences,
@@ -16,21 +16,24 @@ describe("uiPreferences", () => {
   afterEach(() => {
     localStorage.clear();
     delete document.documentElement.dataset.density;
-    delete document.documentElement.dataset.theme;
+    delete document.documentElement.dataset.surface;
+    delete document.documentElement.dataset.accent;
     vi.restoreAllMocks();
   });
 
-  it("varsayılan tercihleri güvenli biçimde döndürür (varsayılan tema mor) ve bozuk JSON'da sıfırlar", () => {
+  it("varsayılan tercihleri güvenli biçimde döndürür (varsayılan Gece + İndigo) ve bozuk JSON'da sıfırlar", () => {
     const defaults = defaultUiPreferences();
-    expect(defaults.theme).toBe("purple");
+    expect(defaults.surface).toBe("midnight");
+    expect(defaults.accent).toBe("indigo");
     expect(readUiPreferences()).toEqual(defaults);
     localStorage.setItem(UI_PREFERENCES_KEY, "{bozuk-json");
     expect(readUiPreferences()).toEqual(defaults);
   });
 
-  it("tema, yoğunluk, kilitli sekmeler ve varsayılan açılış ekranını doğrular", () => {
+  it("zemin, vurgu, yoğunluk, kilitli sekmeler ve varsayılan açılış ekranını doğrular", () => {
     const clean = sanitizeUiPreferences({
-      theme: "steel",
+      surface: "light",
+      accent: "mono",
       density: "compact",
       defaultView: "snap",
       hiddenSidebarViews: ["dashboard", "settings", "snap", "unknown-id"],
@@ -38,7 +41,8 @@ describe("uiPreferences", () => {
       dashboardSections: { cardApt: false, linuxSourcesBanner: false },
     });
 
-    expect(clean.theme).toBe("steel");
+    expect(clean.surface).toBe("light");
+    expect(clean.accent).toBe("mono");
     expect(clean.density).toBe("compact");
     expect(clean.hiddenSidebarViews).toEqual(["snap"]);
     // snap gizli olduğu için varsayılan açılış ekranı güvenli şekilde Genel Bakış'a döner.
@@ -48,14 +52,27 @@ describe("uiPreferences", () => {
     expect(clean.dashboardSections.linuxSourcesBanner).toBe(false);
     expect(clean.dashboardSections.cardApps).toBe(true);
 
-    // Bilinmeyen tema değeri varsayılan "purple" olur.
-    expect(sanitizeUiPreferences({ theme: "neon-pink" }).theme).toBe("purple");
+    // Bilinmeyen zemin/vurgu değerleri varsayılana düşer.
+    const fallback = sanitizeUiPreferences({ surface: "rainbow", accent: "neon-pink" });
+    expect(fallback.surface).toBe("midnight");
+    expect(fallback.accent).toBe("indigo");
+
+    // Eski tekli `theme` kaydı yeni zemin+vurgu çiftine göç eder.
+    expect(sanitizeUiPreferences({ theme: "obsidian" })).toMatchObject({
+      surface: "carbon",
+      accent: "mono",
+    });
+    expect(sanitizeUiPreferences({ theme: "oled" })).toMatchObject({
+      surface: "oled",
+      accent: "mono",
+    });
   });
 
   it("kalıcı kayıt yapar ve gizli/devre dışı sekmelerde Genel Bakış'a yönlendirir", () => {
     const saved = saveUiPreferences({
       ...defaultUiPreferences(),
-      theme: "oled",
+      surface: "oled",
+      accent: "steel",
       density: "compact",
       defaultView: "apt",
       hiddenSidebarViews: ["snap"],
@@ -72,11 +89,10 @@ describe("uiPreferences", () => {
     expect(resolveEffectiveView("apt", "linux", saved, true)).toBe("apt");
   });
 
-  it("tema ve kompakt yoğunluk özniteliklerini belge köküne uygular ve depolama hatalarına dayanıklıdır", () => {
-    applyUiTheme("obsidian");
-    expect(document.documentElement.dataset.theme).toBe("obsidian");
-    applyUiTheme("purple");
-    expect(document.documentElement.dataset.theme).toBe("purple");
+  it("zemin/vurgu ve kompakt yoğunluk özniteliklerini belge köküne uygular", () => {
+    applyUiAppearance("light", "mono");
+    expect(document.documentElement.dataset.surface).toBe("light");
+    expect(document.documentElement.dataset.accent).toBe("mono");
 
     applyUiDensity("compact");
     expect(document.documentElement.dataset.density).toBe("compact");

@@ -125,11 +125,11 @@ export function AptView() {
       {/* Güvenlik özeti kartı — apt-check yoksa da (aptSec null) listedeki
           güvenlik paketlerinden gösterilir (D5.5). */}
       {!aptError && !aptLoading && secCount > 0 && (
-        <div className="flex items-center gap-3 rounded-card border border-rose-500/30 border-l-2 border-l-rose-400 bg-rose-500/10 px-4 py-3">
-          <ShieldCheck size={18} className="shrink-0 text-rose-400" />
+        <div className="flex items-center gap-3 rounded-card border border-danger-border border-l-2 border-l-danger bg-danger-bg px-4 py-3">
+          <ShieldCheck size={18} className="shrink-0 text-danger" />
           <div className="text-[13px]">
-            <p className="font-semibold text-rose-200">{t("pendingSecurityUpdates", secCount)}</p>
-            <p className="mt-0.5 text-xs text-rose-300/80">
+            <p className="font-semibold text-danger-text">{t("pendingSecurityUpdates", secCount)}</p>
+            <p className="mt-0.5 text-xs text-danger-text/80">
               {limited
                 ? t("theCountIncludesSkippedPackagesCheck")
                 : t("updateAllIncludesApplicableAptSecurity")}
@@ -148,12 +148,12 @@ export function AptView() {
       </div>
 
       {aptError && (
-        <Card className="border-rose-500/30 border-l-2 border-l-rose-400 p-4">
-          <div className="flex items-start gap-3 text-[13px] text-rose-300">
-            <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+        <Card className="border-danger-border border-l-2 border-l-danger bg-danger-bg p-4">
+          <div className="flex items-start gap-3 text-[13px] text-danger-text">
+            <AlertTriangle size={16} className="mt-0.5 shrink-0 text-danger" />
             <div>
               <p className="font-semibold">{t("couldNotStartApt")}</p>
-              <p className="mt-1 text-xs text-rose-300/80">{aptError}</p>
+              <p className="mt-1 text-xs text-danger-text/85">{aptError}</p>
             </div>
           </div>
         </Card>
@@ -228,7 +228,7 @@ export function AptView() {
                     <td className="px-2 py-2.5 font-mono text-xs text-ink-secondary tabular-nums">
                       {p.current || "—"}
                     </td>
-                    <td className="px-2 py-2.5 font-mono text-xs font-medium text-emerald-400 tabular-nums">
+                    <td className="px-2 py-2.5 font-mono text-xs font-medium text-ok tabular-nums">
                       {p.available}
                     </td>
                     <td className="px-2 py-2.5">

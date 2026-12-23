@@ -194,7 +194,7 @@ export function RuntimeVersionsView({
                       disabled={disabled}
                       aria-label={`${t("removeProjectPath")} ${p}`}
                       onClick={() => void handleRemovePath(p)}
-                      className="cursor-pointer text-ink-muted hover:text-rose-300 disabled:opacity-50"
+                      className="cursor-pointer text-ink-muted hover:text-danger disabled:opacity-50"
                     >
                       <X size={12} />
                     </button>
@@ -207,17 +207,17 @@ export function RuntimeVersionsView({
       </Card>
 
       {feedback && (
-        <Card className="border-emerald-500/30 border-l-2 border-l-emerald-400 p-3 text-xs text-emerald-300">
+        <Card className="border-ok-border border-l-2 border-l-ok bg-ok-bg p-3 text-xs text-ok">
           {feedback}
         </Card>
       )}
       {error && (
-        <Card className="border-rose-500/30 border-l-2 border-l-rose-400 p-3 text-xs text-rose-300">
+        <Card className="border-danger-border border-l-2 border-l-danger bg-danger-bg p-3 text-xs text-danger-text">
           {error}
         </Card>
       )}
       {report?.errors.map((err, i) => (
-        <Card key={i} className="border-amber-500/30 border-l-2 border-l-amber-400 p-3 text-xs text-amber-300">
+        <Card key={i} className="border-warn-border border-l-2 border-l-warn bg-warn-bg p-3 text-xs text-warn-text">
           {err}
         </Card>
       ))}
@@ -229,10 +229,10 @@ export function RuntimeVersionsView({
           </h3>
           <p className="font-mono text-xs text-ink-secondary">
             {pending.group.activeVersion ?? "—"} →{" "}
-            <span className="text-emerald-400">{pending.version.label}</span>
+            <span className="text-ok">{pending.version.label}</span>
           </p>
           {pending.version.compatibilityWarnings.length > 0 && (
-            <div className="space-y-1 rounded-control border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+            <div className="space-y-1 rounded-control border border-warn-border bg-warn-bg p-3 text-xs text-warn-text">
               <div className="flex items-center gap-1.5 font-medium">
                 <AlertTriangle size={13} /> {t("compatibilityWarnings")}
               </div>
@@ -328,14 +328,14 @@ export function RuntimeVersionsView({
                     return (
                       <div
                         key={ver.id}
-                        className={cx("px-4 py-2.5 text-[13px]", ver.isActive && "bg-emerald-500/6")}
+                        className={cx("px-4 py-2.5 text-[13px]", ver.isActive && "bg-ok-bg")}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2">
                             <span
                               className={cx(
                                 "font-mono text-xs font-medium tabular-nums",
-                                ver.isActive ? "text-emerald-300" : "text-ink",
+                                ver.isActive ? "text-ok" : "text-ink",
                               )}
                             >
                               {ver.label}
@@ -367,7 +367,7 @@ export function RuntimeVersionsView({
                             <summary className="cursor-pointer select-none text-ink-secondary hover:text-ink">
                               {t("detailsSummary")}
                               {ver.compatibilityWarnings.length > 0 && (
-                                <span className="ml-2 text-amber-300">
+                                <span className="ml-2 text-warn">
                                   · {t("warningCount", String(ver.compatibilityWarnings.length))}
                                 </span>
                               )}
@@ -380,7 +380,7 @@ export function RuntimeVersionsView({
                             <div className="mt-2 space-y-1.5 rounded-control border border-edge bg-canvas p-2.5 text-ink-secondary">
                               {ver.eolNote && <p className="text-ink-muted">{ver.eolNote}</p>}
                               {ver.compatibilityWarnings.length > 0 && (
-                                <ul className="list-disc pl-4 text-amber-300">
+                                <ul className="list-disc pl-4 text-warn">
                                   {ver.compatibilityWarnings.map((w, idx) => (
                                     <li key={idx}>{w}</li>
                                   ))}
@@ -390,7 +390,7 @@ export function RuntimeVersionsView({
                                 <div className="space-y-1 border-t border-edge pt-1.5 font-mono text-[11px]">
                                   {ver.packageDiff.onlyInActive.length > 0 && (
                                     <p>
-                                      <span className="font-sans text-amber-300">
+                                      <span className="font-sans text-warn">
                                         {t("onlyInActivePkgs")}:
                                       </span>{" "}
                                       {ver.packageDiff.onlyInActive.join(", ")}
@@ -398,7 +398,7 @@ export function RuntimeVersionsView({
                                   )}
                                   {ver.packageDiff.onlyInTarget.length > 0 && (
                                     <p>
-                                      <span className="font-sans text-emerald-300">
+                                      <span className="font-sans text-ok">
                                         {t("onlyInTargetPkgs")}:
                                       </span>{" "}
                                       {ver.packageDiff.onlyInTarget.join(", ")}

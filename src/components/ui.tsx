@@ -116,10 +116,10 @@ export function Badge({
 }) {
   const tones = {
     default: "border-edge bg-surface-2 text-ink-secondary",
-    green: "border-emerald-500/30 bg-emerald-500/12 text-emerald-300",
-    amber: "border-amber-500/30 bg-amber-500/12 text-amber-300",
+    green: "border-ok-border bg-ok-bg text-ok",
+    amber: "border-warn-border bg-warn-bg text-warn",
     violet: "border-accent-border bg-accent-soft text-accent-text",
-    rose: "border-rose-500/30 bg-rose-500/12 text-rose-300",
+    rose: "border-danger-border bg-danger-bg text-danger",
   };
   return (
     <span

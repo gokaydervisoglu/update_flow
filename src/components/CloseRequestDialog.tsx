@@ -22,7 +22,7 @@ export function CloseRequestDialog() {
         aria-modal="true"
         aria-labelledby="close-request-title"
         aria-describedby="close-request-body"
-        className="w-full max-w-md rounded-card border border-edge-strong bg-surface-2 p-5 shadow-2xl shadow-black/80"
+        className="w-full max-w-md rounded-card border border-edge-strong bg-surface-2 p-5 shadow-[0_20px_48px_var(--uf-shadow)]"
       >
         <h2 id="close-request-title" className="text-base font-semibold text-ink">
           {t("updateInProgress")}

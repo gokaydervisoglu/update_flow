@@ -50,7 +50,7 @@ function SourceRowActions({
           {
             id: "copy-cmd",
             label: copied ? t("copied") : t("copyCommand"),
-            icon: copied ? <Check size={13} className="text-emerald-400" /> : <Terminal size={13} />,
+            icon: copied ? <Check size={13} className="text-ok" /> : <Terminal size={13} />,
             onSelect: () => void copy(item.command),
           } satisfies ActionMenuItem,
         ]
@@ -90,7 +90,7 @@ function CommandLine({ command }: { command: string }) {
         aria-label={t("copyCommand")}
         className="inline-flex cursor-pointer items-center gap-1 rounded-control border border-edge px-2 py-1 text-xs text-accent-text transition-colors hover:border-edge-strong hover:bg-surface-2"
       >
-        {copied ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+        {copied ? <Check size={12} className="text-ok" /> : <Copy size={12} />}
         <span>{copied ? t("copied") : t("copy")}</span>
       </button>
     </div>
@@ -175,27 +175,27 @@ export function LinuxSourcesView() {
       </div>
 
       {linuxSourcesError && (
-        <Card className="border-rose-500/30 border-l-2 border-l-rose-400 p-4">
-          <div className="flex items-start gap-3 text-[13px] text-rose-300">
-            <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+        <Card className="border-danger-border border-l-2 border-l-danger bg-danger-bg p-4">
+          <div className="flex items-start gap-3 text-[13px] text-danger-text">
+            <AlertTriangle size={16} className="mt-0.5 shrink-0 text-danger" />
             <div>
               <p className="font-semibold">{t("scanFailed")}</p>
-              <p className="mt-1 text-xs text-rose-300/80">{linuxSourcesError}</p>
+              <p className="mt-1 text-xs text-danger-text/85">{linuxSourcesError}</p>
             </div>
           </div>
         </Card>
       )}
 
       {errors.length > 0 && (
-        <Card className="border-amber-500/30 border-l-2 border-l-amber-400 p-4">
-          <div className="flex items-start gap-3 text-[13px] text-amber-200">
-            <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-400" />
+        <Card className="border-warn-border border-l-2 border-l-warn bg-warn-bg p-4">
+          <div className="flex items-start gap-3 text-[13px] text-warn-text">
+            <AlertTriangle size={16} className="mt-0.5 shrink-0 text-warn" />
             <div className="min-w-0 flex-1">
               <p className="font-semibold">{t("linuxSourcesFailedBanner")}</p>
-              <ul className="mt-1.5 space-y-1 text-xs text-amber-200/80">
+              <ul className="mt-1.5 space-y-1 text-xs text-warn-text/85">
                 {errors.map((err, idx) => (
                   <li key={`${err.source}-${idx}`}>
-                    <span className="font-medium text-amber-100">{err.source}:</span> {err.message}
+                    <span className="font-medium text-warn-text">{err.source}:</span> {err.message}
                   </li>
                 ))}
               </ul>
@@ -301,7 +301,7 @@ export function LinuxSourcesView() {
                       <td className="px-3 py-2.5 font-mono text-xs text-ink-secondary tabular-nums">
                         {item.current || "—"}
                       </td>
-                      <td className="px-3 py-2.5 font-mono text-xs font-medium text-emerald-400 tabular-nums">
+                      <td className="px-3 py-2.5 font-mono text-xs font-medium text-ok tabular-nums">
                         {item.available || "—"}
                       </td>
                       <td className="px-3 py-2.5">

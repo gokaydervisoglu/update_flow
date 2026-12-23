@@ -80,7 +80,7 @@ function WingetRowActions({
     {
       id: "copy-cmd",
       label: copied ? t("copied") : t("copyTerminalCommand"),
-      icon: copied ? <Check size={13} className="text-emerald-400" /> : <Terminal size={13} />,
+      icon: copied ? <Check size={13} className="text-ok" /> : <Terminal size={13} />,
       onSelect: () => void copy(manualCommand("winget", [pkg.id])),
     },
     {
@@ -243,7 +243,7 @@ export function WingetView() {
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-secondary">
         {elevated ? (
-          <span className="inline-flex items-center gap-1.5 font-medium text-emerald-300">
+          <span className="inline-flex items-center gap-1.5 font-medium text-ok">
             <Shield size={14} /> {t("runningAsAdministrator")}
           </span>
         ) : (
@@ -304,20 +304,20 @@ export function WingetView() {
           <Button
             variant="ghost"
             onClick={() => setSkipModalOpen(true)}
-            className="!border-amber-500/30 !px-3 !py-1.5 text-xs !text-amber-300 hover:!bg-amber-500/10"
+            className="!border-warn-border !bg-warn-bg !px-3 !py-1.5 text-xs !text-warn hover:opacity-85"
           >
-            <Ban size={13} className="text-amber-400" /> {t("skippedTab")} ({skipped.length})
+            <Ban size={13} className="text-warn" /> {t("skippedTab")} ({skipped.length})
           </Button>
         )}
       </div>
 
       {wingetError && (
-        <Card className="border-rose-500/30 border-l-2 border-l-rose-400 p-4">
-          <div className="flex items-start gap-3 text-[13px] text-rose-300">
-            <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+        <Card className="border-danger-border border-l-2 border-l-danger bg-danger-bg p-4">
+          <div className="flex items-start gap-3 text-[13px] text-danger-text">
+            <AlertTriangle size={16} className="mt-0.5 shrink-0 text-danger" />
             <div>
               <p className="font-semibold">{t("couldNotStartWinget")}</p>
-              <p className="mt-1 text-xs text-rose-300/80">{wingetError}</p>
+              <p className="mt-1 text-xs text-danger-text/85">{wingetError}</p>
             </div>
           </div>
         </Card>
@@ -396,13 +396,13 @@ export function WingetView() {
                         </div>
                       )}
                       {run?.status === "failed" && run.message && (
-                        <p className="mt-1 pl-6 text-xs text-rose-400/90">{run.message}</p>
+                        <p className="mt-1 pl-6 text-xs text-danger">{run.message}</p>
                       )}
                     </td>
                     <td className="px-2 py-2.5 font-mono text-xs text-ink-secondary tabular-nums">
                       {p.version}
                     </td>
-                    <td className="px-2 py-2.5 font-mono text-xs font-medium text-emerald-400 tabular-nums">
+                    <td className="px-2 py-2.5 font-mono text-xs font-medium text-ok tabular-nums">
                       {p.available}
                     </td>
                     <td className="px-2 py-2.5">
@@ -411,7 +411,7 @@ export function WingetView() {
                     <td className="px-4 py-2.5 text-right">
                       <div className="inline-flex items-center justify-end gap-1.5">
                         {isPinned ? (
-                          <span className="text-xs text-amber-300">{t("unpinFirst")}</span>
+                          <span className="text-xs text-warn">{t("unpinFirst")}</span>
                         ) : run ? (
                           <>
                             <PkgStatusBadge state={run} />
@@ -456,7 +456,7 @@ export function WingetView() {
       {completed.length > 0 && (
         <Card>
           <div className="flex items-center gap-2 border-b border-edge px-4 py-3">
-            <History size={14} className="text-emerald-400" />
+            <History size={14} className="text-ok" />
             <h2 className="text-[13px] font-semibold text-ink">
               {t("updatedThisSession")}
               {completed.length})
@@ -475,7 +475,7 @@ export function WingetView() {
                 <div className="flex shrink-0 items-center gap-3 font-mono text-xs tabular-nums">
                   {c.from && c.to && (
                     <span className="text-ink-muted">
-                      {c.from} → <span className="text-emerald-400">{c.to}</span>
+                      {c.from} → <span className="text-ok">{c.to}</span>
                     </span>
                   )}
                   <span className="text-ink-muted">

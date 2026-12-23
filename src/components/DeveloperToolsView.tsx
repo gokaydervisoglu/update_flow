@@ -28,7 +28,7 @@ function Preview({ row }: { row: DeveloperItem }) {
             onClick={() => void copy(row.command)}
             aria-label={t("copyCommand")}
           >
-            {copied ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+            {copied ? <Check size={12} className="text-ok" /> : <Copy size={12} />}
             {copied && <span>{t("copied")}</span>}
           </button>
         )}
@@ -116,8 +116,8 @@ export function DeveloperToolsView() {
         }
       />
 
-      <div className="flex items-start gap-2.5 rounded-card border border-amber-500/25 border-l-2 border-l-amber-400 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
-        <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-400" />
+      <div className="flex items-start gap-2.5 rounded-card border border-warn-border border-l-2 border-l-warn bg-warn-bg px-3.5 py-2.5 text-xs text-warn-text">
+        <AlertTriangle size={14} className="mt-0.5 shrink-0 text-warn" />
         <span>{t("developerBetaNotice")}</span>
       </div>
 
@@ -191,7 +191,7 @@ export function DeveloperToolsView() {
       )}
 
       {developer?.errors.map((e, i) => (
-        <Card key={i} className="border-amber-500/30 border-l-2 border-l-amber-400 p-3 text-xs text-amber-300">
+        <Card key={i} className="border-warn-border border-l-2 border-l-warn bg-warn-bg p-3 text-xs text-warn-text">
           {e}
         </Card>
       ))}
@@ -211,12 +211,12 @@ export function DeveloperToolsView() {
                 {r.name} · <span className="text-ink-secondary">{r.source}</span> ·{" "}
                 <span className="font-mono text-xs">
                   {r.current} →{" "}
-                  <span className="text-emerald-400">
+                  <span className="text-ok">
                     {r.target || t("latestVersionOnThisChannel")}
                   </span>
                 </span>
               </p>
-              <p className="mt-1 max-h-36 overflow-auto break-words text-xs text-amber-300">
+              <p className="mt-1 max-h-36 overflow-auto break-words text-xs text-warn">
                 {r.nodeAction === "setDefault"
                   ? t("switchWarning")
                   : r.single && t("separateApproval")}
@@ -332,7 +332,7 @@ export function DeveloperToolsView() {
                               </span>
                             )}
                             {r.security && (
-                              <span className="flex items-center gap-1 text-[11px] text-rose-300">
+                              <span className="flex items-center gap-1 text-[11px] text-danger">
                                 <ShieldAlert size={12} />
                                 {t("securityFix")}
                               </span>
@@ -349,7 +349,7 @@ export function DeveloperToolsView() {
                         )}
                       </td>
                       <td className="px-3">
-                        <div className="font-mono text-xs font-medium text-emerald-400 tabular-nums [overflow-wrap:anywhere]">
+                        <div className="font-mono text-xs font-medium text-ok tabular-nums [overflow-wrap:anywhere]">
                           {r.target || "—"}
                         </div>
                         {!r.targetInstalled && r.change && (
@@ -375,9 +375,9 @@ export function DeveloperToolsView() {
                             className={cx(
                               "cursor-pointer text-xs font-medium hover:underline",
                               r.checkFailed
-                                ? "text-amber-300"
+                                ? "text-warn"
                                 : status(r) === "upToDate"
-                                  ? "text-emerald-400"
+                                  ? "text-ok"
                                   : "text-ink-muted",
                             )}
                             aria-expanded={expanded === r.id}

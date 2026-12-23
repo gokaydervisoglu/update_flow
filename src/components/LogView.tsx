@@ -59,7 +59,7 @@ export function LogView() {
             {/* D7: tüm günlük panoya. Sonuç ekran okuyucuya da bildirilir. */}
             <span aria-live="polite">
               <Button variant="ghost" onClick={copyAll} disabled={logs.length === 0}>
-                {copyState === "done" ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
+                {copyState === "done" ? <Check size={14} className="text-ok" /> : <Copy size={14} />}
                 {copyState === "done"
                   ? t("copied")
                   : copyState === "failed"
@@ -96,8 +96,8 @@ export function LogView() {
                 key={i}
                 className={cx(
                   "whitespace-pre-wrap break-all",
-                  l.kind === "error" && "text-rose-400",
-                  l.kind === "done" && "text-emerald-400",
+                  l.kind === "error" && "text-danger",
+                  l.kind === "done" && "text-ok",
                   l.kind === "info" && "font-semibold text-accent-text",
                   l.kind === "progress" && "text-ink-secondary",
                 )}

@@ -114,7 +114,7 @@ export function DiagnosticsView() {
         </Card>
       )}
       {linux && report?.worker === "missing" && (
-        <p className="rounded-card border border-amber-500/30 border-l-2 border-l-amber-400 bg-amber-500/10 p-3.5 text-xs text-amber-200">
+        <p className="rounded-card border border-warn-border border-l-2 border-l-warn bg-warn-bg p-3.5 text-xs text-warn-text">
           {t("workerMissing")}
         </p>
       )}
