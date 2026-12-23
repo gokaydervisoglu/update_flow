@@ -382,7 +382,7 @@ export function DeveloperToolsView() {
                         {r.command && !r.targetInstalled ? (
                           <Button
                             variant="subtle"
-                            className="!px-2.5 !py-1 text-xs whitespace-nowrap"
+                            className="h-7 w-32 whitespace-nowrap !px-2 !py-0 text-xs"
                             disabled={busy}
                             busy={busyIds.has(r.id)}
                             onClick={() => setPlan([r])}
@@ -420,7 +420,9 @@ export function DeveloperToolsView() {
                                 onClick={() => setExpanded(expanded === r.id ? "" : r.id)}
                                 className="inline-flex cursor-pointer"
                               >
-                                <Badge tone={badgeTone}>{shortLabel}</Badge>
+                                <Badge tone={badgeTone} className="h-7 w-32 justify-center !py-0">
+                                  {shortLabel}
+                                </Badge>
                               </button>
                             );
                           })()

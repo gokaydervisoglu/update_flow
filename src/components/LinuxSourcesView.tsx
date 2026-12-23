@@ -20,16 +20,33 @@ import { Badge, Button, Card, EmptyState, PageHeader, SearchInput, cx } from "./
 type FilterKey = "all" | "packages" | "system" | "update" | "failed";
 
 function StatusBadge({ status }: { status: LinuxSourceItem["status"] }) {
+  const cls = "h-6 w-28 justify-center !py-0";
   if (status === "update") {
-    return <Badge tone="amber">{t("linuxSourcesStatusUpdate")}</Badge>;
+    return (
+      <Badge tone="amber" className={cls}>
+        {t("linuxSourcesStatusUpdate")}
+      </Badge>
+    );
   }
   if (status === "up-to-date") {
-    return <Badge tone="green">{t("linuxSourcesStatusUpToDate")}</Badge>;
+    return (
+      <Badge tone="green" className={cls}>
+        {t("linuxSourcesStatusUpToDate")}
+      </Badge>
+    );
   }
   if (status === "failed") {
-    return <Badge tone="rose">{t("linuxSourcesStatusFailed")}</Badge>;
+    return (
+      <Badge tone="rose" className={cls}>
+        {t("linuxSourcesStatusFailed")}
+      </Badge>
+    );
   }
-  return <Badge tone="default">{t("linuxSourcesStatusTracked")}</Badge>;
+  return (
+    <Badge tone="default" className={cls}>
+      {t("linuxSourcesStatusTracked")}
+    </Badge>
+  );
 }
 
 function SourceRowActions({

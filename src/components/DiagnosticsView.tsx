@@ -105,7 +105,10 @@ export function DiagnosticsView() {
               state && (
                 <div key={name} className="flex items-center justify-between px-4 py-3 text-[13px]">
                   <span className="text-ink">{name}</span>
-                  <Badge tone={state === "ok" ? "green" : state === "failed" ? "rose" : "amber"}>
+                  <Badge
+                    tone={state === "ok" ? "green" : state === "failed" ? "rose" : "amber"}
+                    className="h-6 w-28 justify-center !py-0"
+                  >
                     {labels[state]}
                   </Badge>
                 </div>

@@ -233,9 +233,13 @@ export function AptView() {
                     </td>
                     <td className="px-2 py-2.5">
                       {p.security ? (
-                        <Badge tone="rose">{t("security")}</Badge>
+                        <Badge tone="rose" className="h-6 w-20 justify-center !py-0">
+                          {t("security")}
+                        </Badge>
                       ) : (
-                        <Badge tone="default">{t("standardType")}</Badge>
+                        <Badge tone="default" className="h-6 w-20 justify-center !py-0">
+                          {t("standardType")}
+                        </Badge>
                       )}
                     </td>
                     <td className="px-4 py-2.5 text-right">
