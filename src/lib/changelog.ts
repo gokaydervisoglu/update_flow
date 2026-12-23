@@ -17,6 +17,15 @@ export interface ReleaseNotes {
  */
 export const CHANGELOG: ReleaseNotes[] = [
   {
+    version: "0.17.0",
+    date: "2026-12-24",
+    highlights: [
+      "Uygulama genelinde kurumsal tasarım yenilemesi yapıldı; Ayarlar › Görünüm altında bağımsız 4 zemin (Gece, Karbon, Saf OLED, Beyaz) ve 4 vurgu rengi (İndigo, Monokrom, Çelik Mavi, Mor) seçimi eklendi.",
+      "Genel Bakış yalnızca özet durumu gösterecek şekilde sadeleştirildi; satır ve başlık ikincil işlemleri klavye erişilebilir 3 nokta (⋯) menüsünde toplandı.",
+      "Gruplanmış sol menü, eşit boyutlu durum/işlem rozetleri, gizlenebilir Beta uyarısı, Türkçeleştirilmiş geliştirici sürüm değişim etiketleri ve yerel Inter / JetBrains Mono yazı tipleri eklendi.",
+    ],
+  },
+  {
     version: "0.16.0",
     date: "2026-12-23",
     highlights: [

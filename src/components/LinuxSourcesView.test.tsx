@@ -75,12 +75,16 @@ describe("LinuxSourcesView", () => {
     render(<LinuxSourcesView />);
 
     expect(screen.getByText("Paket Kaynakları")).toBeInTheDocument();
-    expect(screen.getByText(/Çalışan container'lar/i)).toBeInTheDocument();
+    expect(screen.getByText(/Salt okunur bildirim/i)).toBeInTheDocument();
     expect(screen.getByText("Bazı kaynak kontrolleri tamamlanamadı")).toBeInTheDocument();
     expect(screen.getByText("Firefox")).toBeInTheDocument();
     expect(screen.getByText("T3 Code")).toBeInTheDocument();
     expect(screen.getByText("Docker Engine")).toBeInTheDocument();
     expect(screen.getByText("133.0")).toBeInTheDocument();
+
+    // Docker ayrıntısı açılınca advisory ve hata notu görünür.
+    fireEvent.click(screen.getByRole("button", { name: "Docker Engine" }));
+    expect(screen.getByText(/Çalışan container'lar/i)).toBeInTheDocument();
 
     // Sistem filtresi yalnızca sistem/altyapı satırlarını gösterir.
     fireEvent.click(screen.getByRole("button", { name: /Sistem ve Altyapı/ }));
@@ -107,5 +111,19 @@ describe("LinuxSourcesView", () => {
 
     expect(screen.getAllByText("Taranamadı").length).toBeGreaterThan(0);
     expect(screen.getByText("Komut zaman aşımına uğradı")).toBeInTheDocument();
+  });
+
+  it("satırdaki 3 nokta menüsünden ayrıntılar açılıp kapanır", () => {
+    applyLanguage("tr");
+    setState({ linuxSources: sampleReport });
+    render(<LinuxSourcesView />);
+
+    expect(screen.queryByText("flatpak update org.mozilla.firefox")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Firefox · Diğer işlemler" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Ayrıntıları aç / kapat" }));
+    expect(screen.getByText("flatpak update org.mozilla.firefox")).toBeInTheDocument();
+    expect(
+      screen.getByText("Doğrulanmış Flatpak uzak deposunda güncelleme var."),
+    ).toBeInTheDocument();
   });
 });

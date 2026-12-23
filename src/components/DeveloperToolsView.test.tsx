@@ -177,8 +177,8 @@ it("kurulu hedefi güncelleme olarak sunmaz ve kaldırma için tam sürüm ister
   };
   const inspect = vi.spyOn(api, "reviewRemoval").mockResolvedValue(removal);
   const run = setup([old, { ...old, id: "b", security: false }]);
-  expect(screen.getByText("Güncel sürüm zaten kurulu")).toBeVisible();
-  fireEvent.click(screen.getByText("Güvenli sürüm zaten kurulu"));
+  expect(screen.getByRole("button", { name: "Güncel sürüm zaten kurulu" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Güvenli sürüm zaten kurulu" }));
   expect(screen.queryByText("Elle güncelle")).toBeNull();
   fireEvent.click(screen.getByText("Eski sürümü kaldır"));
   const confirm = await screen.findByText("24.11.0 sürümünü kalıcı olarak kaldır");
@@ -191,4 +191,20 @@ it("kurulu hedefi güncelleme olarak sunmaz ve kaldırma için tam sürüm ister
   fireEvent.click(confirm);
   expect(run).toHaveBeenCalledWith([removal], "24.11.0");
   inspect.mockRestore();
+});
+
+it("sürüm değişim etiketlerini Türkçeleştirerek gösterir", () => {
+  setup([
+    { ...regular, id: "p1", name: "ToolA", change: "Major", single: true },
+    { ...regular, id: "p2", name: "ToolB", change: "Minor", single: false },
+    { ...regular, id: "p3", name: "ToolC", change: "Patch", single: false },
+    { ...regular, id: "p4", name: "ToolD", change: "Minor · 0.x riskli", single: true },
+  ]);
+  expect(screen.getByText("Ana sürüm")).toBeVisible();
+  expect(screen.getByText("Ara sürüm")).toBeVisible();
+  expect(screen.getByText("Düzeltme")).toBeVisible();
+  expect(screen.getByText("Uyumluluk riski")).toBeVisible();
+  expect(screen.queryByText("Major")).toBeNull();
+  expect(screen.queryByText("Minor")).toBeNull();
+  expect(screen.queryByText("Patch")).toBeNull();
 });

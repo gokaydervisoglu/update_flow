@@ -89,7 +89,7 @@ impl Item {
             "Major"
         } else if v.minor != old.minor {
             if old.major == 0 {
-                crate::local("Minor · 0.x riskli", "Minor · 0.x risk")
+                crate::local("Uyumluluk riski", "Breaking risk")
             } else {
                 "Minor"
             }

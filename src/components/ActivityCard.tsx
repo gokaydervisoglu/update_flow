@@ -26,21 +26,21 @@ export function ActivityCard() {
   ];
   const index = state === "running" ? 0 : state === "checking" ? 1 : steps.length - 1;
   const tone = live
-    ? "text-indigo-300"
+    ? "text-accent-text"
     : state === "success"
-      ? "text-emerald-300"
+      ? "text-ok"
       : state === "failed"
-        ? "text-rose-300"
-        : "text-amber-300";
+        ? "text-danger"
+        : "text-warn";
   return (
     <Card className="p-4">
-      <div role="status" className={cx("flex items-center gap-3 text-sm", tone)}>
-        <Icon size={18} className={cx("shrink-0", live && "motion-safe:animate-spin")} />
+      <div role="status" className={cx("flex items-center gap-2.5 text-[13px] font-medium", tone)}>
+        <Icon size={16} className={cx("shrink-0", live && "motion-safe:animate-spin")} />
         <span className="break-words">
           {source} · {current ? current[0] : stage}
         </span>
         {queue.length > 0 && (
-          <span className="ml-auto whitespace-nowrap">
+          <span className="ml-auto whitespace-nowrap font-mono text-xs tabular-nums">
             {completed}/{queue.length} {t("processed")}
           </span>
         )}
@@ -53,10 +53,10 @@ export function ActivityCard() {
             className={cx(
               "flex-1 border-t-2 pt-2 motion-safe:transition-colors",
               i === index
-                ? tone + " border-current"
+                ? tone + " border-current font-medium"
                 : i < index
-                  ? "border-slate-500 text-slate-400"
-                  : "border-slate-800 text-slate-500",
+                  ? "border-edge-strong text-ink-secondary"
+                  : "border-edge text-ink-muted",
             )}
           >
             {step}

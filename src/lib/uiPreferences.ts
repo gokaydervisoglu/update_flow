@@ -1,6 +1,11 @@
 import type { Platform, ViewId } from "../types";
 
 export type UiDensity = "standard" | "compact";
+export type UiSurface = "midnight" | "carbon" | "oled" | "light";
+export type UiAccent = "indigo" | "mono" | "steel" | "violet";
+
+export const UI_SURFACES: readonly UiSurface[] = ["midnight", "carbon", "oled", "light"];
+export const UI_ACCENTS: readonly UiAccent[] = ["indigo", "mono", "steel", "violet"];
 
 export type DashboardSectionId =
   // Linux kartlar & bölümler
@@ -10,16 +15,15 @@ export type DashboardSectionId =
   | "cardSnap"
   | "linuxSourcesBanner"
   | "developerBanner"
-  | "pendingApps"
-  | "pendingSystem"
   // Windows kartlar & bölümler
   | "lastRun"
   | "cardWinget"
   | "cardWindowsUpdate"
-  | "cardGpu"
-  | "pendingWinget";
+  | "cardGpu";
 
 export interface UiPreferences {
+  surface: UiSurface;
+  accent: UiAccent;
   density: UiDensity;
   defaultView: ViewId;
   showSidebarBadges: boolean;
@@ -78,13 +82,10 @@ const DEFAULT_DASHBOARD_SECTIONS: Record<DashboardSectionId, boolean> = {
   cardSnap: true,
   linuxSourcesBanner: true,
   developerBanner: true,
-  pendingApps: true,
-  pendingSystem: true,
   lastRun: true,
   cardWinget: true,
   cardWindowsUpdate: true,
   cardGpu: true,
-  pendingWinget: true,
 };
 
 export const UI_PREFERENCES_KEY = "updateflow.uiPreferences.v1";
@@ -92,6 +93,8 @@ const LEGACY_DEVELOPER_KEY = "updateflow.developerEnabled";
 
 export function defaultUiPreferences(): UiPreferences {
   return {
+    surface: "midnight",
+    accent: "indigo",
     density: "standard",
     defaultView: "dashboard",
     showSidebarBadges: true,
@@ -105,10 +108,36 @@ export function isLockedSidebarView(id: ViewId): boolean {
   return LOCKED_SIDEBAR_VIEWS.includes(id);
 }
 
+/** Eski tekli `theme` alanını yeni `surface` + `accent` çiftine dönüştürür. */
+function migrateLegacyTheme(rawTheme: unknown): { surface: UiSurface; accent: UiAccent } | null {
+  switch (rawTheme) {
+    case "obsidian":
+      return { surface: "carbon", accent: "mono" };
+    case "steel":
+      return { surface: "carbon", accent: "steel" };
+    case "oled":
+      return { surface: "oled", accent: "mono" };
+    case "purple":
+      return { surface: "midnight", accent: "indigo" };
+    default:
+      return null;
+  }
+}
+
 export function sanitizeUiPreferences(raw: unknown): UiPreferences {
   const base = defaultUiPreferences();
   if (!raw || typeof raw !== "object") return base;
   const obj = raw as Record<string, unknown>;
+
+  const legacy = migrateLegacyTheme(obj.theme);
+  const surface: UiSurface =
+    typeof obj.surface === "string" && (UI_SURFACES as readonly string[]).includes(obj.surface)
+      ? (obj.surface as UiSurface)
+      : (legacy?.surface ?? base.surface);
+  const accent: UiAccent =
+    typeof obj.accent === "string" && (UI_ACCENTS as readonly string[]).includes(obj.accent)
+      ? (obj.accent as UiAccent)
+      : (legacy?.accent ?? base.accent);
 
   const density: UiDensity = obj.density === "compact" ? "compact" : "standard";
   const showSidebarBadges =
@@ -151,6 +180,8 @@ export function sanitizeUiPreferences(raw: unknown): UiPreferences {
   }
 
   return {
+    surface,
+    accent,
     density,
     defaultView,
     showSidebarBadges,
@@ -190,6 +221,12 @@ export function saveUiPreferences(prefs: UiPreferences): UiPreferences {
     /* Depolama kapalıysa yalnız mevcut oturumda geçerli kalır. */
   }
   return clean;
+}
+
+export function applyUiAppearance(surface: UiSurface, accent: UiAccent): void {
+  if (typeof document === "undefined") return;
+  document.documentElement.dataset.surface = surface;
+  document.documentElement.dataset.accent = accent;
 }
 
 export function applyUiDensity(density: UiDensity): void {

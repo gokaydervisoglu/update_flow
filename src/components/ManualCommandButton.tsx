@@ -1,10 +1,10 @@
 import { t } from "../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Copy, Terminal } from "lucide-react";
+import { Check, Copy, Terminal, X } from "lucide-react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { manualCommand, type ManualSource } from "../lib/manualCommands";
 import { useEscape } from "../lib/useEscape";
-import { Button } from "./ui";
+import { Button, Card } from "./ui";
 
 /** "Kopyalandı" geri bildiriminin ekranda kaldığı süre (ms). */
 const COPY_FEEDBACK_MS = 2000;
@@ -80,32 +80,88 @@ export function ManualCommandButton({
   return (
     <div className="relative" ref={rootRef}>
       <Button variant="ghost" onClick={() => setOpen((o) => !o)} aria-label={t("command")}>
-        <Terminal size={15} /> {label ?? t("command")}
+        <Terminal size={14} /> {label ?? t("command")}
       </Button>
       {open && (
-        <div className="absolute right-0 top-full z-20 mt-2 w-96 rounded-xl border border-slate-700 bg-slate-900 p-3 shadow-2xl shadow-black/50">
-          <code className="block select-text break-all rounded-lg bg-slate-950 px-3 py-2 font-mono text-xs leading-5 text-slate-200">
+        <div className="absolute right-0 top-full z-30 mt-2 w-96 rounded-card border border-edge-strong bg-surface-2 p-3 shadow-[0_12px_32px_var(--uf-shadow)]">
+          <code className="block select-text break-all rounded-control border border-edge bg-canvas px-3 py-2 font-mono text-xs leading-5 text-ink">
             {command}
           </code>
-          <div className="mt-2 flex items-center justify-between gap-2">
+          <div className="mt-2.5 flex items-center justify-between gap-2">
             <span aria-live="polite">
               <Button
                 variant="subtle"
-                className="!px-3 !py-1.5 text-xs"
+                className="!px-2.5 !py-1 text-xs"
                 onClick={() => void copy(command)}
               >
                 {copied ? <Check size={13} /> : <Copy size={13} />}
                 {copied ? t("copied") : t("copy")}
               </Button>
             </span>
-            <span className="text-xs text-slate-500">
+            <span className="text-xs text-ink-muted">
               {selection.length === 0 ? t("allPackages") : t("selectedPackages0", selection.length)}
             </span>
           </div>
-          <p className="mt-2 text-xs text-slate-400">{descriptions()[source]}</p>
+          <p className="mt-2 text-xs text-ink-secondary">{descriptions()[source]}</p>
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Üç nokta (`⋯`) menüsünden açılan satır içi terminal komutu kartı.
+ * Kullanıcı komutu kopyalayabilir veya paneli kapatabilir; uygulama komutu çalıştırmaz.
+ */
+export function ManualCommandPanel({
+  source,
+  selection,
+  onClose,
+}: {
+  source: ManualSource;
+  selection: readonly string[];
+  onClose: () => void;
+}) {
+  const { copied, copy } = useCopyFeedback();
+  const command = manualCommand(source, selection);
+  useEscape(true, onClose);
+
+  return (
+    <Card className="border-edge-strong p-3.5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center gap-2 text-xs font-medium text-ink">
+          <Terminal size={14} className="text-accent-text" />
+          <span>{t("command")}</span>
+          <span className="text-ink-muted">
+            · {selection.length === 0 ? t("allPackages") : t("selectedPackages0", selection.length)}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={t("close")}
+          className="cursor-pointer rounded-control p-1 text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink"
+        >
+          <X size={14} />
+        </button>
+      </div>
+      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+        <code className="min-w-0 flex-1 select-text break-all rounded-control border border-edge bg-canvas px-3 py-2 font-mono text-xs leading-5 text-ink">
+          {command}
+        </code>
+        <span aria-live="polite">
+          <Button
+            variant="subtle"
+            className="!px-3 !py-1.5 text-xs"
+            onClick={() => void copy(command)}
+          >
+            {copied ? <Check size={13} className="text-ok" /> : <Copy size={13} />}
+            {copied ? t("copied") : t("copy")}
+          </Button>
+        </span>
+      </div>
+      <p className="mt-2 text-xs text-ink-secondary">{descriptions()[source]}</p>
+    </Card>
   );
 }
 
@@ -122,10 +178,10 @@ export function CopyCommandIcon({ source, name }: { source: ManualSource; name: 
       onClick={() => void copy(manualCommand(source, [name]))}
       aria-label={t("copyTerminalCommand")}
       title={t("copyTerminalCommand")}
-      className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-slate-500 transition-colors hover:text-indigo-300"
+      className="inline-flex cursor-pointer items-center gap-1 rounded-control px-1.5 py-1 text-ink-muted transition-colors hover:bg-surface-2 hover:text-accent-text"
     >
-      {copied ? <Check size={14} className="text-emerald-400" /> : <Terminal size={14} />}
-      {copied && <span className="text-xs text-emerald-400">{t("copied")}</span>}
+      {copied ? <Check size={14} className="text-ok" /> : <Terminal size={14} />}
+      {copied && <span className="text-xs text-ok">{t("copied")}</span>}
     </button>
   );
 }

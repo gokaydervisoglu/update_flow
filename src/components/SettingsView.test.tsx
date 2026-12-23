@@ -115,6 +115,8 @@ describe("Ayarlar ve Arayüz Özelleştirme", () => {
   afterEach(() => {
     localStorage.clear();
     delete document.documentElement.dataset.density;
+    delete document.documentElement.dataset.surface;
+    delete document.documentElement.dataset.accent;
     applyLanguage("tr");
   });
 
@@ -122,22 +124,24 @@ describe("Ayarlar ve Arayüz Özelleştirme", () => {
     setLinuxState();
     render(<App />);
 
-    // Başlangıçta Genel Bakış'ta Bekleyen sistem paketleri ve Paket ve Sistem Kaynakları görünür.
-    expect(screen.getByText("Bekleyen sistem paketleri")).toBeInTheDocument();
+    // Başlangıçta Genel Bakış'ta Sistem paketi kartı ve Paket ve Sistem Kaynakları görünür;
+    // tek tek bekleyen paket listeleri gösterilmez.
+    expect(screen.getByText("Sistem paketi (apt)")).toBeInTheDocument();
     expect(screen.getByText(/Paket ve Sistem Kaynakları/)).toBeInTheDocument();
+    expect(screen.queryByText("Bekleyen sistem paketleri")).toBeNull();
 
     // Ayarlar > Genel Bakış sekmesine geç ve iki bölümü kapat.
     fireEvent.click(screen.getByRole("button", { name: "Ayarlar" }));
     fireEvent.click(screen.getByRole("tab", { name: "Genel Bakış" }));
-    fireEvent.click(screen.getByRole("switch", { name: "Bekleyen sistem paketleri" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Sistem paketi (APT) kartı" }));
     fireEvent.click(screen.getByRole("switch", { name: "Paket ve Sistem Kaynakları" }));
 
     // Genel Bakış'a dön: gizlenenler görünmez.
     fireEvent.click(screen.getByRole("button", { name: "Genel Bakış" }));
-    expect(screen.queryByText("Bekleyen sistem paketleri")).toBeNull();
+    expect(screen.queryByText("Sistem paketi (apt)")).toBeNull();
     expect(screen.queryByText(/Paket ve Sistem Kaynakları/)).toBeNull();
-    // Diğer bölümler görünmeye devam eder.
-    expect(screen.getByText("Bekleyen uygulama güncellemeleri")).toBeInTheDocument();
+    // Diğer özet kartları görünmeye devam eder.
+    expect(screen.getByText("Uygulama güncellemesi")).toBeInTheDocument();
 
     // Varsayılanlara Sıfırla her şeyi geri getirir.
     fireEvent.click(screen.getByRole("button", { name: "Ayarlar" }));
@@ -149,7 +153,7 @@ describe("Ayarlar ve Arayüz Özelleştirme", () => {
     expect(screen.getByText("Tüm ayarlar varsayılan değerlere sıfırlandı.")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Genel Bakış" }));
-    expect(screen.getByText("Bekleyen sistem paketleri")).toBeInTheDocument();
+    expect(screen.getByText("Sistem paketi (apt)")).toBeInTheDocument();
     expect(screen.getByText(/Paket ve Sistem Kaynakları/)).toBeInTheDocument();
   });
 
@@ -225,5 +229,32 @@ describe("Ayarlar ve Arayüz Özelleştirme", () => {
     expect(scheduleSelect.textContent).toContain("Her 6 saatte bir");
     expect(scheduleSelect.textContent).toContain("Her 12 saatte bir");
     expect(scheduleSelect.textContent).toContain("Her 24 saatte bir");
+  });
+
+  it("Görünüm sekmesinde zemin ve vurgu rengini bağımsız değiştirir, varsayılan Gece+İndigo olur", () => {
+    setLinuxState();
+    render(<App />);
+    expect(document.documentElement.dataset.surface).toBe("midnight");
+    expect(document.documentElement.dataset.accent).toBe("indigo");
+
+    fireEvent.click(screen.getByRole("button", { name: "Ayarlar" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Görünüm ve Arayüz" }));
+
+    expect(screen.getByRole("button", { name: /^Gece/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /^İndigo/ })).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: /^Beyaz/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Monokrom/ }));
+    expect(document.documentElement.dataset.surface).toBe("light");
+    expect(document.documentElement.dataset.accent).toBe("mono");
+
+    fireEvent.click(screen.getByRole("button", { name: /^Saf OLED/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Çelik Mavi/ }));
+    expect(document.documentElement.dataset.surface).toBe("oled");
+    expect(document.documentElement.dataset.accent).toBe("steel");
+
+    fireEvent.click(screen.getByRole("button", { name: "Varsayılanlara Sıfırla" }));
+    expect(document.documentElement.dataset.surface).toBe("midnight");
+    expect(document.documentElement.dataset.accent).toBe("indigo");
   });
 });

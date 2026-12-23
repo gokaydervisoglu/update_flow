@@ -3,7 +3,6 @@ import { useMemo, useState } from "react";
 import {
   Package,
   RefreshCw,
-  Search,
   Zap,
   CheckCircle2,
   AlertTriangle,
@@ -23,17 +22,20 @@ import {
   Coffee,
   Terminal,
   Ban,
-  XCircle,
   Clock,
   SkipForward,
+  Check,
   type LucideIcon,
 } from "lucide-react";
 import { snoozeUntilDays } from "../lib/tracking";
+import { manualCommand } from "../lib/manualCommands";
 import { useStore } from "../store";
-import { Badge, Button, Card, EmptyState } from "./ui";
+import { ActionMenu, type ActionMenuItem } from "./ActionMenu";
+import { Badge, Button, Card, EmptyState, PageHeader, SearchInput } from "./ui";
 import { CancelButton, PkgStatusBadge, SkipButton } from "./RunControls";
 import { SkipModal } from "./SkipModal";
-import { CopyCommandIcon, ManualCommandButton } from "./ManualCommandButton";
+import { ManualCommandPanel, useCopyFeedback } from "./ManualCommandButton";
+import type { WingetPackage } from "../types";
 
 /** iconPath string'inden Lucide ikonu döndürür. Backend publisher bazlı seçer. */
 const ICON_MAP: Record<string, LucideIcon> = {
@@ -54,7 +56,81 @@ const ICON_MAP: Record<string, LucideIcon> = {
 
 function AppIcon({ iconPath }: { iconPath: string }) {
   const Icon = ICON_MAP[iconPath] ?? Package;
-  return <Icon size={18} className="shrink-0 text-slate-400" />;
+  return <Icon size={16} className="shrink-0 text-ink-muted" />;
+}
+
+function WingetRowActions({
+  pkg,
+  isPinned,
+  canPin,
+  upgrading,
+  onTogglePin,
+  onSkip,
+}: {
+  pkg: WingetPackage;
+  isPinned: boolean;
+  canPin: boolean;
+  upgrading: boolean;
+  onTogglePin: () => void;
+  onSkip: (opts?: { skippedVersion?: string; snoozeUntil?: number }) => void;
+}) {
+  const { copied, copy } = useCopyFeedback();
+
+  const items: ActionMenuItem[] = [
+    {
+      id: "copy-cmd",
+      label: copied ? t("copied") : t("copyTerminalCommand"),
+      icon: copied ? <Check size={13} className="text-ok" /> : <Terminal size={13} />,
+      onSelect: () => void copy(manualCommand("winget", [pkg.id])),
+    },
+    {
+      id: "pin",
+      label: isPinned ? t("resumeUnpin") : t("pin"),
+      title: !canPin
+        ? t("updateAppInstallerToEnablePinning")
+        : isPinned
+          ? t("resumeUnpin")
+          : t("pin"),
+      icon: isPinned ? <PinOff size={13} /> : <Pin size={13} />,
+      tone: isPinned ? "warn" : "default",
+      dividerBefore: true,
+      disabled: upgrading || !canPin,
+      onSelect: onTogglePin,
+    },
+    {
+      id: "skip-version",
+      label: t("skipVersion"),
+      hint: pkg.available,
+      title: t("skipThisVersionHint", pkg.available),
+      icon: <SkipForward size={13} />,
+      disabled: upgrading,
+      onSelect: () => onSkip({ skippedVersion: pkg.available }),
+    },
+    {
+      id: "snooze-7d",
+      label: t("snooze7d"),
+      title: t("snooze7DaysHint"),
+      icon: <Clock size={13} />,
+      disabled: upgrading,
+      onSelect: () => onSkip({ snoozeUntil: snoozeUntilDays(7) }),
+    },
+    {
+      id: "skip-perm",
+      label: t("skipPermanentlyHide"),
+      icon: <Ban size={13} />,
+      tone: "danger",
+      disabled: upgrading,
+      onSelect: () => onSkip(),
+    },
+  ];
+
+  return (
+    <ActionMenu
+      label={`${pkg.name} · ${t("packageActions")}`}
+      items={items}
+      feedback={copied ? t("copied") : null}
+    />
+  );
 }
 
 export function WingetView() {
@@ -80,6 +156,7 @@ export function WingetView() {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [skipModalOpen, setSkipModalOpen] = useState(false);
+  const [showCommand, setShowCommand] = useState(false);
 
   const filtered = useMemo(() => {
     if (!winget) return [];
@@ -106,54 +183,78 @@ export function WingetView() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold text-white">{t("applicationUpdates")}</h1>
-          <p className="text-sm text-slate-400">{t("newVersionsOfPackagesInstalledThrough")}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <ManualCommandButton source="winget" selection={ids} />
-          {skipped.length > 0 && (
-            <Button variant="ghost" onClick={() => setSkipModalOpen(true)}>
-              <Ban size={15} className="text-amber-400" /> {t("skippedTab")}
-              <Badge tone="amber">{skipped.length}</Badge>
-            </Button>
-          )}
-          <CancelButton />
-          <SkipButton />
-          <Button
-            variant="ghost"
-            onClick={() => refreshWinget()}
-            busy={wingetLoading}
-            disabled={upgrading}
-          >
-            <RefreshCw size={15} /> {t("rescan")}
-          </Button>
-          {ids.length > 0 ? (
-            <Button busy={upgrading} onClick={runSelected}>
-              <Zap size={15} /> {t("updateSelected")}
-              {ids.length})
-            </Button>
-          ) : (
+      <PageHeader
+        title={t("applicationUpdates")}
+        subtitle={t("newVersionsOfPackagesInstalledThrough")}
+        actions={
+          <>
+            <CancelButton />
+            <SkipButton />
             <Button
-              busy={upgrading}
-              disabled={!winget?.some((p) => !pinned.has(p.id)) || wingetLoading || !!wingetError}
-              onClick={() => upgrade([])}
+              variant="ghost"
+              onClick={() => refreshWinget()}
+              busy={wingetLoading}
+              disabled={upgrading}
             >
-              <Zap size={15} /> {t("updateAll")}
+              <RefreshCw size={14} /> {t("rescan")}
             </Button>
-          )}
-        </div>
-      </div>
+            {ids.length > 0 ? (
+              <Button busy={upgrading} onClick={runSelected}>
+                <Zap size={14} /> {t("updateSelected")}
+                {ids.length})
+              </Button>
+            ) : (
+              <Button
+                busy={upgrading}
+                disabled={!winget?.some((p) => !pinned.has(p.id)) || wingetLoading || !!wingetError}
+                onClick={() => upgrade([])}
+              >
+                <Zap size={14} /> {t("updateAll")}
+              </Button>
+            )}
+            <ActionMenu
+              label={t("moreActions")}
+              size="md"
+              items={[
+                {
+                  id: "toggle-command",
+                  label: showCommand ? t("hideTerminalCommand") : t("showTerminalCommand"),
+                  icon: <Terminal size={13} />,
+                  onSelect: () => setShowCommand((v) => !v),
+                },
+                ...(skipped.length > 0
+                  ? [
+                      {
+                        id: "open-skipped",
+                        label: t("skippedTab"),
+                        hint: String(skipped.length),
+                        icon: <Ban size={13} />,
+                        onSelect: () => setSkipModalOpen(true),
+                      } satisfies ActionMenuItem,
+                    ]
+                  : []),
+              ]}
+            />
+          </>
+        }
+      />
 
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-300">
+      {showCommand && (
+        <ManualCommandPanel
+          source="winget"
+          selection={ids}
+          onClose={() => setShowCommand(false)}
+        />
+      )}
+
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-secondary">
         {elevated ? (
-          <span className="flex items-center gap-2 text-emerald-300">
-            <Shield size={15} /> {t("runningAsAdministrator")}
+          <span className="inline-flex items-center gap-1.5 font-medium text-ok">
+            <Shield size={14} /> {t("runningAsAdministrator")}
           </span>
         ) : (
           <label
-            className="flex cursor-pointer items-center gap-3"
+            className="flex cursor-pointer items-center gap-2.5"
             title={t("askForAdministratorRightsOnceHint")}
           >
             <input
@@ -161,17 +262,17 @@ export function WingetView() {
               checked={adminOnce}
               disabled={upgrading}
               onChange={(e) => setAdminOnce(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-600 bg-slate-800 accent-indigo-500"
+              className="h-3.5 w-3.5 cursor-pointer rounded-xs border-edge-strong bg-canvas accent-[var(--uf-accent)]"
             />
-            <Shield size={15} className="text-slate-400" />
-            {t("askForAdministratorRightsOnce")}
+            <Shield size={14} className="text-ink-muted" />
+            <span>{t("askForAdministratorRightsOnce")}</span>
           </label>
         )}
       </div>
 
       {lastRun && !upgrading && (
-        <Card className="flex flex-wrap items-center gap-3 p-4 text-sm">
-          <span className="font-medium text-slate-200">{t("lastRun")}</span>
+        <Card className="flex flex-wrap items-center gap-2.5 px-4 py-3 text-xs">
+          <span className="font-semibold text-ink">{t("lastRun")}</span>
           {lastRun.success > 0 && (
             <Badge tone="green">
               {lastRun.success} {t("updated")}
@@ -195,27 +296,34 @@ export function WingetView() {
           {lastRun.success === 0 &&
             lastRun.failed === 0 &&
             lastRun.cancelled === 0 &&
-            lastRun.skipped === 0 && <span className="text-slate-400">{t("noChanges")}</span>}
+            lastRun.skipped === 0 && <span className="text-ink-secondary">{t("noChanges")}</span>}
         </Card>
       )}
 
-      <div className="relative">
-        <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
-        <input
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchInput
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t("searchByPackageNameOrId")}
-          className="w-full rounded-xl border border-slate-800 bg-slate-900/60 py-2.5 pl-10 pr-4 text-sm text-slate-200 placeholder:text-slate-500 focus:border-indigo-500/60 focus:outline-none"
         />
+        {skipped.length > 0 && (
+          <Button
+            variant="ghost"
+            onClick={() => setSkipModalOpen(true)}
+            className="!border-warn-border !bg-warn-bg !px-3 !py-1.5 text-xs !text-warn hover:opacity-85"
+          >
+            <Ban size={13} className="text-warn" /> {t("skippedTab")} ({skipped.length})
+          </Button>
+        )}
       </div>
 
       {wingetError && (
-        <Card className="border-rose-500/30 p-4">
-          <div className="flex items-start gap-3 text-sm text-rose-300">
-            <AlertTriangle size={17} className="mt-0.5 shrink-0" />
+        <Card className="border-danger-border border-l-2 border-l-danger bg-danger-bg p-4">
+          <div className="flex items-start gap-3 text-[13px] text-danger-text">
+            <AlertTriangle size={16} className="mt-0.5 shrink-0 text-danger" />
             <div>
-              <p className="font-medium">{t("couldNotStartWinget")}</p>
-              <p className="mt-1 text-rose-300/80">{wingetError}</p>
+              <p className="font-semibold">{t("couldNotStartWinget")}</p>
+              <p className="mt-1 text-xs text-danger-text/85">{wingetError}</p>
             </div>
           </div>
         </Card>
@@ -224,36 +332,36 @@ export function WingetView() {
       <Card>
         {wingetLoading && !upgrading ? (
           <EmptyState
-            icon={<RefreshCw size={22} className="animate-spin" />}
+            icon={<RefreshCw size={20} className="animate-spin" />}
             title={t("scanning")}
             description={t("loadingWingetPackagesThisMayTake")}
           />
         ) : wingetError ? (
           // Başarısız tarama "güncel" gibi gösterilmez (D5.1).
           <EmptyState
-            icon={<AlertTriangle size={22} />}
+            icon={<AlertTriangle size={20} />}
             title={t("scanFailed")}
             description={t("theScanCouldNotFinishSelect")}
           />
         ) : !winget || winget.length === 0 ? (
           <EmptyState
-            icon={winget ? <CheckCircle2 size={22} /> : <Package size={22} />}
+            icon={winget ? <CheckCircle2 size={20} /> : <Package size={20} />}
             title={winget ? t("everythingIsUpToDate") : t("noScanYet")}
             description={winget ? t("allWingetPackagesAreUpTo") : t("wingetRescan")}
           />
         ) : (
-          <table className="w-full text-sm">
+          <table className="w-full text-[13px]">
             <thead>
-              <tr className="border-b border-slate-800/80 text-left text-xs uppercase tracking-wider text-slate-500">
-                <th className="w-10 px-4 py-3" />
-                <th className="px-2 py-3 font-medium">{t("package")}</th>
-                <th className="px-2 py-3 font-medium">{t("current")}</th>
-                <th className="px-2 py-3 font-medium">{t("new")}</th>
-                <th className="px-2 py-3 font-medium">{t("source")}</th>
-                <th className="w-60 px-4 py-3 text-right font-medium">{t("status")}</th>
+              <tr className="border-b border-edge text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                <th className="w-10 px-4 py-2.5" />
+                <th className="px-2 py-2.5">{t("package")}</th>
+                <th className="px-2 py-2.5">{t("current")}</th>
+                <th className="px-2 py-2.5">{t("new")}</th>
+                <th className="px-2 py-2.5">{t("source")}</th>
+                <th className="w-44 px-4 py-2.5 text-right">{t("status")}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60">
+            <tbody className="divide-y divide-edge">
               {filtered.map((p) => {
                 const run = pkgRun[p.id];
                 const running = run?.status === "running";
@@ -262,97 +370,54 @@ export function WingetView() {
                   <tr
                     key={p.id}
                     className={
-                      running ? "bg-violet-500/[0.06]" : "transition-colors hover:bg-slate-800/30"
+                      running ? "bg-accent-soft" : "transition-colors hover:bg-surface-hover"
                     }
                   >
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-2.5">
                       <input
                         type="checkbox"
                         checked={!isPinned && selected.has(p.id)}
                         onChange={() => toggle(p.id)}
                         disabled={upgrading || isPinned}
-                        className="h-4 w-4 rounded border-slate-600 bg-slate-800 accent-indigo-500"
+                        className="h-3.5 w-3.5 cursor-pointer rounded-xs border-edge-strong bg-canvas accent-[var(--uf-accent)]"
                       />
                     </td>
-                    <td className={isPinned ? "px-2 py-3 opacity-60" : "px-2 py-3"}>
+                    <td className={isPinned ? "px-2 py-2.5 opacity-60" : "px-2 py-2.5"}>
                       <div className="flex items-center gap-2">
                         <AppIcon iconPath={p.iconPath} />
-                        <p className="font-medium text-slate-200">{p.name}</p>
+                        <p className="font-medium text-ink">{p.name}</p>
                         {isPinned && (
                           <Badge tone="amber">
                             <Pin size={10} className="mr-1" /> {t("pinned")}
                           </Badge>
                         )}
-                        <button
-                          title={
-                            !canPin
-                              ? t("updateAppInstallerToEnablePinning")
-                              : isPinned
-                                ? t("resumeUnpin")
-                                : t("pin")
-                          }
-                          disabled={upgrading || !canPin}
-                          onClick={() => togglePin(p.id)}
-                          className="text-slate-500 transition-colors hover:text-amber-400 disabled:opacity-40"
-                        >
-                          {isPinned ? <PinOff size={13} /> : <Pin size={13} />}
-                        </button>
-                        <button
-                          title={t("skipThisVersionHint", p.available)}
-                          disabled={upgrading}
-                          onClick={() =>
-                            void skipPackagePermanent(p.id, p.name, {
-                              skippedVersion: p.available,
-                            })
-                          }
-                          className="text-slate-500 transition-colors hover:text-indigo-400 disabled:opacity-40"
-                        >
-                          <SkipForward size={13} />
-                        </button>
-                        <button
-                          title={t("snooze7DaysHint")}
-                          disabled={upgrading}
-                          onClick={() =>
-                            void skipPackagePermanent(p.id, p.name, {
-                              snoozeUntil: snoozeUntilDays(7),
-                            })
-                          }
-                          className="text-slate-500 transition-colors hover:text-amber-400 disabled:opacity-40"
-                        >
-                          <Clock size={13} />
-                        </button>
-                        <button
-                          title={t("skipPermanentlyHide")}
-                          disabled={upgrading}
-                          onClick={() => void skipPackagePermanent(p.id, p.name)}
-                          className="text-slate-500 transition-colors hover:text-rose-400 disabled:opacity-40"
-                        >
-                          <XCircle size={13} />
-                        </button>
                       </div>
-                      <p className="text-xs text-slate-500">{p.id}</p>
+                      <p className="mt-0.5 pl-6 font-mono text-[11px] text-ink-muted">{p.id}</p>
                       {running && (
-                        <div className="mt-2 h-1 w-full max-w-52 overflow-hidden rounded-full bg-slate-800">
+                        <div className="mt-2 ml-6 h-1 w-full max-w-52 overflow-hidden rounded-full bg-surface-2">
                           <div
-                            className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-violet-500 transition-[width] duration-300"
+                            className="h-full rounded-full bg-accent transition-[width] duration-300"
                             style={{ width: `${run?.percent ?? 4}%` }}
                           />
                         </div>
                       )}
                       {run?.status === "failed" && run.message && (
-                        <p className="mt-1 text-xs text-rose-400/80">{run.message}</p>
+                        <p className="mt-1 pl-6 text-xs text-danger">{run.message}</p>
                       )}
                     </td>
-                    <td className="px-2 py-3 text-slate-400">{p.version}</td>
-                    <td className="px-2 py-3 font-medium text-emerald-400">{p.available}</td>
-                    <td className="px-2 py-3">
+                    <td className="px-2 py-2.5 font-mono text-xs text-ink-secondary tabular-nums">
+                      {p.version}
+                    </td>
+                    <td className="px-2 py-2.5 font-mono text-xs font-medium text-ok tabular-nums">
+                      {p.available}
+                    </td>
+                    <td className="px-2 py-2.5">
                       <Badge tone="violet">{p.source || "winget"}</Badge>
                     </td>
-                    <td className="px-4 py-3 text-right">
-                      <span className="inline-flex items-center gap-2">
-                        <CopyCommandIcon source="winget" name={p.id} />
+                    <td className="px-4 py-2.5 text-right">
+                      <div className="inline-flex items-center justify-end gap-1.5">
                         {isPinned ? (
-                          <span className="text-xs text-amber-300">{t("unpinFirst")}</span>
+                          <span className="text-xs text-warn">{t("unpinFirst")}</span>
                         ) : run ? (
                           <>
                             <PkgStatusBadge state={run} />
@@ -369,14 +434,22 @@ export function WingetView() {
                         ) : (
                           <Button
                             variant="subtle"
-                            className="!px-3 !py-1.5 text-xs"
+                            className="!px-2.5 !py-1 text-xs"
                             disabled={upgrading}
                             onClick={() => upgrade([p.id])}
                           >
                             {t("updateAction")}
                           </Button>
                         )}
-                      </span>
+                        <WingetRowActions
+                          pkg={p}
+                          isPinned={isPinned}
+                          canPin={canPin}
+                          upgrading={upgrading}
+                          onTogglePin={() => togglePin(p.id)}
+                          onSkip={(opts) => void skipPackagePermanent(p.id, p.name, opts)}
+                        />
+                      </div>
                     </td>
                   </tr>
                 );
@@ -387,31 +460,31 @@ export function WingetView() {
       </Card>
 
       {completed.length > 0 && (
-        <Card className="p-5">
-          <div className="mb-3 flex items-center gap-2">
-            <History size={15} className="text-emerald-400" />
-            <h2 className="text-sm font-semibold text-slate-200">
+        <Card>
+          <div className="flex items-center gap-2 border-b border-edge px-4 py-3">
+            <History size={14} className="text-ok" />
+            <h2 className="text-[13px] font-semibold text-ink">
               {t("updatedThisSession")}
               {completed.length})
             </h2>
           </div>
-          <ul className="divide-y divide-slate-800/60">
+          <ul className="divide-y divide-edge">
             {[...completed].reverse().map((c) => (
               <li
                 key={`${c.id}-${c.at}`}
-                className="flex items-center justify-between gap-4 py-2.5"
+                className="flex items-center justify-between gap-4 px-4 py-2.5"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-sm text-slate-200">{c.name}</p>
-                  <p className="truncate text-xs text-slate-500">{c.id}</p>
+                  <p className="truncate text-[13px] font-medium text-ink">{c.name}</p>
+                  <p className="truncate font-mono text-[11px] text-ink-muted">{c.id}</p>
                 </div>
-                <div className="flex shrink-0 items-center gap-3 text-xs">
+                <div className="flex shrink-0 items-center gap-3 font-mono text-xs tabular-nums">
                   {c.from && c.to && (
-                    <span className="text-slate-500">
-                      {c.from} → <span className="text-emerald-400">{c.to}</span>
+                    <span className="text-ink-muted">
+                      {c.from} → <span className="text-ok">{c.to}</span>
                     </span>
                   )}
-                  <span className="text-slate-600">
+                  <span className="text-ink-muted">
                     {new Date(c.at).toLocaleTimeString(document.documentElement.lang || undefined, {
                       hour: "2-digit",
                       minute: "2-digit",

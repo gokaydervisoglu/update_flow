@@ -114,8 +114,8 @@ describe("Dashboard — Linux (D5.2)", () => {
     renderDashboard();
     expect(screen.queryByText("Güncel")).toBeNull();
     expect(screen.getByText("1 kaynak taranamadı.")).toBeInTheDocument();
-    const aptCard = screen.getByText("Taranamadı").closest(".rounded-2xl");
-    expect(aptCard).toHaveClass("border-rose-500/30");
+    const aptCard = screen.getByText("Taranamadı").closest(".uf-card");
+    expect(aptCard).toHaveClass("border-t-danger");
   });
 
   it("Uygulamalar henüz taranmadıysa Güncel denmez", () => {
@@ -132,10 +132,12 @@ describe("Dashboard — Linux (D5.2)", () => {
     expect(screen.queryByText(/^4 bekleyen/)).toBeNull();
   });
 
-  it("Uygulamalar kartı Sistem Paketleri'nin alt kümesi olduğunu söyler", () => {
-    setState();
+  it("Uygulamalar kartı Sistem Paketleri'nin alt kümesi olduğunu söyler ve tek tek paket listesi çizmez", () => {
+    setState({ apt: [aptPkg("openssl")], linuxApps: [app("Firefox")] });
     renderDashboard();
     expect(screen.getByText(/Sistem Paketleri'nin bir alt kümesi/)).toBeInTheDocument();
+    expect(screen.queryByText("openssl")).toBeNull();
+    expect(screen.queryByText("Firefox")).toBeNull();
   });
 });
 
