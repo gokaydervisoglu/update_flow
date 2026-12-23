@@ -5,14 +5,13 @@ import type { Release } from '../../lib/release';
 interface Props { t: Dict; rel: Release }
 const { t, rel } = Astro.props;
 const bands = [
-  'top:46%;height:120px;background:linear-gradient(90deg,transparent 5%,rgba(99,102,241,.35) 35%,rgba(139,92,246,.45) 55%,transparent 90%)',
-  'top:62%;height:80px;background:linear-gradient(90deg,transparent 15%,rgba(129,140,248,.28) 50%,transparent 85%)',
-  'top:30%;height:50px;background:linear-gradient(90deg,transparent 30%,rgba(167,139,250,.18) 60%,transparent 90%)',
+  'top:46%;height:100px;background:linear-gradient(90deg,transparent 8%,rgba(88,91,230,.24) 38%,rgba(99,102,241,.28) 58%,transparent 90%)',
+  'top:62%;height:68px;background:linear-gradient(90deg,transparent 15%,rgba(99,102,241,.18) 50%,transparent 85%)',
 ];
 ---
 <section class="uf-container uf-section">
   <div class="final">
-    <div aria-hidden="true" style="position:absolute;inset:0;background:radial-gradient(70% 55% at 50% 110%,rgba(79,70,229,.45),transparent 70%)"></div>
+    <div aria-hidden="true" style="position:absolute;inset:0;background:radial-gradient(70% 55% at 50% 110%,rgba(88,91,230,.32),transparent 70%)"></div>
     {bands.map((s) => <div aria-hidden="true" style={`position:absolute;left:-10%;right:-10%;transform:rotate(-18deg);${s}`}></div>)}
     <h2 class="final-h2">{t.final.h2}</h2>
     <p style="position:relative;margin:14px 0 0;font-size:18px;color:#d4d4d8">{t.final.sub}</p>
@@ -21,7 +20,7 @@ const bands = [
   </div>
 </section>
 <style>
-  .final { position: relative; overflow: hidden; border: 1px solid #1f2024; border-radius: 24px; background: #0b0c0f; padding: 110px 24px; text-align: center; }
+  .final { position: relative; overflow: hidden; border: 1px solid #21222d; border-radius: 18px; background: #08080b; padding: 104px 24px; text-align: center; }
   .final-h2 { position: relative; margin: 0; font-size: 60px; line-height: 1.05; letter-spacing: -0.04em; font-weight: 600; color: #fff; }
   @media (max-width: 767px) { .final { padding: 72px 20px; border-radius: 20px; } .final-h2 { font-size: 36px; } }
 </style>
