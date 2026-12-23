@@ -66,11 +66,24 @@ export function SkipModal({ onClose }: { onClose: () => void }) {
                       />
                       <p className="truncate text-sm font-medium text-slate-200">{entry.name}</p>
                     </div>
-                    <div className="mt-1 flex items-center gap-2 pl-4">
+                    <div className="mt-1 flex flex-wrap items-center gap-2 pl-4">
                       <span className="truncate text-xs text-slate-500">{entry.id}</span>
                       <Badge tone={entry.reason === "auto-failed" ? "rose" : "amber"}>
                         {entry.reason === "auto-failed" ? t("autoSkip") : t("manualSkip")}
                       </Badge>
+                      {entry.skippedVersion && (
+                        <Badge tone="default">
+                          {t("skippedVersionBadge", entry.skippedVersion)}
+                        </Badge>
+                      )}
+                      {typeof entry.snoozeUntil === "number" && (
+                        <Badge tone="default">
+                          {t(
+                            "snoozedUntilBadge",
+                            new Date(entry.snoozeUntil * 1000).toLocaleDateString(),
+                          )}
+                        </Badge>
+                      )}
                     </div>
                   </div>
                   <Button

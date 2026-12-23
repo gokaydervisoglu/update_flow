@@ -24,8 +24,11 @@ import {
   Terminal,
   Ban,
   XCircle,
+  Clock,
+  SkipForward,
   type LucideIcon,
 } from "lucide-react";
+import { snoozeUntilDays } from "../lib/tracking";
 import { useStore } from "../store";
 import { Badge, Button, Card, EmptyState } from "./ui";
 import { CancelButton, PkgStatusBadge, SkipButton } from "./RunControls";
@@ -293,6 +296,30 @@ export function WingetView() {
                           className="text-slate-500 transition-colors hover:text-amber-400 disabled:opacity-40"
                         >
                           {isPinned ? <PinOff size={13} /> : <Pin size={13} />}
+                        </button>
+                        <button
+                          title={t("skipThisVersionHint", p.available)}
+                          disabled={upgrading}
+                          onClick={() =>
+                            void skipPackagePermanent(p.id, p.name, {
+                              skippedVersion: p.available,
+                            })
+                          }
+                          className="text-slate-500 transition-colors hover:text-indigo-400 disabled:opacity-40"
+                        >
+                          <SkipForward size={13} />
+                        </button>
+                        <button
+                          title={t("snooze7DaysHint")}
+                          disabled={upgrading}
+                          onClick={() =>
+                            void skipPackagePermanent(p.id, p.name, {
+                              snoozeUntil: snoozeUntilDays(7),
+                            })
+                          }
+                          className="text-slate-500 transition-colors hover:text-amber-400 disabled:opacity-40"
+                        >
+                          <Clock size={13} />
                         </button>
                         <button
                           title={t("skipPermanentlyHide")}

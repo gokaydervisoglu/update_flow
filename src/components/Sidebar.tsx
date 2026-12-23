@@ -15,6 +15,7 @@ import {
   HardDrive,
   AppWindow,
   Layers,
+  History,
 } from "lucide-react";
 import type { ViewId } from "../types";
 import { isSidebarViewVisible, type UiPreferences } from "../lib/uiPreferences";
@@ -30,6 +31,7 @@ type NavItem = { id: ViewId; label: string; icon: typeof Package };
 function navItems(platform: string): NavItem[] {
   const common: NavItem[] = [
     { id: "dashboard", label: t("overview"), icon: LayoutDashboard },
+    { id: "history", label: t("updateHistory"), icon: History },
     { id: "log", label: t("activityLog"), icon: ScrollText },
     { id: "diagnostics", label: t("diagnostics"), icon: Stethoscope },
     { id: "settings", label: t("settings"), icon: Settings },

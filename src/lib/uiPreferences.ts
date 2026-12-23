@@ -38,6 +38,7 @@ export const LINUX_SIDEBAR_VIEWS: readonly ViewId[] = [
   "snap",
   "linux-sources",
   "developer",
+  "history",
   "log",
   "diagnostics",
   "settings",
@@ -48,6 +49,7 @@ export const WINDOWS_SIDEBAR_VIEWS: readonly ViewId[] = [
   "winget",
   "windows-update",
   "drivers",
+  "history",
   "log",
   "diagnostics",
   "settings",
@@ -55,6 +57,7 @@ export const WINDOWS_SIDEBAR_VIEWS: readonly ViewId[] = [
 
 const ALL_VIEW_IDS: ReadonlySet<string> = new Set<ViewId>([
   "dashboard",
+  "history",
   "log",
   "diagnostics",
   "settings",

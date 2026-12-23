@@ -1,7 +1,8 @@
 import { t } from "../i18n";
 import { useState } from "react";
-import { Ban } from "lucide-react";
+import { Ban, Clock } from "lucide-react";
 import { useStore } from "../store";
+import { snoozeUntilDays } from "../lib/tracking";
 import { Button } from "./ui";
 import { SkipModal } from "./SkipModal";
 
@@ -23,23 +24,48 @@ export function LinuxSkipped() {
 export function LinuxSkip({
   source,
   name,
+  version,
   disabled,
 }: {
   source: "apt" | "snap";
   name: string;
+  version?: string;
   disabled: boolean;
 }) {
   const { skipPackagePermanent } = useStore();
+  const id = source + ":" + name;
   return (
-    <Button
-      variant="ghost"
-      disabled={disabled}
-      className="!px-2 !py-1 text-xs"
-      title={t("hideFromUpdateflowRestoreItFrom")}
-      onClick={() => void skipPackagePermanent(source + ":" + name, name)}
-    >
-      {t("skip")}
-    </Button>
+    <div className="inline-flex items-center gap-1">
+      {version && (
+        <Button
+          variant="ghost"
+          disabled={disabled}
+          className="!px-2 !py-1 text-xs"
+          title={t("skipThisVersionHint", version)}
+          onClick={() => void skipPackagePermanent(id, name, { skippedVersion: version })}
+        >
+          {t("skipVersion")}
+        </Button>
+      )}
+      <Button
+        variant="ghost"
+        disabled={disabled}
+        className="!px-2 !py-1 text-xs"
+        title={t("snooze7DaysHint")}
+        onClick={() => void skipPackagePermanent(id, name, { snoozeUntil: snoozeUntilDays(7) })}
+      >
+        <Clock size={12} /> {t("snooze7d")}
+      </Button>
+      <Button
+        variant="ghost"
+        disabled={disabled}
+        className="!px-2 !py-1 text-xs"
+        title={t("hideFromUpdateflowRestoreItFrom")}
+        onClick={() => void skipPackagePermanent(id, name)}
+      >
+        {t("skip")}
+      </Button>
+    </div>
   );
 }
 

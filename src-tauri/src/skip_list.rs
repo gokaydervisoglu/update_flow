@@ -24,6 +24,29 @@ pub struct SkipEntry {
     pub name: String,
     pub reason: String,   // "manual" | "auto-failed"
     pub added_at: String, // epoch saniye ("epoch:...")
+    /// Belirli bir sürüm atlandıysa dolu olur; daha yeni sürüm gelince paket tekrar görünür.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skipped_version: Option<String>,
+    /// Erteleme bitiş zamanı (epoch saniye); süre dolunca paket tekrar görünür.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snooze_until: Option<u64>,
+}
+
+impl SkipEntry {
+    /// Kaydın verilen hedef sürüm ve şimdiki zaman için hâlâ etkin olup olmadığını döner.
+    pub fn is_active(&self, available_version: Option<&str>, now_secs: u64) -> bool {
+        if let Some(until) = self.snooze_until {
+            if now_secs >= until {
+                return false;
+            }
+        }
+        if let (Some(skipped), Some(avail)) = (self.skipped_version.as_deref(), available_version) {
+            if !skipped.is_empty() && !avail.is_empty() && skipped != avail {
+                return false;
+            }
+        }
+        true
+    }
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
@@ -145,21 +168,41 @@ impl SkipListStore {
     /// Bir paket ekler. ID zaten varsa günceller (reason/name/addedAt yenilenir).
     /// Okuma sırasında bozuk dosya bulunursa yedeklenir ve uyarı döner.
     pub fn add(&self, id: &str, name: &str, reason: &str) -> Result<Option<String>, String> {
+        self.add_with_options(id, name, reason, None, None)
+    }
+
+    /// Sürüm atlama (`skipped_version`) veya erteleme (`snooze_until`) seçenekleriyle paket ekler.
+    pub fn add_with_options(
+        &self,
+        id: &str,
+        name: &str,
+        reason: &str,
+        skipped_version: Option<String>,
+        snooze_until: Option<u64>,
+    ) -> Result<Option<String>, String> {
         let _guard = WRITE_LOCK
             .lock()
             .map_err(|_| "Atlama listesi kilidi alınamadı.".to_string())?;
         let (mut list, warning) = self.read_noted();
         let now = now_epoch();
+        let clean_ver = skipped_version.and_then(|v| {
+            let trimmed = v.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_string())
+        });
         if let Some(entry) = list.packages.iter_mut().find(|e| e.id == id) {
             entry.name = name.to_string();
             entry.reason = reason.to_string();
             entry.added_at = now;
+            entry.skipped_version = clean_ver;
+            entry.snooze_until = snooze_until;
         } else {
             list.packages.push(SkipEntry {
                 id: id.to_string(),
                 name: name.to_string(),
                 reason: reason.to_string(),
                 added_at: now,
+                skipped_version: clean_ver,
+                snooze_until,
             });
         }
         self.write_locked(&list)?;
@@ -180,12 +223,17 @@ impl SkipListStore {
         Ok(warning)
     }
 
-    /// Tüm ID'leri HashSet olarak döndürür (filtreleme için hızlı arama) ve
-    /// [`Self::read_noted`] gibi okuma uyarısı verir.
+    /// Tüm etkin ID'leri HashSet olarak döndürür (filtreleme için hızlı arama) ve
+    /// [`Self::read_noted`] gibi okuma uyarısı verir. Süresi dolmuş ertelemeler gizlenmez.
     pub fn ids_noted(&self) -> (HashSet<String>, Option<String>) {
         let (list, warning) = self.read_noted();
+        let now = unix_secs();
         (
-            list.packages.iter().map(|e| e.id.clone()).collect(),
+            list.packages
+                .iter()
+                .filter(|e| e.is_active(None, now))
+                .map(|e| e.id.clone())
+                .collect(),
             warning,
         )
     }
@@ -244,17 +292,19 @@ fn emit_warning(app: &AppHandle, warning: Option<String>) {
     }
 }
 
-/// Bir paketi kalıcı atlama listesine ekler.
+/// Bir paketi kalıcı atlama, sürüm atlama veya erteleme listesine ekler.
 #[tauri::command]
 pub async fn skip_list_add(
     app: AppHandle,
     id: String,
     name: String,
     reason: String,
+    skipped_version: Option<String>,
+    snooze_until: Option<u64>,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let store = SkipListStore::real()?;
-        let warning = store.add(&id, &name, &reason)?;
+        let warning = store.add_with_options(&id, &name, &reason, skipped_version, snooze_until)?;
         emit_warning(&app, warning);
         Ok(())
     })
@@ -471,5 +521,26 @@ mod tests {
             h.join().unwrap();
         }
         assert_eq!(read(&store).packages.len(), 160);
+    }
+
+    #[test]
+    fn version_skip_and_snooze_respect_version_and_expiry() {
+        let (_dir, store) = temp_store("version-snooze");
+        store
+            .add_with_options("apt:curl", "curl", "manual", Some("8.1.0".into()), None)
+            .unwrap();
+        store
+            .add_with_options("apt:git", "git", "manual", None, Some(2_000))
+            .unwrap();
+
+        let list = read(&store);
+        let curl = list.packages.iter().find(|p| p.id == "apt:curl").unwrap();
+        assert!(curl.is_active(Some("8.1.0"), 1_000));
+        assert!(!curl.is_active(Some("8.2.0"), 1_000));
+
+        let git = list.packages.iter().find(|p| p.id == "apt:git").unwrap();
+        assert!(git.is_active(None, 1_500));
+        assert!(!git.is_active(None, 2_000));
+        assert!(!git.is_active(None, 2_500));
     }
 }

@@ -27,6 +27,7 @@ import { LinuxSourcesView } from "./components/LinuxSourcesView";
 import { DeveloperToolsView } from "./components/DeveloperToolsView";
 import { SnapView } from "./components/SnapView";
 import { LogView } from "./components/LogView";
+import { HistoryView } from "./components/HistoryView";
 import { AlertTriangle, ExternalLink, RefreshCw } from "lucide-react";
 import type { ViewId } from "./types";
 
@@ -212,6 +213,7 @@ function AppShell() {
                     onResetDefaults={handleResetDefaults}
                   />
                 )}
+                {view === "history" && <HistoryView />}
                 {view === "log" && <LogView />}
                 {view === "diagnostics" && <DiagnosticsView />}
               </>

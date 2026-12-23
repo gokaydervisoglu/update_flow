@@ -16,10 +16,16 @@ import {
   appVersion as readAppVersion,
   detectPlatform,
   onCloseRequested,
+  onTrayScanRequested,
   onUpdateLog,
   onUpdateProgress,
   onUpdateStatus,
 } from "./lib/api";
+import {
+  defaultTrackingSettings,
+  evaluateClientSchedule,
+  isSkipEntryActive,
+} from "./lib/tracking";
 import type {
   LinuxHealth,
   LinuxSourcesReport,
@@ -27,16 +33,20 @@ import type {
   DeveloperItem,
   AptPackage,
   CompletedPackage,
+  EnvironmentStatus,
   GpuInfo,
+  HistoryEntry,
   LinuxApplicationUpdate,
   LogLine,
   PkgRunState,
   Platform,
   RunSummary,
+  ScanState,
   SecurityCount,
   SkipEntry,
   SnapPackage,
   SystemInfo,
+  TrackingSettings,
   UpgradeOutcome,
   WindowsUpdateItem,
   WingetPackage,
@@ -66,8 +76,12 @@ interface Store {
   skipReady: boolean;
   /** Atlama listesini yeniden çeker. */
   refreshSkipped: () => Promise<void>;
-  /** Paketi kalıcı atlama listesine ekler (UI'dan anında gizler). */
-  skipPackagePermanent: (id: string, name: string) => Promise<void>;
+  /** Paketi kalıcı atlama, sürüm atlama veya erteleme listesine ekler (UI'dan anında gizler). */
+  skipPackagePermanent: (
+    id: string,
+    name: string,
+    options?: { skippedVersion?: string; snoozeUntil?: number },
+  ) => Promise<void>;
   /** Paketi atlama listesinden çıkarır (ana panele geri getirir). */
   unskipPackage: (id: string) => Promise<void>;
   /** Tüm atlanan paketleri geri getirir. */
@@ -162,6 +176,15 @@ interface Store {
   setAdminOnce: (v: boolean) => void;
   /** Windows: UpdateFlow yönetici olarak mı çalışıyor (null = bilinmiyor). */
   elevated: boolean | null;
+  // ─── Faz N: Otomatik takip, bildirimler ve geçmiş ───────────────────────
+  trackingSettings?: TrackingSettings;
+  saveTrackingSettings?: (next: TrackingSettings) => Promise<void>;
+  scanState?: ScanState | null;
+  envStatus?: EnvironmentStatus | null;
+  refreshEnvironment?: () => Promise<void>;
+  history?: HistoryEntry[];
+  clearHistory?: () => Promise<void>;
+  runTrackedScan?: (notify?: boolean) => Promise<void>;
 }
 
 const StoreContext = createContext<Store | null>(null);
@@ -299,10 +322,44 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
 
   // Aynı APT paketi iki görünümde tek tercihi paylaşır. Ham tarama
   // korunur, geri getirme için yeni bir paket yöneticisi çağrısı gerekmez.
-  const hidden = useMemo(() => new Set(skipped.map((item) => item.id)), [skipped]);
-  const apt = useMemo(() => aptRaw?.filter(p => !hidden.has(`apt:${p.name}`)) ?? null, [aptRaw, hidden]);
-  const linuxApps = useMemo(() => linuxAppsRaw?.filter(p => !hidden.has(`apt:${p.packageName}`)) ?? null, [linuxAppsRaw, hidden]);
-  const snap = useMemo(() => snapRaw?.filter(p => !hidden.has(`snap:${p.name}`)) ?? null, [snapRaw, hidden]);
+  // Sürüm atlama (skippedVersion) ve erteleme (snoozeUntil) kuralları dikkate alınır.
+  const skippedById = useMemo(() => {
+    const map = new Map<string, SkipEntry>();
+    for (const item of skipped) map.set(item.id, item);
+    return map;
+  }, [skipped]);
+  const isHidden = useCallback(
+    (id: string, availableVersion?: string | null) => {
+      const entry = skippedById.get(id);
+      if (!entry) return false;
+      return isSkipEntryActive(entry, availableVersion);
+    },
+    [skippedById],
+  );
+  const apt = useMemo(
+    () => aptRaw?.filter((p) => !isHidden(`apt:${p.name}`, p.available)) ?? null,
+    [aptRaw, isHidden],
+  );
+  const linuxApps = useMemo(
+    () => linuxAppsRaw?.filter((p) => !isHidden(`apt:${p.packageName}`, p.available)) ?? null,
+    [linuxAppsRaw, isHidden],
+  );
+  const snap = useMemo(
+    () => snapRaw?.filter((p) => !isHidden(`snap:${p.name}`, p.available)) ?? null,
+    [snapRaw, isHidden],
+  );
+
+  // Faz N: Otomatik takip, son tarama durumu, ortam ve geçmiş.
+  const [trackingSettings, setTrackingSettings] = useState<TrackingSettings>(
+    defaultTrackingSettings,
+  );
+  const [scanState, setScanState] = useState<ScanState | null>(null);
+  const [envStatus, setEnvStatus] = useState<EnvironmentStatus | null>(null);
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const trackingSettingsRef = useRef(trackingSettings);
+  trackingSettingsRef.current = trackingSettings;
+  const scanStateRef = useRef(scanState);
+  scanStateRef.current = scanState;
 
   // Ortak state
   const [upgrading, setUpgrading] = useState(false);
@@ -398,6 +455,19 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
               at: Date.now(),
             },
           ]);
+          api.historyRecord?.([
+            {
+              id: `wg-${Date.now()}-${ev.id}`,
+              timestamp: Math.floor(Date.now() / 1000),
+              source: "winget",
+              packageId: ev.id,
+              packageName: pkg?.name ?? ev.id,
+              fromVersion: pkg?.version ?? "",
+              toVersion: pkg?.available ?? "",
+              status: "success",
+              message: null,
+            },
+          ])?.then(setHistory).catch(() => {});
           if (/nvidia/i.test(ev.id) && nvidiaOpenRef.current) {
             api
               .launchNvidiaApp()
@@ -406,6 +476,20 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
           }
         } else if (ev.status === "failed") {
           countsRef.current.failed += 1;
+          const pkg = wingetRef.current?.find((p) => p.id === ev.id);
+          api.historyRecord?.([
+            {
+              id: `wg-fail-${Date.now()}-${ev.id}`,
+              timestamp: Math.floor(Date.now() / 1000),
+              source: "winget",
+              packageId: ev.id,
+              packageName: pkg?.name ?? ev.id,
+              fromVersion: pkg?.version ?? "",
+              toVersion: pkg?.available ?? "",
+              status: "failed",
+              message: ev.message ?? null,
+            },
+          ])?.then(setHistory).catch(() => {});
         } else if (ev.status === "cancelled") {
           countsRef.current.cancelled += 1;
         } else if (ev.status === "skipped") {
@@ -697,13 +781,24 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
   );
 
   const skipPackagePermanent = useCallback(
-    async (id: string, name: string) => {
+    async (
+      id: string,
+      name: string,
+      options?: { skippedVersion?: string; snoozeUntil?: number },
+    ) => {
+      const entry: SkipEntry = {
+        id,
+        name,
+        reason: "manual",
+        addedAt: `epoch:${Math.floor(Date.now() / 1000)}`,
+        ...(options?.skippedVersion ? { skippedVersion: options.skippedVersion } : {}),
+        ...(options?.snoozeUntil ? { snoozeUntil: options.snoozeUntil } : {}),
+      };
       if (platform === "linux") {
         if (upgradingRef.current) return;
         try {
-          await api.skipListAdd(id, name, "manual");
-          setSkipped(prev => [{ id, name, reason: "manual", addedAt: `epoch:${Date.now() / 1000}` },
-            ...prev.filter(item => item.id !== id)]);
+          await api.skipListAdd(id, name, "manual", options);
+          setSkipped((prev) => [entry, ...prev.filter((item) => item.id !== id)]);
           pushLog(t("skipped0", name), "info");
         } catch (e) {
           setLinuxResult(t("couldNotSkipPackage0", errText(e)));
@@ -712,12 +807,9 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       }
       // Optimistic: anında listeden gizle.
       setWinget((prev) => (prev ? prev.filter((p) => p.id !== id) : prev));
-      setSkipped((prev) => [
-        { id, name, reason: "manual", addedAt: `epoch:${Date.now() / 1000}` },
-        ...prev,
-      ]);
+      setSkipped((prev) => [entry, ...prev.filter((item) => item.id !== id)]);
       try {
-        await api.skipListAdd(id, name, "manual");
+        await api.skipListAdd(id, name, "manual", options);
         pushLog(t("added0ToTheSkipList", name), "info");
       } catch (e) {
         pushLog(t("couldNotSkipPackage0", errText(e)), "error");
@@ -952,6 +1044,21 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
     setActivity({ source: label, stage: line, state: outcome.status });
     setLinuxResult(`${label} · ${line}`);
     pushLog(`${label} · ${line}`, outcome.status === "success" ? "done" : outcome.status === "cancelled" ? "info" : "error");
+    const nowSec = Math.floor(Date.now() / 1000);
+    const summaryName = pkgs.length ? pkgs.join(", ") : label;
+    api.historyRecord?.([
+      {
+        id: `lnx-${Date.now()}-${source}`,
+        timestamp: nowSec,
+        source,
+        packageId: pkgs.length === 1 ? pkgs[0] : source,
+        packageName: summaryName,
+        fromVersion: "",
+        toVersion: "",
+        status: outcome.status,
+        message: outcome.status === "success" ? null : line,
+      },
+    ])?.then(setHistory).catch(() => {});
     return outcome;
   }, [apt, snap, skipped, pushLog, refreshApt, refreshHealth, refreshSnap]);
 
@@ -1012,6 +1119,187 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
     }, 5000);
     return () => clearTimeout(timer);
   }, [linuxHealth, upgrading, refreshApt, refreshSnap]);
+
+  // Faz N: Takip ayarları, son tarama durumu, ortam ve geçmiş yüklemesi.
+  const refreshEnvironment = useCallback(async () => {
+    try {
+      const status = await api.trackingEnvironmentStatus?.();
+      if (status) setEnvStatus(status);
+    } catch {
+      /* ortam okunamadıysa mevcut durumu koru */
+    }
+  }, []);
+
+  const saveTrackingSettings = useCallback(async (next: TrackingSettings) => {
+    setTrackingSettings(next);
+    try {
+      const saved = await api.trackingSaveSettings?.(next);
+      if (saved) setTrackingSettings(saved);
+    } catch (e) {
+      pushLog(errText(e), "error");
+      const current = await api.trackingGetSettings?.().catch(() => null);
+      if (current) setTrackingSettings(current);
+    }
+  }, [pushLog]);
+
+  const clearHistory = useCallback(async () => {
+    setHistory([]);
+    try {
+      await api.historyClear?.();
+    } catch (e) {
+      pushLog(errText(e), "error");
+      const list = await api.historyList?.().catch(() => null);
+      if (list) setHistory(list);
+    }
+  }, [pushLog]);
+
+  const runTrackedScan = useCallback(
+    async (notify = false) => {
+      if (upgradingRef.current) return;
+      const env = await api.trackingEnvironmentStatus?.().catch(() => null);
+      if (env) setEnvStatus(env);
+      if (env && !env.online) {
+        const recorded = await api
+          .trackingRecordScan?.({
+            status: "skipped-offline",
+            error: null,
+            securityCount: 0,
+            totalCount: 0,
+            notify: false,
+          })
+          .catch(() => null);
+        if (recorded) setScanState(recorded);
+        return;
+      }
+
+      if (platform === "linux") {
+        const [aptRes, snapRes] = await Promise.all([
+          refreshApt().catch(() => null),
+          refreshSnap().catch(() => null),
+        ]);
+        const okCount = (aptRes ? 1 : 0) + (snapRes ? 1 : 0);
+        const status = okCount === 2 ? "ok" : okCount === 1 ? "partial" : "failed";
+        const securityCount = aptRes?.security ?? 0;
+        const totalCount = (aptRes?.packages.length ?? 0) + (snapRes?.length ?? 0);
+        const recorded = await api
+          .trackingRecordScan?.({
+            status,
+            error: status === "failed" ? t("scanFailed") : null,
+            securityCount,
+            totalCount,
+            notify,
+          })
+          .catch(() => null);
+        if (recorded) setScanState(recorded);
+      } else if (platform === "windows") {
+        let wingetOk = true;
+        let wuOk = true;
+        await Promise.all([
+          refreshWinget().catch(() => {
+            wingetOk = false;
+          }),
+          refreshWindowsUpdates().catch(() => {
+            wuOk = false;
+          }),
+        ]);
+        const status = wingetOk && wuOk ? "ok" : wingetOk || wuOk ? "partial" : "failed";
+        const totalCount = wingetRef.current?.length ?? 0;
+        const recorded = await api
+          .trackingRecordScan?.({
+            status,
+            error: status === "failed" ? t("scanFailed") : null,
+            securityCount: 0,
+            totalCount,
+            notify,
+          })
+          .catch(() => null);
+        if (recorded) setScanState(recorded);
+      }
+    },
+    [platform, refreshApt, refreshSnap, refreshWinget, refreshWindowsUpdates],
+  );
+
+  // İlk açılışta takip ayarları, son tarama durumu, ortam ve geçmişi oku.
+  useEffect(() => {
+    if (platform !== "linux" && platform !== "windows") return;
+    api.trackingGetSettings?.().then(setTrackingSettings).catch(() => {});
+    api.trackingGetState?.().then(setScanState).catch(() => {});
+    api.trackingEnvironmentStatus?.().then(setEnvStatus).catch(() => {});
+    api.historyList?.().then(setHistory).catch(() => {});
+  }, [platform]);
+
+  // Sistem tepsisinden "Şimdi Tara" seçildiğinde salt okunur taramayı çalıştır.
+  useEffect(() => {
+    if (platform !== "linux" && platform !== "windows") return;
+    let cancelled = false;
+    let unlisten: (() => void) | null = null;
+    onTrayScanRequested(() => {
+      void runTrackedScan(true);
+    })
+      .then((fn) => {
+        if (cancelled) fn();
+        else unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [platform, runTrackedScan]);
+
+  // Zamanlanmış arka plan kontrolleri (6 / 12 / 24 saat — yalnız salt okunur tarama).
+  useEffect(() => {
+    if (platform !== "linux" && platform !== "windows") return;
+    if (!trackingSettings.scheduleHours) return;
+    const checkDue = async () => {
+      if (upgradingRef.current) return;
+      const env =
+        (await api.trackingEnvironmentStatus?.().catch(() => null)) ?? {
+          online: true,
+          onBattery: false,
+          powerSaver: false,
+        };
+      setEnvStatus(env);
+      const decision = evaluateClientSchedule(
+        trackingSettingsRef.current,
+        env,
+        scanStateRef.current?.lastAttemptAt ?? null,
+      );
+      if (decision === "offline") {
+        const recorded = await api
+          .trackingRecordScan?.({
+            status: "skipped-offline",
+            error: null,
+            securityCount: scanStateRef.current?.securityCount ?? 0,
+            totalCount: scanStateRef.current?.totalCount ?? 0,
+            notify: false,
+          })
+          .catch(() => null);
+        if (recorded) setScanState(recorded);
+        return;
+      }
+      if (decision === "power-saver") {
+        const recorded = await api
+          .trackingRecordScan?.({
+            status: "deferred-power",
+            error: null,
+            securityCount: scanStateRef.current?.securityCount ?? 0,
+            totalCount: scanStateRef.current?.totalCount ?? 0,
+            notify: false,
+          })
+          .catch(() => null);
+        if (recorded) setScanState(recorded);
+        return;
+      }
+      if (decision === "run") {
+        await runTrackedScan(true);
+      }
+    };
+    const interval = setInterval(() => {
+      void checkDue();
+    }, 15 * 60 * 1000);
+    return () => clearInterval(interval);
+  }, [platform, trackingSettings.scheduleHours, runTrackedScan]);
 
   // İlk açılışta platform'a göre ilgili taramayı başlat. Windows'ta Windows Update
   // de açılışta taranır (D5.2): her kaynağın sonucu bilinmeden Genel Bakış
@@ -1100,6 +1388,14 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       adminOnce,
       setAdminOnce,
       elevated,
+      trackingSettings,
+      saveTrackingSettings,
+      scanState,
+      envStatus,
+      refreshEnvironment,
+      history,
+      clearHistory,
+      runTrackedScan,
     }),
     [
       platform,
@@ -1164,6 +1460,14 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       adminOnce,
       setAdminOnce,
       elevated,
+      trackingSettings,
+      saveTrackingSettings,
+      scanState,
+      envStatus,
+      refreshEnvironment,
+      history,
+      clearHistory,
+      runTrackedScan,
     ],
   );
 

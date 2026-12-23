@@ -217,7 +217,12 @@ export function AptView() {
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="flex items-center justify-end gap-2">
-                        <LinuxSkip source="apt" name={p.name} disabled={upgrading || blocked} />
+                        <LinuxSkip
+                          source="apt"
+                          name={p.name}
+                          version={p.available}
+                          disabled={upgrading || blocked}
+                        />
                         <CopyCommandIcon source="apt" name={p.name} />
                         <Button
                           variant="subtle"

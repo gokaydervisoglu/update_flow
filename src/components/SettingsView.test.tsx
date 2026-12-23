@@ -201,5 +201,29 @@ describe("Ayarlar ve Arayüz Özelleştirme", () => {
     fireEvent.change(screen.getByLabelText("Arayüz dili"), { target: { value: "en" } });
     expect(screen.getByRole("button", { name: "Reset to Defaults" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Appearance & UI" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Auto Tracking" })).toBeInTheDocument();
+  });
+
+  it("Otomatik Takip sekmesi varsayılan kapalı arka plan ve aralık ayarlarını gösterir", () => {
+    setLinuxState();
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Ayarlar" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Otomatik Takip" }));
+
+    const trayToggle = screen.getByRole("switch", {
+      name: "Pencere kapatılınca arka planda aktif et",
+    });
+    expect(trayToggle).not.toBeChecked();
+
+    const autostartToggle = screen.getByRole("switch", {
+      name: "Sistem başlangıcında başlat",
+    });
+    expect(autostartToggle).not.toBeChecked();
+
+    const scheduleSelect = screen.getByLabelText("Otomatik kontrol aralığı") as HTMLSelectElement;
+    expect(scheduleSelect.value).toBe("0");
+    expect(scheduleSelect.textContent).toContain("Her 6 saatte bir");
+    expect(scheduleSelect.textContent).toContain("Her 12 saatte bir");
+    expect(scheduleSelect.textContent).toContain("Her 24 saatte bir");
   });
 });

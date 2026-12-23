@@ -1,14 +1,21 @@
 import { useState } from "react";
 import {
+  BatteryCharging,
+  Bell,
   CheckCircle2,
+  Clock,
   LayoutDashboard,
   Lock,
   Palette,
   PanelLeft,
+  RefreshCw,
   RotateCcw,
   SlidersHorizontal,
+  Wifi,
+  WifiOff,
 } from "lucide-react";
 import { t, type Preference } from "../i18n";
+import { defaultTrackingSettings } from "../lib/tracking";
 import {
   isLockedSidebarView,
   isSidebarViewVisible,
@@ -22,7 +29,7 @@ import { useStore } from "../store";
 import type { ViewId } from "../types";
 import { Badge, Button, Card, cx } from "./ui";
 
-type SettingsTab = "general" | "appearance" | "dashboard" | "sidebar";
+type SettingsTab = "general" | "tracking" | "appearance" | "dashboard" | "sidebar";
 
 const SWITCH_CLS =
   "h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full bg-slate-600 p-1 transition-colors before:block before:h-4 before:w-4 before:rounded-full before:bg-white before:transition-transform checked:bg-indigo-500 checked:before:translate-x-5 focus-visible:outline-2 focus-visible:outline-indigo-300 disabled:cursor-not-allowed disabled:opacity-50";
@@ -46,6 +53,8 @@ export function viewLabel(id: ViewId): string {
       return "Windows Update";
     case "drivers":
       return t("driversGpu");
+    case "history":
+      return t("updateHistory");
     case "log":
       return t("activityLog");
     case "diagnostics":
@@ -212,6 +221,12 @@ export function SettingsView({
     setAdminOnce,
     openNvidiaAfterUpdate,
     setOpenNvidiaAfterUpdate,
+    trackingSettings = defaultTrackingSettings(),
+    saveTrackingSettings,
+    scanState,
+    envStatus,
+    refreshEnvironment,
+    runTrackedScan,
   } = useStore();
 
   const [tab, setTab] = useState<SettingsTab>("general");
@@ -225,6 +240,7 @@ export function SettingsView({
 
   const tabs: { id: SettingsTab; label: string; icon: typeof SlidersHorizontal }[] = [
     { id: "general", label: t("settingsTabGeneral"), icon: SlidersHorizontal },
+    { id: "tracking", label: t("settingsTabTracking"), icon: Bell },
     { id: "appearance", label: t("settingsTabAppearance"), icon: Palette },
     { id: "dashboard", label: t("settingsTabDashboard"), icon: LayoutDashboard },
     { id: "sidebar", label: t("settingsTabSidebar"), icon: PanelLeft },
@@ -269,7 +285,12 @@ export function SettingsView({
 
   const handleReset = () => {
     onResetDefaults();
+    void saveTrackingSettings?.(defaultTrackingSettings());
     setResetNotice(true);
+  };
+
+  const updateTracking = (patch: Partial<typeof trackingSettings>) => {
+    void saveTrackingSettings?.({ ...trackingSettings, ...patch });
   };
 
   return (
@@ -386,6 +407,128 @@ export function SettingsView({
               />
             </>
           )}
+        </div>
+      )}
+
+      {tab === "tracking" && (
+        <div className="space-y-3">
+          <ToggleRow
+            title={t("settingsCloseToTray")}
+            description={t("settingsCloseToTrayHint")}
+            checked={trackingSettings.closeToTray}
+            onChange={(closeToTray) => updateTracking({ closeToTray })}
+          />
+
+          <ToggleRow
+            title={t("settingsAutostart")}
+            description={t("settingsAutostartHint")}
+            checked={trackingSettings.autostart}
+            onChange={(autostart) => updateTracking({ autostart })}
+          />
+
+          <label className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-800/90 bg-slate-900/60 p-4 text-sm">
+            <span>
+              <span className="font-medium text-white">{t("settingsScheduleInterval")}</span>
+              <span className="mt-1 block text-xs leading-5 text-slate-400">
+                {t("settingsScheduleIntervalHint")}
+              </span>
+            </span>
+            <select
+              aria-label={t("settingsScheduleInterval")}
+              className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-slate-200 focus:border-indigo-500 focus:outline-none"
+              value={String(trackingSettings.scheduleHours)}
+              onChange={(event) =>
+                updateTracking({
+                  scheduleHours: Number(event.target.value) as 0 | 6 | 12 | 24,
+                })
+              }
+            >
+              <option value="0">{t("scheduleOff")}</option>
+              <option value="6">{t("scheduleEveryHours", 6)}</option>
+              <option value="12">{t("scheduleEveryHours", 12)}</option>
+              <option value="24">{t("scheduleEveryHours", 24)}</option>
+            </select>
+          </label>
+
+          <ToggleRow
+            title={t("settingsNotifySecurity")}
+            description={t("settingsNotifySecurityHint")}
+            checked={trackingSettings.notifySecurity}
+            onChange={(notifySecurity) => updateTracking({ notifySecurity })}
+          />
+
+          <ToggleRow
+            title={t("settingsNotifyUpdates")}
+            description={t("settingsNotifyUpdatesHint")}
+            checked={trackingSettings.notifyUpdates}
+            onChange={(notifyUpdates) => updateTracking({ notifyUpdates })}
+          />
+
+          <ToggleRow
+            title={t("settingsRespectPowerSaver")}
+            description={t("settingsRespectPowerSaverHint")}
+            checked={trackingSettings.respectPowerSaver}
+            onChange={(respectPowerSaver) => updateTracking({ respectPowerSaver })}
+          />
+
+          <Card className="p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-white">{t("trackingStatusTitle")}</p>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                  {envStatus && (
+                    <Badge tone={envStatus.online ? "green" : "amber"}>
+                      {envStatus.online ? (
+                        <Wifi size={11} className="mr-1" />
+                      ) : (
+                        <WifiOff size={11} className="mr-1" />
+                      )}
+                      {envStatus.online ? t("envOnline") : t("envOffline")}
+                    </Badge>
+                  )}
+                  {envStatus && (envStatus.powerSaver || envStatus.onBattery) && (
+                    <Badge tone="amber">
+                      <BatteryCharging size={11} className="mr-1" />
+                      {envStatus.powerSaver ? t("envPowerSaver") : t("envOnBattery")}
+                    </Badge>
+                  )}
+                  <span className="inline-flex items-center gap-1">
+                    <Clock size={12} />
+                    {scanState?.lastSuccessfulScanAt
+                      ? t(
+                          "lastSuccessfulScanAt",
+                          new Date(scanState.lastSuccessfulScanAt * 1000).toLocaleString(),
+                        )
+                      : t("noSuccessfulScanYet")}
+                  </span>
+                </div>
+                {scanState?.lastStatus === "failed" && (
+                  <p className="text-xs text-rose-300">
+                    {t("lastScanFailed", scanState.lastError || t("scanFailed"))}
+                  </p>
+                )}
+                {scanState?.lastStatus === "skipped-offline" && (
+                  <p className="text-xs text-amber-300">{t("lastScanSkippedOffline")}</p>
+                )}
+                {scanState?.lastStatus === "deferred-power" && (
+                  <p className="text-xs text-amber-300">{t("lastScanDeferredPower")}</p>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="ghost"
+                  className="!px-3 !py-1.5 text-xs"
+                  disabled={upgrading}
+                  onClick={() => {
+                    void refreshEnvironment?.();
+                    void runTrackedScan?.(false);
+                  }}
+                >
+                  <RefreshCw size={13} /> {t("checkNow")}
+                </Button>
+              </div>
+            </div>
+          </Card>
         </div>
       )}
 

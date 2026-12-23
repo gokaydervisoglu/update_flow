@@ -18,6 +18,11 @@ import type {
   SkipEntry,
   UpgradeOutcome,
   ElevationOutcome,
+  TrackingSettings,
+  EnvironmentStatus,
+  ScanState,
+  RecordScanInput,
+  HistoryEntry,
 } from "../types";
 
 /** Runtime platform tespiti. Rust `std::env::consts::OS` üzerinden döner. */
@@ -66,9 +71,20 @@ export const api = {
   wingetPinRemove: (id: string) => invoke<void>("winget_pin_remove", { id }),
   /** Askıdaki (pin'li) paket ID'lerini döndürür. */
   wingetPinList: () => invoke<string[]>("winget_pin_list"),
-  /** Paketi kalıcı atlama listesine ekler. */
-  skipListAdd: (id: string, name: string, reason: "manual" | "auto-failed") =>
-    invoke<void>("skip_list_add", { id, name, reason }),
+  /** Paketi kalıcı atlama, sürüm atlama veya erteleme listesine ekler. */
+  skipListAdd: (
+    id: string,
+    name: string,
+    reason: "manual" | "auto-failed",
+    options?: { skippedVersion?: string; snoozeUntil?: number },
+  ) =>
+    invoke<void>("skip_list_add", {
+      id,
+      name,
+      reason,
+      skippedVersion: options?.skippedVersion ?? null,
+      snoozeUntil: options?.snoozeUntil ?? null,
+    }),
   /** Paketi kalıcı atlama listesinden çıkarır. */
   skipListRemove: (id: string) => invoke<void>("skip_list_remove", { id }),
   /** Kalıcı atlama listesini döndürür. */
@@ -119,6 +135,17 @@ export const api = {
   // ─── Ortak ───────────────────────────────────────────────────────────────
   /** Kapatma onay diyaloğunun "Yine de çık" düğmesi; uygulamayı kapatır. */
   exitApp: () => invoke<void>("exit_app"),
+  trackingGetSettings: () => invoke<TrackingSettings>("tracking_get_settings"),
+  trackingSaveSettings: (settings: TrackingSettings) =>
+    invoke<TrackingSettings>("tracking_save_settings", { settings }),
+  trackingEnvironmentStatus: () => invoke<EnvironmentStatus>("tracking_environment_status"),
+  trackingGetState: () => invoke<ScanState>("tracking_get_state"),
+  trackingRecordScan: (input: RecordScanInput) =>
+    invoke<ScanState>("tracking_record_scan", { input }),
+  historyList: () => invoke<HistoryEntry[]>("history_list"),
+  historyRecord: (entries: HistoryEntry[]) =>
+    invoke<HistoryEntry[]>("history_record", { entries }),
+  historyClear: () => invoke<void>("history_clear"),
 };
 
 export function localIconSrc(path: string): string | null {
@@ -150,6 +177,11 @@ export function onUpdateProgress(
  *  olay). Arayüz onay diyaloğunu açar (D2). */
 export function onCloseRequested(handler: () => void): Promise<UnlistenFn> {
   return listen("close-requested", () => handler());
+}
+
+/** Sistem tepsisinden "Şimdi Tara" seçildiğinde tetiklenir (Faz N). */
+export function onTrayScanRequested(handler: () => void): Promise<UnlistenFn> {
+  return listen("tray-scan-requested", () => handler());
 }
 
 /** NVIDIA WDDM sürümünü (ör. 32.0.15.6094) bilinen "560.94" biçimine çevirir. */
