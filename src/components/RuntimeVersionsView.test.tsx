@@ -86,6 +86,9 @@ describe("RuntimeVersionsView", () => {
     expect(screen.getByText("Kullanımda")).toBeInTheDocument();
     expect(screen.getByText(/Kullanılmıyor/)).toBeInTheDocument();
     expect(screen.getByText("Destek sonu")).toBeInTheDocument();
+    // Ayrıntılar varsayılan kapalıdır; uyarı/ayrıntı düğmesine basılınca global paket farkları açılır.
+    expect(screen.queryByText(/Global paket farkları/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /1 uyarı/i }));
     expect(screen.getByText(/Global paket farkları/)).toBeInTheDocument();
 
     // Trigger rollback confirmation and confirm

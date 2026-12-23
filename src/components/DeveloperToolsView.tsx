@@ -287,9 +287,9 @@ export function DeveloperToolsView() {
               <colgroup>
                 <col className="w-9" />
                 <col />
-                <col className="w-[17%]" />
-                <col className="w-[18%]" />
-                <col className="w-36" />
+                <col className="w-[16%]" />
+                <col className="w-[19%]" />
+                <col className="w-40" />
               </colgroup>
               <thead>
                 <tr className="border-b border-edge text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
@@ -373,16 +373,16 @@ export function DeveloperToolsView() {
                           {r.target || "—"}
                         </div>
                         {!r.targetInstalled && r.change && (
-                          <Badge tone={r.single ? "amber" : "violet"} className="mt-1">
-                            {r.change}
-                          </Badge>
+                          <span title={r.single ? t("riskyChangeHint") : undefined} className="inline-block mt-1">
+                            <Badge tone={r.single ? "amber" : "violet"}>{r.change}</Badge>
+                          </span>
                         )}
                       </td>
                       <td className="px-3 text-right">
                         {r.command && !r.targetInstalled ? (
                           <Button
                             variant="subtle"
-                            className="!px-2.5 !py-1 text-xs"
+                            className="!px-2.5 !py-1 text-xs whitespace-nowrap"
                             disabled={busy}
                             busy={busyIds.has(r.id)}
                             onClick={() => setPlan([r])}
@@ -390,21 +390,40 @@ export function DeveloperToolsView() {
                             {r.single ? t("updateManually") : t("updateAction")}
                           </Button>
                         ) : (
-                          <button
-                            type="button"
-                            className={cx(
-                              "cursor-pointer text-xs font-medium hover:underline",
-                              r.checkFailed
-                                ? "text-warn"
-                                : status(r) === "upToDate"
-                                  ? "text-ok"
-                                  : "text-ink-muted",
-                            )}
-                            aria-expanded={expanded === r.id}
-                            onClick={() => setExpanded(expanded === r.id ? "" : r.id)}
-                          >
-                            {t(status(r) === "hasUpdate" ? "trackUpdate" : status(r))}
-                          </button>
+                          (() => {
+                            const st = status(r);
+                            const badgeTone =
+                              st === "checkFailed"
+                                ? "rose"
+                                : st === "upToDate" ||
+                                    st === "alreadyInstalled" ||
+                                    st === "secureInstalled"
+                                  ? "green"
+                                  : st === "hasUpdate"
+                                    ? "amber"
+                                    : "default";
+                            const shortLabel =
+                              st === "alreadyInstalled"
+                                ? t("installedShort")
+                                : st === "secureInstalled"
+                                  ? t("secureInstalledShort")
+                                  : st === "hasUpdate"
+                                    ? t("trackUpdate")
+                                    : t(st);
+                            const fullLabel = st === "hasUpdate" ? t("trackUpdate") : t(st);
+                            return (
+                              <button
+                                type="button"
+                                title={fullLabel}
+                                aria-label={fullLabel}
+                                aria-expanded={expanded === r.id}
+                                onClick={() => setExpanded(expanded === r.id ? "" : r.id)}
+                                className="inline-flex cursor-pointer"
+                              >
+                                <Badge tone={badgeTone}>{shortLabel}</Badge>
+                              </button>
+                            );
+                          })()
                         )}
                       </td>
                     </tr>

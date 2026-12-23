@@ -582,5 +582,8 @@
   "settingsGroupGeneral": "Language & Startup",
   "settingsGroupWindows": "Windows Behavior",
   "settingsGroupInterface": "Interface Elements",
-  "toggleDetails": "Toggle details"
+  "toggleDetails": "Toggle details",
+  "installedShort": "Installed",
+  "secureInstalledShort": "Secure · Installed",
+  "riskyChangeHint": "Pre-1.0 (0.x) or major updates may introduce breaking changes; excluded from batch updates and require separate confirmation."
 }

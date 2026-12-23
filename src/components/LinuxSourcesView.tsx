@@ -278,33 +278,35 @@ export function LinuxSourcesView() {
                       )}
                     >
                       <td className="px-4 py-2.5">
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="min-w-0">
                           <button
                             type="button"
                             disabled={!hasDetails}
                             onClick={() => setExpandedId(isExpanded ? null : item.id)}
                             className={cx(
-                              "text-left font-medium text-ink",
+                              "block max-w-full truncate text-left font-medium text-ink",
                               hasDetails && "cursor-pointer hover:text-accent-text",
                             )}
                           >
                             {item.name}
                           </button>
-                          <Badge tone={item.category === "system" ? "violet" : "default"}>
-                            {item.source}
-                          </Badge>
+                          <div className="mt-1">
+                            <Badge tone={item.category === "system" ? "violet" : "default"}>
+                              {item.source}
+                            </Badge>
+                          </div>
                         </div>
                       </td>
-                      <td className="max-w-xs truncate px-3 py-2.5 font-mono text-[11px] text-ink-muted">
+                      <td className="max-w-[200px] truncate px-3 py-2.5 font-mono text-[11px] text-ink-muted">
                         {item.origin || "—"}
                       </td>
-                      <td className="px-3 py-2.5 font-mono text-xs text-ink-secondary tabular-nums">
+                      <td className="whitespace-nowrap px-3 py-2.5 font-mono text-xs text-ink-secondary tabular-nums">
                         {item.current || "—"}
                       </td>
-                      <td className="px-3 py-2.5 font-mono text-xs font-medium text-ok tabular-nums">
+                      <td className="whitespace-nowrap px-3 py-2.5 font-mono text-xs font-medium text-ok tabular-nums">
                         {item.available || "—"}
                       </td>
-                      <td className="px-3 py-2.5">
+                      <td className="whitespace-nowrap px-3 py-2.5">
                         <StatusBadge status={item.status} />
                       </td>
                       <td className="px-4 py-2.5 text-right">

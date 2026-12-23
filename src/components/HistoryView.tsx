@@ -84,41 +84,43 @@ export function HistoryView() {
                 className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-[13px] transition-colors hover:bg-surface-hover"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="truncate font-medium text-ink">{entry.packageName}</span>
+                  <p className="truncate font-medium text-ink">{entry.packageName}</p>
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
                     <Badge tone="default">{entry.source}</Badge>
-                    {entry.status === "success" && (
-                      <Badge tone="green">
-                        <CheckCircle2 size={11} className="mr-1" />
-                        {t("updated")}
-                      </Badge>
-                    )}
-                    {entry.status === "failed" && (
-                      <Badge tone="rose">
-                        <XCircle size={11} className="mr-1" />
-                        {t("failed")}
-                      </Badge>
-                    )}
-                    {entry.status === "cancelled" && (
-                      <Badge tone="amber">
-                        <Ban size={11} className="mr-1" />
-                        {t("cancelled")}
-                      </Badge>
+                    {(entry.fromVersion || entry.toVersion) && (
+                      <span className="font-mono text-xs text-ink-muted tabular-nums">
+                        {entry.fromVersion || "—"} →{" "}
+                        <span className="text-ok">{entry.toVersion || "—"}</span>
+                      </span>
                     )}
                   </div>
-                  {(entry.fromVersion || entry.toVersion) && (
-                    <p className="mt-1 font-mono text-xs text-ink-muted tabular-nums">
-                      {entry.fromVersion || "—"} →{" "}
-                      <span className="text-ok">{entry.toVersion || "—"}</span>
-                    </p>
-                  )}
                   {entry.message && (
                     <p className="mt-1 text-xs text-danger">{entry.message}</p>
                   )}
                 </div>
-                <div className="flex items-center gap-1.5 font-mono text-[11px] text-ink-muted tabular-nums">
-                  <Clock size={12} />
-                  <span>{formatTimestamp(entry.timestamp)}</span>
+                <div className="flex shrink-0 items-center gap-3">
+                  {entry.status === "success" && (
+                    <Badge tone="green">
+                      <CheckCircle2 size={11} className="mr-1" />
+                      {t("updated")}
+                    </Badge>
+                  )}
+                  {entry.status === "failed" && (
+                    <Badge tone="rose">
+                      <XCircle size={11} className="mr-1" />
+                      {t("failed")}
+                    </Badge>
+                  )}
+                  {entry.status === "cancelled" && (
+                    <Badge tone="amber">
+                      <Ban size={11} className="mr-1" />
+                      {t("cancelled")}
+                    </Badge>
+                  )}
+                  <div className="flex items-center gap-1.5 whitespace-nowrap font-mono text-[11px] text-ink-muted tabular-nums">
+                    <Clock size={12} />
+                    <span>{formatTimestamp(entry.timestamp)}</span>
+                  </div>
                 </div>
               </li>
             ))}

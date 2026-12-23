@@ -57,6 +57,7 @@ export function RuntimeVersionsView({
   const [switching, setSwitching] = useState(false);
   const [majorId, setMajorId] = useState("");
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const [openDetails, setOpenDetails] = useState<Record<string, boolean>>({});
   const [openProjects, setOpenProjects] = useState<Record<string, boolean>>({});
   const [projectPages, setProjectPages] = useState<Record<string, number>>({});
   const [pathBusy, setPathBusy] = useState(false);
@@ -324,6 +325,7 @@ export function RuntimeVersionsView({
                       ver.compatibilityWarnings.length > 0 ||
                       ver.packageDiff !== null ||
                       Boolean(ver.eolNote);
+                    const detailOpen = !!openDetails[ver.id];
 
                     return (
                       <div
@@ -331,10 +333,10 @@ export function RuntimeVersionsView({
                         className={cx("px-4 py-2.5 text-[13px]", ver.isActive && "bg-ok-bg")}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-2">
+                          <div className="flex min-w-0 flex-wrap items-center gap-2">
                             <span
                               className={cx(
-                                "font-mono text-xs font-medium tabular-nums",
+                                "font-mono text-xs font-semibold tabular-nums",
                                 ver.isActive ? "text-ok" : "text-ink",
                               )}
                             >
@@ -350,72 +352,92 @@ export function RuntimeVersionsView({
                               {ver.unused && ` · ${t("unusedBadge")}`}
                             </span>
                           </div>
-                          {ver.canSwitch && (
-                            <Button
-                              variant="subtle"
-                              className="!px-2.5 !py-1 text-xs"
-                              disabled={disabled}
-                              onClick={() => setPending({ group, version: ver })}
-                            >
-                              {ver.isRollback ? t("rollbackVersion") : t("switchVersion")}
-                            </Button>
-                          )}
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {hasDetails && (
+                              <button
+                                type="button"
+                                aria-expanded={detailOpen}
+                                onClick={() =>
+                                  setOpenDetails((prev) => ({ ...prev, [ver.id]: !prev[ver.id] }))
+                                }
+                                className={cx(
+                                  "inline-flex cursor-pointer items-center gap-1 rounded-control border px-2 py-1 text-xs font-medium transition-colors",
+                                  detailOpen
+                                    ? "border-edge-strong bg-surface-2 text-ink"
+                                    : ver.compatibilityWarnings.length > 0
+                                      ? "border-warn-border bg-warn-bg text-warn hover:opacity-85"
+                                      : "border-edge bg-transparent text-ink-secondary hover:border-edge-strong hover:text-ink",
+                                )}
+                              >
+                                <ChevronDown
+                                  size={12}
+                                  className={cx(
+                                    "transition-transform",
+                                    !detailOpen && "-rotate-90",
+                                  )}
+                                />
+                                <span>
+                                  {ver.compatibilityWarnings.length > 0
+                                    ? t("warningCount", String(ver.compatibilityWarnings.length))
+                                    : t("detailsSummary")}
+                                </span>
+                              </button>
+                            )}
+                            {ver.canSwitch && (
+                              <Button
+                                variant="subtle"
+                                className="!px-2.5 !py-1 text-xs whitespace-nowrap"
+                                disabled={disabled}
+                                onClick={() => setPending({ group, version: ver })}
+                              >
+                                {ver.isRollback ? t("rollbackVersion") : t("switchVersion")}
+                              </Button>
+                            )}
+                          </div>
                         </div>
 
-                        {hasDetails && (
-                          <details className="mt-1.5 text-xs text-ink-muted">
-                            <summary className="cursor-pointer select-none text-ink-secondary hover:text-ink">
-                              {t("detailsSummary")}
-                              {ver.compatibilityWarnings.length > 0 && (
-                                <span className="ml-2 text-warn">
-                                  · {t("warningCount", String(ver.compatibilityWarnings.length))}
-                                </span>
-                              )}
-                              {ver.packageDiff && (
-                                <span className="ml-2 text-accent-text">
-                                  · {t("globalPackageDiffs")}
-                                </span>
-                              )}
-                            </summary>
-                            <div className="mt-2 space-y-1.5 rounded-control border border-edge bg-canvas p-2.5 text-ink-secondary">
-                              {ver.eolNote && <p className="text-ink-muted">{ver.eolNote}</p>}
-                              {ver.compatibilityWarnings.length > 0 && (
-                                <ul className="list-disc pl-4 text-warn">
-                                  {ver.compatibilityWarnings.map((w, idx) => (
-                                    <li key={idx}>{w}</li>
-                                  ))}
-                                </ul>
-                              )}
-                              {ver.packageDiff && (
-                                <div className="space-y-1 border-t border-edge pt-1.5 font-mono text-[11px]">
-                                  {ver.packageDiff.onlyInActive.length > 0 && (
-                                    <p>
-                                      <span className="font-sans text-warn">
-                                        {t("onlyInActivePkgs")}:
-                                      </span>{" "}
-                                      {ver.packageDiff.onlyInActive.join(", ")}
-                                    </p>
-                                  )}
-                                  {ver.packageDiff.onlyInTarget.length > 0 && (
-                                    <p>
-                                      <span className="font-sans text-ok">
-                                        {t("onlyInTargetPkgs")}:
-                                      </span>{" "}
-                                      {ver.packageDiff.onlyInTarget.join(", ")}
-                                    </p>
-                                  )}
-                                  {ver.packageDiff.versionDiffs.length > 0 && (
-                                    <p>
-                                      <span className="font-sans text-accent-text">
-                                        {t("differentVersionPkgs")}:
-                                      </span>{" "}
-                                      {ver.packageDiff.versionDiffs.join(", ")}
-                                    </p>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          </details>
+                        {hasDetails && detailOpen && (
+                          <div className="mt-2.5 space-y-1.5 rounded-control border border-edge bg-canvas p-3 text-xs text-ink-secondary">
+                            {ver.eolNote && <p className="text-ink-muted">{ver.eolNote}</p>}
+                            {ver.compatibilityWarnings.length > 0 && (
+                              <ul className="list-disc pl-4 text-warn">
+                                {ver.compatibilityWarnings.map((w, idx) => (
+                                  <li key={idx}>{w}</li>
+                                ))}
+                              </ul>
+                            )}
+                            {ver.packageDiff && (
+                              <div className="space-y-1 border-t border-edge pt-1.5 font-mono text-[11px]">
+                                <p className="font-sans text-[11px] font-medium text-accent-text">
+                                  {t("globalPackageDiffs")}
+                                </p>
+                                {ver.packageDiff.onlyInActive.length > 0 && (
+                                  <p>
+                                    <span className="font-sans text-warn">
+                                      {t("onlyInActivePkgs")}:
+                                    </span>{" "}
+                                    {ver.packageDiff.onlyInActive.join(", ")}
+                                  </p>
+                                )}
+                                {ver.packageDiff.onlyInTarget.length > 0 && (
+                                  <p>
+                                    <span className="font-sans text-ok">
+                                      {t("onlyInTargetPkgs")}:
+                                    </span>{" "}
+                                    {ver.packageDiff.onlyInTarget.join(", ")}
+                                  </p>
+                                )}
+                                {ver.packageDiff.versionDiffs.length > 0 && (
+                                  <p>
+                                    <span className="font-sans text-accent-text">
+                                      {t("differentVersionPkgs")}:
+                                    </span>{" "}
+                                    {ver.packageDiff.versionDiffs.join(", ")}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         )}
                       </div>
                     );

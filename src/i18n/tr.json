@@ -582,5 +582,8 @@
   "settingsGroupGeneral": "Dil ve Başlangıç",
   "settingsGroupWindows": "Windows Davranışı",
   "settingsGroupInterface": "Arayüz Öğeleri",
-  "toggleDetails": "Ayrıntıları aç / kapat"
+  "toggleDetails": "Ayrıntıları aç / kapat",
+  "installedShort": "Kurulu",
+  "secureInstalledShort": "Güvenli · Kurulu",
+  "riskyChangeHint": "1.0 öncesi (0.x) veya ana sürüm (Major) geçişleri uyumsuzluk getirebilir; toplu güncellenmez, ayrı onay ister."
 }

@@ -177,8 +177,8 @@ it("kurulu hedefi güncelleme olarak sunmaz ve kaldırma için tam sürüm ister
   };
   const inspect = vi.spyOn(api, "reviewRemoval").mockResolvedValue(removal);
   const run = setup([old, { ...old, id: "b", security: false }]);
-  expect(screen.getByText("Güncel sürüm zaten kurulu")).toBeVisible();
-  fireEvent.click(screen.getByText("Güvenli sürüm zaten kurulu"));
+  expect(screen.getByRole("button", { name: "Güncel sürüm zaten kurulu" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Güvenli sürüm zaten kurulu" }));
   expect(screen.queryByText("Elle güncelle")).toBeNull();
   fireEvent.click(screen.getByText("Eski sürümü kaldır"));
   const confirm = await screen.findByText("24.11.0 sürümünü kalıcı olarak kaldır");

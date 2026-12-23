@@ -124,7 +124,7 @@ export function Badge({
   return (
     <span
       className={cx(
-        "inline-flex items-center rounded-badge border px-2 py-0.5 text-[11px] font-medium leading-4",
+        "inline-flex shrink-0 items-center whitespace-nowrap rounded-badge border px-2 py-0.5 text-[11px] font-medium leading-4",
         tones[tone],
         className,
       )}
