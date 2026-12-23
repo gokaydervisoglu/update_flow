@@ -46,7 +46,7 @@ const THEME_OPTIONS: readonly {
     value: "purple",
     titleKey: "themePurple",
     descKey: "themePurpleDesc",
-    swatches: ["#08080b", "#101014", "#7c3aed"],
+    swatches: ["#08080b", "#101015", "#585be6"],
   },
   {
     value: "obsidian",

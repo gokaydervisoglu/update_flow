@@ -2,24 +2,24 @@
 
 :root {
   color-scheme: dark;
-  /* Varsayılan tema: Kurumsal Mor (siyah karbon zemin + keskin mor vurgu) */
+  /* Varsayılan tema: Kurumsal Mor/İndigo (siyah karbon zemin + hafif mavi-mor karışımı vurgu) */
   --uf-canvas: #08080b;
   --uf-sidebar: #050507;
-  --uf-surface: #101014;
-  --uf-surface-2: #16161d;
-  --uf-hover: #1b1b24;
-  --uf-border: #22222c;
-  --uf-border-strong: #313140;
+  --uf-surface: #101015;
+  --uf-surface-2: #16171f;
+  --uf-hover: #1b1c26;
+  --uf-border: #21222d;
+  --uf-border-strong: #303242;
   --uf-ink: #f4f4f6;
-  --uf-ink-secondary: #a1a1b0;
-  --uf-ink-muted: #717182;
-  --uf-accent: #7c3aed;
-  --uf-accent-hover: #8b5cf6;
+  --uf-ink-secondary: #a1a3b3;
+  --uf-ink-muted: #717488;
+  --uf-accent: #585be6;
+  --uf-accent-hover: #676af0;
   --uf-accent-fg: #ffffff;
-  --uf-accent-soft: rgba(124, 58, 237, 0.14);
-  --uf-accent-border: rgba(139, 92, 246, 0.52);
-  --uf-accent-text: #c4b5fd;
-  --uf-accent-bar: #8b5cf6;
+  --uf-accent-soft: rgba(99, 102, 241, 0.13);
+  --uf-accent-border: rgba(129, 140, 248, 0.45);
+  --uf-accent-text: #a5b4fc;
+  --uf-accent-bar: #6366f1;
   --uf-radius-card: 8px;
   --uf-radius-control: 6px;
   --uf-radius-badge: 4px;
