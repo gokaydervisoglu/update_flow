@@ -115,7 +115,7 @@ Yerel geliştirme dalı `feat/corporate-dark-redesign`.
 - **Sadeleştirilmiş ekranlar ve 3 nokta (`⋯`) menüleri (#51)** — Yalnızca özet durum gösteren Genel Bakış, gruplanmış sol menü, klavye erişilebilir `ActionMenu` taşma menüleri, eşit boyutlu durum/işlem rozetleri ve yerelleştirilmiş geliştirici sürüm değişim etiketleri.
 - **Tanıtım web sitesi uyumu (#52)** — Etkileşimli uygulama önizleme sahnesi (`StoryStage`) 4 zemin temasıyla güncellendi; logo, favicon ve bölüm kartları yeni kurumsal tasarımla hizalandı.
 
-## AI ve Kodlama Ortamları (Linux · #54)
+## AI ve Kodlama Ortamları (v0.18.0 · Linux · #54)
 
 Yerel geliştirme dalı `feat/ai-coding-environments` (#54). Windows eşdeğeri ayrı takip kaydındadır (#55).
 
