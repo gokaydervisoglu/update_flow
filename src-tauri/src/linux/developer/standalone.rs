@@ -5,6 +5,11 @@ use std::fs;
 
 fn tracked(name: &str, source: &str, v: &str) -> Item {
     let mut row = Item::new(name, source, v);
+    row.skip_key = format!(
+        "dev:{}:{}",
+        source.to_ascii_lowercase(),
+        name.to_ascii_lowercase()
+    );
     row.note = crate::local(
         "Yalnızca takip. Güncelleme için kurulum kaynağını kullanın.",
         "Tracking only. Use the original installer to update.",
@@ -14,7 +19,7 @@ fn tracked(name: &str, source: &str, v: &str) -> Item {
 }
 fn latest(repo: &str) -> Result<Version> {
     let url = format!("https://api.github.com/repos/{repo}/releases/latest");
-    let json = serde_json::from_str::<Value>(&get(&url)?).ok();
+    let json = serde_json::from_str::<Value>(&get_github(&url)?).ok();
     json.and_then(|v| {
         if v["prerelease"] != false || v["draft"] != false {
             return None;
@@ -177,9 +182,6 @@ pub fn scan(home: &Path, items: &mut Vec<Item>) -> Result<()> {
                 "Could not read {name} version."
             )),
         }
-    }
-    if home.join("Applications/T3-Code-x86_64.AppImage").is_file() {
-        items.push(tracked("T3 Code", "AppImage", "—"))
     }
     if errors.is_empty() {
         Ok(())

@@ -229,6 +229,10 @@ describe("Ayarlar ve Arayüz Özelleştirme", () => {
     expect(scheduleSelect.textContent).toContain("Her 6 saatte bir");
     expect(scheduleSelect.textContent).toContain("Her 12 saatte bir");
     expect(scheduleSelect.textContent).toContain("Her 24 saatte bir");
+
+    expect(
+      screen.getByRole("switch", { name: "AI ve geliştirici araçlarını takip et" }),
+    ).toBeChecked();
   });
 
   it("Görünüm sekmesinde zemin ve vurgu rengini bağımsız değiştirir, varsayılan Gece+İndigo olur", () => {

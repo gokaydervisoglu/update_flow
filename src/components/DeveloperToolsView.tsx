@@ -1,8 +1,25 @@
 import { NodeRemoval } from "./NodeRemoval";
 import { RuntimeVersionsView } from "./RuntimeVersionsView";
+import { LinuxSkipped } from "./LinuxSkip";
+import { ActionMenu, type ActionMenuItem } from "./ActionMenu";
 import { t } from "../i18n";
+import { developerSkipId, isAiToolRow, isDeveloperUpdateRow, sortDeveloperItems } from "../lib/developer";
+import { snoozeUntilDays } from "../lib/tracking";
 import { Fragment, useEffect, useRef, useState } from "react";
-import { AlertTriangle, ChevronDown, Code2, RefreshCw, ShieldAlert, Copy, Check } from "lucide-react";
+import {
+  AlertTriangle,
+  Ban,
+  ChevronDown,
+  Clock,
+  Code2,
+  RefreshCw,
+  ShieldAlert,
+  SkipForward,
+  Sparkles,
+  Terminal,
+  Copy,
+  Check,
+} from "lucide-react";
 import { useStore } from "../store";
 import type { DeveloperItem } from "../types";
 import { Badge, Button, Card, EmptyState, PageHeader, SearchInput, cx } from "./ui";
@@ -37,6 +54,72 @@ function Preview({ row }: { row: DeveloperItem }) {
   );
 }
 
+function DeveloperRowMenu({
+  row,
+  disabled,
+}: {
+  row: DeveloperItem;
+  disabled: boolean;
+}) {
+  const { skipPackagePermanent } = useStore();
+  const { copied, copy } = useCopyFeedback();
+  if (!skipPackagePermanent || !isDeveloperUpdateRow(row)) return null;
+  const skipId = developerSkipId(row);
+  const items: ActionMenuItem[] = [
+    ...(row.command
+      ? [
+          {
+            id: "copy-cmd",
+            label: copied ? t("copied") : t("copyCommand"),
+            icon: copied ? <Check size={13} className="text-ok" /> : <Terminal size={13} />,
+            onSelect: () => void copy(row.command),
+          } satisfies ActionMenuItem,
+        ]
+      : []),
+    ...(row.target
+      ? [
+          {
+            id: "skip-version",
+            label: t("skipVersion"),
+            hint: row.target,
+            title: t("skipThisVersionHint", row.target),
+            icon: <SkipForward size={13} />,
+            dividerBefore: Boolean(row.command),
+            disabled,
+            onSelect: () =>
+              void skipPackagePermanent(skipId, row.name, { skippedVersion: row.target }),
+          } satisfies ActionMenuItem,
+        ]
+      : []),
+    {
+      id: "snooze-7d",
+      label: t("snooze7d"),
+      title: t("snooze7DaysHint"),
+      icon: <Clock size={13} />,
+      dividerBefore: !row.target && Boolean(row.command),
+      disabled,
+      onSelect: () =>
+        void skipPackagePermanent(skipId, row.name, { snoozeUntil: snoozeUntilDays(7) }),
+    },
+    {
+      id: "skip-perm",
+      label: t("skip"),
+      title: t("hideFromUpdateflowRestoreItFrom"),
+      icon: <Ban size={13} />,
+      tone: "danger",
+      disabled,
+      onSelect: () => void skipPackagePermanent(skipId, row.name),
+    },
+  ];
+  return (
+    <ActionMenu
+      label={`${row.name} · ${t("packageActions")}`}
+      items={items}
+      feedback={copied ? t("copied") : null}
+    />
+  );
+}
+
 const filters = [
   "allTools",
   "hasUpdate",
@@ -45,6 +128,8 @@ const filters = [
   "securityFix",
   "checkFailed",
 ] as const;
+
+type DeveloperTab = "ai" | "tools" | "versions";
 
 function status(row: DeveloperItem) {
   if (row.checkFailed) return "checkFailed";
@@ -59,6 +144,8 @@ function formatChange(change: string): string {
       return t("changeMajor");
     case "Minor":
       return t("changeMinor");
+    case "Minor (0.x)":
+      return t("changeMinorZeroX");
     case "Patch":
       return t("changePatch");
     case "Minor · 0.x riskli":
@@ -87,9 +174,12 @@ export function DeveloperToolsView() {
   const [selected, setSelected] = useState<string[]>([]);
   const confirmRef = useRef<HTMLHeadingElement>(null);
   const [plan, setPlan] = useState<DeveloperItem[]>([]);
+  const [tabChoice, setTabChoice] = useState<DeveloperTab | null>(null);
+  const [showBetaInfo, setShowBetaInfo] = useState(false);
+
   useEffect(() => {
-    if (!developer && !upgrading) void refreshDeveloper();
-  }, [developer, refreshDeveloper, upgrading]);
+    if (!developer && !upgrading && !developerLoading) void refreshDeveloper();
+  }, [developer, developerLoading, refreshDeveloper, upgrading]);
   useEffect(() => {
     setExpanded("");
     setSelected([]);
@@ -98,25 +188,50 @@ export function DeveloperToolsView() {
   useEffect(() => {
     if (plan.length) confirmRef.current?.focus();
   }, [plan]);
+
   const rows = developer?.items.filter((r) => !r.nodeAction) ?? [];
-  const [versions, setVersions] = useState(false);
-  const [showBetaInfo, setShowBetaInfo] = useState(false);
+  const aiRows = rows.filter(isAiToolRow);
+  const aiUpdateCount = aiRows.filter(isDeveloperUpdateRow).length;
+  const activeTab: DeveloperTab = tabChoice ?? (aiRows.length > 0 ? "ai" : "tools");
+  const scopedRows = activeTab === "ai" ? aiRows : rows;
+  const versions = activeTab === "versions";
   const action = plan[0]?.nodeAction;
-  const filtered = rows.filter(
-    (r) =>
-      (filter === "allTools" ||
-        (filter === "securityFix"
-          ? r.security
-          : filter === "trackedOnly"
-            ? !r.targetInstalled && !r.command && !r.checkFailed && status(r) !== "upToDate"
-            : status(r) === filter)) &&
-      [r.name, r.source, r.channel, r.note, r.current, r.target]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
+
+  const filtered = sortDeveloperItems(
+    scopedRows.filter(
+      (r) =>
+        (filter === "allTools" ||
+          (filter === "securityFix"
+            ? r.security
+            : filter === "trackedOnly"
+              ? !r.targetInstalled && !r.command && !r.checkFailed && status(r) !== "upToDate"
+              : status(r) === filter)) &&
+        [
+          r.name,
+          r.source,
+          r.channel,
+          r.note,
+          r.current,
+          r.target,
+          ...(r.launchers ?? []),
+          r.installPath ?? "",
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(query.trim().toLowerCase()),
+    ),
   );
-  const chosen = filtered.filter((r) => selected.includes(r.id) && !r.single && r.command);
+  const chosen = filtered.filter(
+    (r) => selected.includes(r.id) && !r.single && r.command && !r.targetInstalled,
+  );
   const busy = upgrading || developerLoading;
+
+  const tabs: { id: DeveloperTab; label: string; count?: number }[] = [
+    { id: "ai", label: t("aiEnvironmentsPage"), count: aiUpdateCount },
+    { id: "tools", label: t("allToolsPage") },
+    { id: "versions", label: t("versionPage") },
+  ];
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -153,23 +268,30 @@ export function DeveloperToolsView() {
       )}
 
       <div className="flex gap-5 border-b border-edge">
-        {[false, true].map((value) => (
+        {tabs.map((tab) => (
           <button
-            key={String(value)}
+            key={tab.id}
             type="button"
-            aria-pressed={versions === value}
+            aria-pressed={activeTab === tab.id}
             className={cx(
-              "cursor-pointer border-b-2 px-1 pb-2.5 text-[13px] font-medium transition-colors",
-              versions === value
+              "inline-flex cursor-pointer items-center gap-1.5 border-b-2 px-1 pb-2.5 text-[13px] font-medium transition-colors",
+              activeTab === tab.id
                 ? "border-accent-bar text-ink"
                 : "border-transparent text-ink-muted hover:text-ink-secondary",
             )}
             onClick={() => {
-              setVersions(value);
+              setTabChoice(tab.id);
+              setSelected([]);
               setPlan([]);
             }}
           >
-            {value ? t("versionPage") : t("toolsPage")}
+            {tab.id === "ai" && <Sparkles size={13} className="shrink-0" />}
+            <span>{tab.label}</span>
+            {typeof tab.count === "number" && tab.count > 0 && (
+              <span className="rounded-badge border border-accent-border bg-accent-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-accent-text tabular-nums">
+                {tab.count}
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -206,6 +328,7 @@ export function DeveloperToolsView() {
               className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-muted"
             />
           </div>
+          <LinuxSkipped />
           <Button disabled={busy || !chosen.length} onClick={() => setPlan(chosen)}>
             {t("updateSelected")}
             {chosen.length})
@@ -288,7 +411,7 @@ export function DeveloperToolsView() {
         <Card className="overflow-x-auto">
           {developerLoading || !filtered.length ? (
             <EmptyState
-              icon={<Code2 size={20} />}
+              icon={activeTab === "ai" ? <Sparkles size={20} /> : <Code2 size={20} />}
               title={
                 developerLoading
                   ? t("scanning")
@@ -296,18 +419,24 @@ export function DeveloperToolsView() {
                     ? t("noMatches")
                     : developer?.errors.length
                       ? t("incompleteScan")
-                      : t("noSupportedToolsFound")
+                      : activeTab === "ai"
+                        ? t("noAiToolsFound")
+                        : t("noSupportedToolsFound")
               }
-              description={t("onlyDetectedInstallationsAppearHere")}
+              description={
+                activeTab === "ai" && !query && filter === "allTools"
+                  ? t("noAiToolsFoundDesc")
+                  : t("onlyDetectedInstallationsAppearHere")
+              }
             />
           ) : (
             <table className="w-full table-fixed text-[13px]">
               <colgroup>
                 <col className="w-9" />
                 <col />
-                <col className="w-[16%]" />
+                <col className="w-[15%]" />
                 <col className="w-[19%]" />
-                <col className="w-40" />
+                <col className="w-48" />
               </colgroup>
               <thead>
                 <tr className="border-b border-edge text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
@@ -330,7 +459,7 @@ export function DeveloperToolsView() {
                       )}
                     >
                       <td className="pl-3">
-                        {r.command && !r.single && (
+                        {r.command && !r.single && !r.targetInstalled && (
                           <input
                             type="checkbox"
                             aria-label={r.name + " " + r.source}
@@ -360,7 +489,23 @@ export function DeveloperToolsView() {
                             )}
                           />
                           <span className="min-w-0">
-                            <span className="block font-medium text-ink">{r.name}</span>
+                            <span className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-medium text-ink">{r.name}</span>
+                              {(r.launchers ?? []).map((launcher) => (
+                                <Badge
+                                  key={launcher}
+                                  tone="violet"
+                                  className="font-mono text-[10px]"
+                                >
+                                  {launcher}
+                                </Badge>
+                              ))}
+                              {isAiToolRow(r) && r.active === false && (
+                                <Badge tone="default" className="text-[10px]">
+                                  {t("inactiveInstallation")}
+                                </Badge>
+                              )}
+                            </span>
                             <span className="block text-[11px] text-ink-muted">
                               {r.source} {r.channel}
                             </span>
@@ -399,54 +544,57 @@ export function DeveloperToolsView() {
                         )}
                       </td>
                       <td className="px-3 text-right">
-                        {r.command && !r.targetInstalled ? (
-                          <Button
-                            variant="subtle"
-                            className="h-7 w-32 whitespace-nowrap !px-2 !py-0 text-xs"
-                            disabled={busy}
-                            busy={busyIds.has(r.id)}
-                            onClick={() => setPlan([r])}
-                          >
-                            {r.single ? t("updateManually") : t("updateAction")}
-                          </Button>
-                        ) : (
-                          (() => {
-                            const st = status(r);
-                            const badgeTone =
-                              st === "checkFailed"
-                                ? "rose"
-                                : st === "upToDate" ||
-                                    st === "alreadyInstalled" ||
-                                    st === "secureInstalled"
-                                  ? "green"
-                                  : st === "hasUpdate"
-                                    ? "amber"
-                                    : "default";
-                            const shortLabel =
-                              st === "alreadyInstalled"
-                                ? t("installedShort")
-                                : st === "secureInstalled"
-                                  ? t("secureInstalledShort")
-                                  : st === "hasUpdate"
-                                    ? t("trackUpdate")
-                                    : t(st);
-                            const fullLabel = st === "hasUpdate" ? t("trackUpdate") : t(st);
-                            return (
-                              <button
-                                type="button"
-                                title={fullLabel}
-                                aria-label={fullLabel}
-                                aria-expanded={expanded === r.id}
-                                onClick={() => setExpanded(expanded === r.id ? "" : r.id)}
-                                className="inline-flex cursor-pointer"
-                              >
-                                <Badge tone={badgeTone} className="h-7 w-32 justify-center !py-0">
-                                  {shortLabel}
-                                </Badge>
-                              </button>
-                            );
-                          })()
-                        )}
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {r.command && !r.targetInstalled ? (
+                            <Button
+                              variant="subtle"
+                              className="h-7 w-32 whitespace-nowrap !px-2 !py-0 text-xs"
+                              disabled={busy}
+                              busy={busyIds.has(r.id)}
+                              onClick={() => setPlan([r])}
+                            >
+                              {r.single ? t("updateManually") : t("updateAction")}
+                            </Button>
+                          ) : (
+                            (() => {
+                              const st = status(r);
+                              const badgeTone =
+                                st === "checkFailed"
+                                  ? "rose"
+                                  : st === "upToDate" ||
+                                      st === "alreadyInstalled" ||
+                                      st === "secureInstalled"
+                                    ? "green"
+                                    : st === "hasUpdate"
+                                      ? "amber"
+                                      : "default";
+                              const shortLabel =
+                                st === "alreadyInstalled"
+                                  ? t("installedShort")
+                                  : st === "secureInstalled"
+                                    ? t("secureInstalledShort")
+                                    : st === "hasUpdate"
+                                      ? t("trackUpdate")
+                                      : t(st);
+                              const fullLabel = st === "hasUpdate" ? t("trackUpdate") : t(st);
+                              return (
+                                <button
+                                  type="button"
+                                  title={fullLabel}
+                                  aria-label={fullLabel}
+                                  aria-expanded={expanded === r.id}
+                                  onClick={() => setExpanded(expanded === r.id ? "" : r.id)}
+                                  className="inline-flex cursor-pointer"
+                                >
+                                  <Badge tone={badgeTone} className="h-7 w-32 justify-center !py-0">
+                                    {shortLabel}
+                                  </Badge>
+                                </button>
+                              );
+                            })()
+                          )}
+                          <DeveloperRowMenu row={r} disabled={busy} />
+                        </div>
                       </td>
                     </tr>
                     {expanded === r.id && (
@@ -454,6 +602,20 @@ export function DeveloperToolsView() {
                         <td colSpan={5} className="px-6 py-3.5 text-xs leading-5 text-ink-secondary">
                           <div className="space-y-2 whitespace-pre-line [overflow-wrap:anywhere]">
                             <p className="max-h-40 overflow-auto">{r.note}</p>
+                            {r.installPath && (
+                              <p>
+                                {t("installPathLabel")}:{" "}
+                                <code className="select-text font-mono text-ink">{r.installPath}</code>
+                              </p>
+                            )}
+                            {(r.launchers?.length ?? 0) > 0 && (
+                              <p>
+                                {t("launchersLabel")}:{" "}
+                                <code className="select-text font-mono text-ink">
+                                  {r.launchers?.join(", ")}
+                                </code>
+                              </p>
+                            )}
                             {r.targetInstalled && <p>{t("oldNodeNote", r.current, r.target)}</p>}
                             {r.target && !r.security && (
                               <p className="text-ink-muted">{t("securityStatusUnknown")}</p>

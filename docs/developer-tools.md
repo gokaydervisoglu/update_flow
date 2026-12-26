@@ -1,16 +1,27 @@
 # Geliştirici Araçları · Linux
 
-Faz E, v0.6.1 tabanındaki Linux akışına ayrı bir kategori ekler. İlk tarama ekran açıldığında çalışır. Genel Bakış'taki **Tümünü Güncelle** yalnız APT ve Snap içindir. Geliştirici Araçları içindeki **Seçilenleri Güncelle** onay bekler. Boş seçim işlem başlatmaz. Yeni yönetici kurulmaz ve root helper kullanılmaz.
+Faz E, v0.6.1 tabanındaki Linux akışına ayrı bir kategori ekler. #54 ile geliştirici ve AI araçları açılışta (APT/Snap'i bloklamadan asenkron) salt okunur taranır; Ayarlar › Otomatik Takip altından kapatılabilir. Genel Bakış'taki **Tümünü Güncelle** yalnız APT ve Snap içindir. Geliştirici Araçları içindeki **Seçilenleri Güncelle** onay bekler. Boş seçim işlem başlatmaz. Yeni yönetici kurulmaz ve root helper kullanılmaz.
 
 | Kaynak | Kontrol | Yazma sınırı |
 |---|---|---|
 | NVM | Standart ~/.nvm dizini, sabit default, [Node dizini](https://nodejs.org/dist/index.json) | Aynı ana sürümde, x64/arm64 kararlı binary, ayrı onay. Yönetici güncellenmez. |
-| npm | Her NVM prefix'i altında üst düzey manifestler | Yalnız desteklenen kamu paketleri, sabit sürüm, betikler kapalı. Major ve 0.x minor tekil onaylı. |
+| npm | Her NVM ve ek prefix (fnm, mise, ~/.npm-global, bun, pnpm, yazılabilir /usr/local) altında manifestler | Yalnız desteklenen kamu paketleri, sabit sürüm, betikler kapalı. Major tekil onaylı; `Minor (0.x)` açık onayla seçilebilir. |
 | Claude Code Native | Standart Linux bağlantısı, resmî SHA-256, yalıtılmış doctor ve kanal | Yalnız elle istek, resmî claude update, sürüm ve özet tekrar doğrulanır. |
 | Flutter ve Dart | ~/flutter, resmî kararlı Linux kataloğu | [Flutter upgrade](https://docs.flutter.dev/install/upgrade) yalnız temiz stable dalında, resmî origin ve eşleşen SDK revizyonuyla çalışır. SDK deposu değişir. Dart ayrı kurulmaz. |
 | Rust | ~/.rustup altında ana makinenin kararlı GNU araç zinciri | [rustup update](https://rust-lang.github.io/rustup/basics.html) ile yalnız o zincir güncellenir. rustup kendi kendini güncellemez. |
-| uv Python, uv araçları, pipx, Cargo | Standart kurulum dizinleri ve yerel kayıtlar | Yalnız envanter. T3 Code AppImage için yalnızca dosya varlığı kontrol edilir. |
-| Supabase CLI, cloudflared, uv, Bun, Deno ve NVM | İlk üçü ~/.local/bin, diğerleri ~/.bun, ~/.deno ve ~/.nvm. GitHub kararlı yayınlarıyla karşılaştırılır. | Yalnız takip. Sabit CLI yollarında sürüm sorgusu çalışır. NVM sürümü betikten okunur. Özel yollar izlenmez. |
+| uv Python, Cargo | Standart kurulum dizinleri ve yerel kayıtlar | Yalnız envanter. |
+| uv araçları ve pipx | Standart `~/.local/share/uv/tools`, `~/.local/share/pipx/venvs` kayıtları ve PyPI JSON API | Onaylı `uv tool upgrade` / `pipx upgrade` ve sürüm doğrulaması. AI araçları (`serena-agent`, `aider-chat`, `kimi-cli` vb.) AI sekmesinde öne çıkar. |
+| AI ve kodlama ortamları (#54) | Codex CLI (`@openai/codex` NVM / `~/.npm-global` / `fnm` / `mise` / `bun` / `pnpm` / bağımsız ELF), Claude Code (Native + npm), Gemini CLI, OpenCode, Antigravity CLI (`agy`), T3 Code (`AppImage` / `t3`), Copilot CLI (npm veya VS Code APT shim) | `AI & Kodlama Ortamları` öncelikli sekmesi; `~/.local/bin` / `~/bin` / `.desktop` başlatıcı/wrapper eşlemesi (`codex-t3` gibi; `.env` / `source` satırları okunmaz); `Minor (0.x)` seçmeli onaylı güncelleme; T3 Code AppImage yalnızca kapalıyken SHA-256 doğrulamalı atomik değişim. |
+| Supabase CLI, cloudflared, uv, Bun, Deno ve NVM | İlk üçü ~/.local/bin, diğerleri ~/.bun, ~/.deno ve ~/.nvm. GitHub kararlı yayınlarıyla karşılaştırılır (ETag önbellekli). | Yalnız takip. Sabit CLI yollarında sürüm sorgusu çalışır. NVM sürümü betikten okunur. Özel yollar izlenmez. |
+
+## AI ve kodlama ortamları (#54)
+
+- **Görünürlük ve takip:** Linux'ta açılışta (APT/Snap'i bloklamadan asenkron) ve Faz N zamanlanmış taramalarında salt okunur taranır; **Ayarlar › Otomatik Takip** altındaki *"AI ve geliştirici araçlarını takip et"* anahtarıyla (varsayılan açık) kapatılabilir. Genel Bakış özet satırında bekleyen AI/geliştirici güncellemeleri gösterilir; sol menüde sayısal rozet görünür.
+- **Başlatıcı / wrapper eşlemesi:** `~/.local/bin`, `~/bin` ve `~/.local/share/applications` altındaki sembolik bağlantılar, shell `exec` satırları ve `.desktop` `Exec=` girdileri salt okunur çözümlenir. Betikler çalıştırılmaz; `source` / `.` satırları ve `.env` gibi gizli dosyalar kesinlikle okunmaz. Çoklu Node/npm kurulumlarında başlatıcı veya varsayılan Node kullanan kurulum **aktif**, diğerleri **Pasif kurulum** olarak ayrılır.
+- **Seçmeli güncelleme ve `0.x` politikası:** `0.177.4 → 0.180.0` gibi `0.x` minor güncellemeler açık onay diyaloğu korunarak **Minor (0.x)** etiketiyle tekil ya da toplu seçilebilir. Gerçek **Major** yükseltmeler ayrı tekil onay gerektirir. Genel Bakış'taki **Tümünü Güncelle** yalnızca APT ve Snap içindir.
+- **GitHub ETag önbelleği:** GitHub Releases istekleri `If-None-Match` / `ETag` ve 15 dakikalık önbellekle anonim hız sınırını korur (`304 Not Modified` durumunda kayıtlı yanıt yenilenir).
+- **T3 Code AppImage:** Yalnızca `/proc` denetiminde T3 Code çalışmıyorken, GitHub `pingdotgg/t3code` sürümündeki `digest` veya `SHA256SUMS` üzerinden 64 karakterlik SHA-256 özeti ve ELF/AppImage sihirli baytları doğrulanıp atomik olarak değiştirilir.
+- **Geçmiş ve atlama/erteleme:** Tamamlanan ve başarısız geliştirici işlemleri `history.json` geçmişine yazılır. Güncellemesi olan satırların `⋯` menüsünden sürüm atlama, 7 gün erteleme ve kalıcı atlama (`skipped.json`) yapılabilir.
 
 ## Seçim, bildirim ve doğrulama
 
@@ -40,7 +51,7 @@ Rust testleri geçici dizinler ve sahte Node, npm, NVM süreçleri kullanır. Ge
 
 ## Node.js sürüm yönetimi
 
-Geliştirici Araçları açıldığında ilk tarama yapılır. Yeniden Tara, başarılı uzak sorguların sonuçlarını 60 saniyeye kadar önbellekten kullanabilir. Zamanlanmış arka plan taraması yoktur.
+Açılışta ve **Geliştirici Araçları** açıldığında salt okunur tarama yapılır (Ayarlar › Otomatik Takip altından kapatılabilir). Yeniden Tara, başarılı uzak sorguların sonuçlarını önbellekten kullanabilir (standart sorgular 60 sn, GitHub Releases ETag ile 15 dk). #54 ile Faz N zamanlanmış tarama ve bildirimlerine dahil edilmiştir.
 
 Kurulu ailelerin güncellemeleri tabloda kalır. En yüksek kurulu ana sürümden sonraki her aile için Linux mimarisine uygun en yeni kararlı sürüm ayrı kurulum olarak sunulur. Bu işlem global paket kopyalamaz ve varsayılanı değiştirmez. Kurulu sürüme geçmek için ayrı onay gerekir. Sabit bir NVM varsayılanı ve doğrulanabilir paket listeleri gerekir. Geçişten önce global paket farkları ve tespit edilen sabit başlatıcılar gösterilir. NVM kullanan yeni terminaller değişikliği görür. Eski sürüme dönmek için onu tekrar varsayılan seçin.
 

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StoreProvider, useLogs, useStore } from "./store";
-import type { SkipEntry, AptPackage, SnapPackage, UpgradeOutcome, WingetPackage } from "./types";
+import type { DeveloperReport, SkipEntry, AptPackage, SnapPackage, UpgradeOutcome, WingetPackage } from "./types";
 
 // GERÇEK StoreProvider koşar; yalnız Tauri köprüsü (src/lib/api.ts) sahtelenir.
 const mocks = vi.hoisted(() => {
@@ -46,8 +46,27 @@ const mocks = vi.hoisted(() => {
       applicationListUpdates: resolved([]),
       snapList: resolved<SnapPackage[]>([]),
       linuxHealth: resolved({ auditPending: false, rebootRequired: false, sessionActive: false }),
-      developerScan: resolved({ items: [], errors: [] }),
+      developerScan: resolved<DeveloperReport>({ items: [], errors: [] }),
       developerUpdate: resolved<string[]>([]),
+      trackingGetSettings: resolved({
+        closeToTray: false,
+        autostart: false,
+        scheduleHours: 0,
+        notifySecurity: true,
+        notifyUpdates: false,
+        respectPowerSaver: true,
+        trackDeveloperTools: true,
+      }),
+      trackingRecordScan: resolved({
+        lastSuccessfulScanAt: 1,
+        lastAttemptAt: 1,
+        lastStatus: "ok",
+        lastError: null,
+        securityCount: 0,
+        totalCount: 0,
+        lastNotifiedFingerprint: null,
+      }),
+      historyRecord: resolved([]),
       linuxUpgradeAll: resolved<UpgradeOutcome>({ status: "success" }),
       aptUpgrade: resolved<UpgradeOutcome>({ status: "success" }),
       snapRefresh: resolved<UpgradeOutcome>({ status: "success" }),
@@ -111,8 +130,8 @@ const SNAP: SnapPackage[] = [
 function ChainProbe() {
   const { activity } = useLogs();
   const {
-    upgrading, upgradeAllLinux, linuxResult, apt, snap, linuxAppsError,
-    refreshApt, refreshLinuxApps, skipPackagePermanent, unskipAll, runDeveloper,
+    upgrading, upgradeAllLinux, linuxResult, apt, snap, developer, linuxAppsError,
+    refreshApt, refreshLinuxApps, skipPackagePermanent, unskipAll, runDeveloper, runTrackedScan,
   } = useStore();
   return (
     <div>
@@ -124,10 +143,29 @@ function ChainProbe() {
         channel: "latest", change: "Patch", security: false, advisory: null,
         note: "", command: "demo", single: false,
       }])}>Aracı güncelle</button>
+      <button onClick={() => void runDeveloper([
+        {
+          id: "b-1", source: "npm", name: "alpha", current: "1.0.0", target: "1.0.1",
+          channel: "latest", change: "Patch", security: false, advisory: null,
+          note: "", command: "alpha", single: false,
+        },
+        {
+          id: "b-2", source: "npm", name: "beta", current: "1.0.0", target: "1.0.1",
+          channel: "latest", change: "Patch", security: false, advisory: null,
+          note: "", command: "beta", single: false,
+        },
+        {
+          id: "b-3", source: "npm", name: "gamma", current: "1.0.0", target: "1.0.1",
+          channel: "latest", change: "Patch", security: false, advisory: null,
+          note: "", command: "gamma", single: false,
+        },
+      ])}>Toplu güncelle</button>
       <span>{linuxAppsError}</span>
       <button onClick={() => { void refreshApt(); void refreshLinuxApps(); }}>İkisini tara</button>
-      <span>APT {apt?.length} Snap {snap?.length}</span>
+      <span>APT {apt?.length} Snap {snap?.length} DEV {developer?.items.length ?? "null"}</span>
       <button onClick={() => void skipPackagePermanent("apt:curl", "curl")}>Atla</button>
+      <button onClick={() => void skipPackagePermanent("dev:npm:24.11.0:@openai/codex", "@openai/codex", { skippedVersion: "0.180.0" })}>Codex atla</button>
+      <button onClick={() => void runTrackedScan?.(true)}>Takip tara</button>
       <button onClick={() => void unskipAll()}>Geri getir</button>
       <button onClick={() => void upgradeAllLinux()}>Zinciri başlat</button>
     </div>
@@ -163,7 +201,16 @@ describe("StoreProvider", () => {
     expect(mocks.api.developerUpdate).toHaveBeenCalledWith(["plan-1"], false);
     expect(mocks.api.linuxUpgradeAll).not.toHaveBeenCalled();
     await act(async () => run.resolve(["doğrulandı"]));
-    expect(mocks.api.developerScan).toHaveBeenCalledTimes(1);
+    // Açılışta 1 kez + işlem sonunda 1 kez.
+    expect(mocks.api.developerScan).toHaveBeenCalledTimes(2);
+    expect(mocks.api.historyRecord).toHaveBeenCalledWith([
+      expect.objectContaining({
+        packageName: "demo",
+        fromVersion: "1.0.0",
+        toVersion: "1.0.1",
+        status: "success",
+      }),
+    ]);
     expect(mocks.api.aptListUpgrades).toHaveBeenCalledTimes(1);
     expect(mocks.api.snapList).toHaveBeenCalledTimes(1);
   });
@@ -172,11 +219,89 @@ describe("StoreProvider", () => {
     const run = deferred<UpgradeOutcome>();
     mocks.api.linuxUpgradeAll.mockReturnValue(run.promise);
     await mountLinuxChain();
+    const scansBefore = mocks.api.developerScan.mock.calls.length;
     clickStart();
     fireEvent.click(screen.getByText("Aracı güncelle"));
     await act(async () => run.resolve({ status: "failed" }));
     expect(mocks.api.developerUpdate).not.toHaveBeenCalled();
+    expect(mocks.api.developerScan).toHaveBeenCalledTimes(scansBefore);
+  });
+
+  it("trackDeveloperTools kapalıyken açılış taraması çalışmaz; açıkken takip sayısına ve atlamaya dahildir", async () => {
+    mocks.api.trackingGetSettings.mockResolvedValueOnce({
+      closeToTray: false,
+      autostart: false,
+      scheduleHours: 0,
+      notifySecurity: true,
+      notifyUpdates: false,
+      respectPowerSaver: true,
+      trackDeveloperTools: false,
+    });
+    await mountLinuxChain();
     expect(mocks.api.developerScan).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByText("Takip tara")); });
+    expect(mocks.api.trackingRecordScan).toHaveBeenCalledWith(
+      expect.objectContaining({ totalCount: 2, securityCount: 0 }),
+    );
+  });
+
+  it("runTrackedScan ve skipPackagePermanent geliştirici güncellemelerini kapsar", async () => {
+    mocks.api.developerScan.mockResolvedValue({
+      items: [
+        {
+          id: "d-1",
+          name: "@openai/codex",
+          source: "npm · Node 24.11.0",
+          current: "0.177.4",
+          target: "0.180.0",
+          channel: "",
+          change: "Minor (0.x)",
+          security: false,
+          advisory: null,
+          note: "",
+          command: "npm",
+          single: false,
+          category: "ai",
+          active: true,
+          skipKey: "dev:npm:24.11.0:@openai/codex",
+        },
+      ],
+      errors: [],
+    });
+    await mountLinuxChain();
+    expect(screen.getByText("APT 1 Snap 1 DEV 1")).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByText("Takip tara")); });
+    expect(mocks.api.trackingRecordScan).toHaveBeenLastCalledWith(
+      expect.objectContaining({ totalCount: 3, securityCount: 0, notify: true }),
+    );
+    await act(async () => { fireEvent.click(screen.getByText("Codex atla")); });
+    expect(screen.getByText("APT 1 Snap 1 DEV 0")).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByText("Takip tara")); });
+    expect(mocks.api.trackingRecordScan).toHaveBeenLastCalledWith(
+      expect.objectContaining({ totalCount: 2, securityCount: 0, notify: true }),
+    );
+  });
+
+  it("kısmi geliştirici tarama hatasını ok yerine partial kaydeder ve toplu hatada geçmişi doğru ayırır", async () => {
+    mocks.api.developerScan.mockResolvedValue({
+      items: [],
+      errors: ["OpenCode · Ağ hatası"],
+    });
+    await mountLinuxChain();
+    await act(async () => { fireEvent.click(screen.getByText("Takip tara")); });
+    expect(mocks.api.trackingRecordScan).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: "partial" }),
+    );
+
+    mocks.api.developerUpdate.mockRejectedValueOnce(
+      "alpha · npm — doğrulandı\nbeta · npm — hata Kalan işlemler başlatılmadı.",
+    );
+    await act(async () => { fireEvent.click(screen.getByText("Toplu güncelle")); });
+    expect(mocks.api.historyRecord).toHaveBeenCalledWith([
+      expect.objectContaining({ packageName: "alpha", status: "success" }),
+      expect.objectContaining({ packageName: "beta", status: "failed" }),
+      expect.objectContaining({ packageName: "gamma", status: "cancelled" }),
+    ]);
   });
 
   it("H1 tercihler okunamazsa toplu işlem başlamaz", async () => {
@@ -197,7 +322,7 @@ describe("StoreProvider", () => {
     expect(mocks.api.aptListUpgrades).toHaveBeenCalledTimes(2);
     expect(mocks.api.applicationListUpdates).toHaveBeenCalledTimes(2);
     expect(screen.getByText("dpkg-query hatası")).toBeInTheDocument();
-    expect(screen.getByText("APT 1 Snap 1")).toBeInTheDocument();
+    expect(screen.getByText("APT 1 Snap 1 DEV 0")).toBeInTheDocument();
   });
 
   it("H2 boş APT listesi için masaüstü taraması başlatılmaz", async () => {
@@ -213,7 +338,7 @@ describe("StoreProvider", () => {
     mocks.api.snapList.mockResolvedValue([{ ...SNAP[0], name: "curl" }]);
     render(<StoreProvider><ChainProbe /></StoreProvider>);
     await act(async () => {});
-    expect(screen.getByText("APT 1 Snap 1")).toBeInTheDocument();
+    expect(screen.getByText("APT 1 Snap 1 DEV 0")).toBeInTheDocument();
     await act(async () => { clickStart(); });
     expect(mocks.api.linuxUpgradeAll).toHaveBeenCalledWith(["code"], ["curl"]);
   });
@@ -221,13 +346,13 @@ describe("StoreProvider", () => {
   it("H1 boş kalan kaynağı tümüne genişletmez, geri getirmede tarama yapmaz", async () => {
     await mountLinuxChain();
     await act(async () => { fireEvent.click(screen.getByText("Atla")); });
-    expect(screen.getByText("APT 0 Snap 1")).toBeInTheDocument();
+    expect(screen.getByText("APT 0 Snap 1 DEV 0")).toBeInTheDocument();
     await act(async () => { clickStart(); });
     expect(mocks.api.snapRefresh).toHaveBeenCalledWith([]);
     expect(mocks.api.linuxUpgradeAll).not.toHaveBeenCalled();
     expect(mocks.api.aptUpgrade).not.toHaveBeenCalled();
     await act(async () => { fireEvent.click(screen.getByText("Geri getir")); });
-    expect(screen.getByText("APT 1 Snap 1")).toBeInTheDocument();
+    expect(screen.getByText("APT 1 Snap 1 DEV 0")).toBeInTheDocument();
     expect(mocks.api.aptListUpgrades).toHaveBeenCalledTimes(1);
     expect(mocks.api.wingetListUpgrades).not.toHaveBeenCalled();
   });

@@ -10,8 +10,10 @@ use std::{
 type Result<T> = std::result::Result<T, String>;
 type Provider = fn(&Path, &mut Vec<Item>) -> Result<()>;
 type Apply = fn(&Path, &Item) -> Result<String>;
+mod ai_tools;
 mod claude;
 mod inventory;
+mod launchers;
 mod npm;
 mod nvm;
 mod removal;
@@ -27,6 +29,7 @@ const PROVIDERS: &[(&str, Provider)] = &[
     ("Flutter", sdk::flutter),
     ("Rust", sdk::rust),
     ("CLI", standalone::scan),
+    ("AI CLI", ai_tools::scan),
 ];
 
 #[derive(Serialize, Clone, Copy, PartialEq, Eq)]
@@ -58,10 +61,21 @@ pub struct Item {
     check_failed: bool,
     target_installed: bool,
     automatic: Option<bool>,
+    category: String,
+    active: bool,
+    launchers: Vec<String>,
+    install_path: String,
+    skip_key: String,
     #[serde(skip)]
     target_packages: std::collections::BTreeMap<String, String>,
     #[serde(skip)]
     runtime: String,
+    #[serde(skip)]
+    runtime_prefix: std::path::PathBuf,
+    #[serde(skip)]
+    package_manager: String,
+    #[serde(skip)]
+    bin_names: Vec<String>,
     #[serde(skip)]
     packages: std::collections::BTreeMap<String, String>,
     #[serde(skip)]
@@ -89,7 +103,7 @@ impl Item {
             "Major"
         } else if v.minor != old.minor {
             if old.major == 0 {
-                crate::local("Uyumluluk riski", "Breaking risk")
+                "Minor (0.x)"
             } else {
                 "Minor"
             }
@@ -97,7 +111,7 @@ impl Item {
             "Patch"
         }
         .into();
-        self.single = v.major != old.major || (old.major == 0 && v.minor != old.minor);
+        self.single = v.major != old.major;
     }
 }
 
@@ -118,7 +132,27 @@ fn collect(home: &Path, providers: &[(&str, Provider)], generation: u64) -> Repo
             report.errors.push(format!("{name} · {e}"));
         }
     }
+    launchers::annotate(home, &mut report.items);
     for (i, row) in report.items.iter_mut().enumerate() {
+        if row.category.is_empty() {
+            row.category = if row.source == "NVM"
+                || row.source == "Flutter SDK"
+                || row.source.starts_with("rustup")
+                || (row.source == "uv" && row.name == "Python")
+            {
+                "runtime"
+            } else {
+                "cli"
+            }
+            .into();
+        }
+        if row.skip_key.is_empty() {
+            row.skip_key = format!(
+                "dev:{}:{}",
+                row.source.to_ascii_lowercase(),
+                row.name.to_ascii_lowercase()
+            );
+        }
         row.id = format!("{generation}-{i}");
     }
     report
@@ -352,16 +386,17 @@ mod tests {
     }
     #[test]
     fn risk_and_selection() {
-        for (old, new, single) in [
-            ("0.1.0", "0.2.0", true),
-            ("0.1.0", "0.1.1", false),
-            ("1.0.0", "2.0.0", true),
-            ("1.1.0", "1.2.0", false),
+        for (old, new, single, change) in [
+            ("0.1.0", "0.2.0", false, "Minor (0.x)"),
+            ("0.1.0", "0.1.1", false, "Patch"),
+            ("1.0.0", "2.0.0", true, "Major"),
+            ("1.1.0", "1.2.0", false, "Minor"),
         ] {
             let mut r = Item::new("x", "npm", old);
             r.candidate(&stable(new).unwrap());
             r.apply = Some(|_, _| Ok(String::new()));
             assert_eq!(r.single, single);
+            assert_eq!(r.change, change);
             let items = [r];
             assert_eq!(selection(&items, &[String::new()], false).is_err(), single);
             assert!(selection(&items, &[], true).is_err());

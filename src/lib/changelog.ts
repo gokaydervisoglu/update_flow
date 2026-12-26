@@ -17,6 +17,15 @@ export interface ReleaseNotes {
  */
 export const CHANGELOG: ReleaseNotes[] = [
   {
+    version: "0.18.0",
+    date: "2026-12-26",
+    highlights: [
+      "Linux’ta Geliştirici Araçları altında öncelikli AI & Kodlama Ortamları sekmesi, Genel Bakış güncelleme özeti ve sol menü sayısal güncelleme rozeti eklendi.",
+      "Codex CLI, Claude Code, Gemini CLI, OpenCode, Antigravity CLI, T3 Code, Copilot CLI ile uv/pipx, bun, pnpm ve NVM dışı npm araçları için başlatıcı eşlemesi ve onaylı seçmeli güncelleme eklendi.",
+      "0.x minor güncellemeler açık onay korunarak seçilebilir hale getirildi; isteğe bağlı başlangıç/zamanlanmış geliştirici taraması, kalıcı güncelleme geçmişi ve satırdan sürüm atlama veya 7 gün erteleme eklendi.",
+    ],
+  },
+  {
     version: "0.17.0",
     date: "2026-12-24",
     highlights: [

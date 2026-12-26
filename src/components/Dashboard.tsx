@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useStore } from "../store";
 import { nvidiaFriendlyVersion } from "../lib/api";
+import { isAiToolRow, isDeveloperUpdateRow, sortDeveloperItems } from "../lib/developer";
 import { cardTone, countLabel, headline, scanState, type CardTone } from "../lib/scanStatus";
 import { Badge, Button, Card, cx } from "./ui";
 import { CancelButton } from "./RunControls";
@@ -516,36 +517,68 @@ function LinuxDashboard({
                 />
               </button>
             )}
-            {showDevBanner && (
-              <button
-                type="button"
-                onClick={() => onNavigate("developer")}
-                className="group flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-hover"
-              >
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <Code2 size={15} className="shrink-0 text-ink-muted" />
-                  <span className="truncate text-[13px] font-medium text-ink">
-                    {t("developerTools")}{" "}
-                    <span className="font-normal text-ink-secondary">
-                      {developerLoading
-                        ? t("scanning")
-                        : !developer
-                          ? t("scanSeparately")
-                          : t(
-                              "versionDifferences",
-                              developer.items.filter(
-                                (r) => r.target && !r.nodeAction && !r.targetInstalled,
-                              ).length,
-                            ) + (developer.errors.length ? " · " + t("incompleteScan") : "")}
-                    </span>
-                  </span>
-                </div>
-                <ArrowRight
-                  size={14}
-                  className="shrink-0 text-ink-muted transition-transform group-hover:translate-x-0.5 group-hover:text-ink"
-                />
-              </button>
-            )}
+            {showDevBanner && (() => {
+              const devUpdates = sortDeveloperItems(
+                (developer?.items ?? []).filter(isDeveloperUpdateRow),
+              );
+              const aiUpdates = devUpdates.filter(isAiToolRow);
+              const highlights = devUpdates.slice(0, 3);
+              const remaining = devUpdates.length - highlights.length;
+              return (
+                <button
+                  type="button"
+                  onClick={() => onNavigate("developer")}
+                  className="group flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-hover"
+                >
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <Code2 size={15} className="shrink-0 text-ink-muted" />
+                      <span className="truncate text-[13px] font-medium text-ink">
+                        {t("developerTools")}{" "}
+                        <span className="font-normal text-ink-secondary">
+                          {developerLoading
+                            ? t("scanning")
+                            : !developer
+                              ? t("scanSeparately")
+                              : (devUpdates.length === 0
+                                  ? t("developerUpToDate")
+                                  : aiUpdates.length > 0
+                                    ? `${t("aiPendingUpdates", aiUpdates.length)}${
+                                        devUpdates.length > aiUpdates.length
+                                          ? ` · ${t("developerPendingUpdates", devUpdates.length)}`
+                                          : ""
+                                      }`
+                                    : t("developerPendingUpdates", devUpdates.length)) +
+                                (developer.errors.length ? " · " + t("incompleteScan") : "")}
+                        </span>
+                      </span>
+                    </div>
+                    {!developerLoading && highlights.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pl-6">
+                        {highlights.map((item) => (
+                          <Badge
+                            key={item.id}
+                            tone={isAiToolRow(item) ? "amber" : "default"}
+                            className="font-mono text-[10px]"
+                          >
+                            {item.name} {item.current} → {item.target}
+                          </Badge>
+                        ))}
+                        {remaining > 0 && (
+                          <span className="text-[11px] text-ink-muted">
+                            {t("moreItemsCount", remaining)}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <ArrowRight
+                    size={14}
+                    className="shrink-0 text-ink-muted transition-transform group-hover:translate-x-0.5 group-hover:text-ink"
+                  />
+                </button>
+              );
+            })()}
           </Card>
         </div>
       )}

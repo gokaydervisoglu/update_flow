@@ -204,6 +204,11 @@ pub fn scan(home: &Path, items: &mut Vec<Item>) -> Result<()> {
     }
     let (path, v) = native(home)?;
     let mut row = Item::new("Claude Code", "Native", &v.to_string());
+    row.category = "ai".into();
+    row.active = true;
+    row.install_path = path.display().to_string();
+    row.skip_key = "dev:native:claude".into();
+    row.bin_names = vec!["claude".into()];
     row.note = format!("{}\n", path.display());
     let result = (|| -> Result<()> {
         integrity(&path, &v)?;

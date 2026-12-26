@@ -177,3 +177,33 @@ it("devam eden sistem oturumunda ikinci güncellemeyi engeller", () => {
   expect(screen.getByText(/Sistem yeniden başlatma istiyor/)).toBeInTheDocument();
   expect(screen.getByText(/Önceki güncelleme sistem hizmetinde sürüyor/)).toBeInTheDocument();
 });
+
+it("Genel Bakış bekleyen AI güncellemesini doğrudan gösterir, sistem toplamına katmaz", () => {
+  setState({
+    developer: {
+      items: [
+        {
+          id: "ai-1",
+          name: "@openai/codex",
+          source: "npm · Node 24.11.0",
+          current: "0.177.4",
+          target: "0.180.0",
+          channel: "",
+          change: "Minor (0.x)",
+          security: false,
+          advisory: null,
+          note: "",
+          command: "npm",
+          single: false,
+          category: "ai",
+          active: true,
+        },
+      ],
+      errors: [],
+    },
+  });
+  renderDashboard();
+  expect(screen.getByText("Güncel")).toBeInTheDocument();
+  expect(screen.getByText("1 AI ortamı güncellemesi")).toBeInTheDocument();
+  expect(screen.getByText("@openai/codex 0.177.4 → 0.180.0")).toBeInTheDocument();
+});

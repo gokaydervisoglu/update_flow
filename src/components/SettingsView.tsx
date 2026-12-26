@@ -588,6 +588,15 @@ export function SettingsView({
               checked={trackingSettings.respectPowerSaver}
               onChange={(respectPowerSaver) => updateTracking({ respectPowerSaver })}
             />
+
+            {platform === "linux" && (
+              <ToggleRow
+                title={t("settingsTrackDeveloperTools")}
+                description={t("settingsTrackDeveloperToolsHint")}
+                checked={trackingSettings.trackDeveloperTools !== false}
+                onChange={(trackDeveloperTools) => updateTracking({ trackDeveloperTools })}
+              />
+            )}
           </SettingsGroup>
 
           <Card className="p-4">

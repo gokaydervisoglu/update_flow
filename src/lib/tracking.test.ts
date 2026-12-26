@@ -15,6 +15,7 @@ describe("tracking helpers", () => {
     expect(s.scheduleHours).toBe(0);
     expect(s.notifySecurity).toBe(true);
     expect(s.respectPowerSaver).toBe(true);
+    expect(s.trackDeveloperTools).toBe(true);
   });
 
   it("evaluates offline, power saver, battery, and due schedules", () => {

@@ -589,5 +589,20 @@
   "changeMinor": "Minor update",
   "changePatch": "Patch",
   "changeBreakingRisk": "Breaking risk",
-  "riskyChangeHint": "Pre-1.0 (0.x) or major updates may introduce breaking changes; excluded from batch updates and require separate confirmation."
+  "riskyChangeHint": "Major updates may introduce breaking changes; excluded from batch updates and require separate confirmation. 0.x minor updates can be selected with explicit confirmation.",
+  "notStartedAfterFailure": "Not started after an earlier error.",
+  "aiEnvironmentsPage": "AI & Coding Environments",
+  "allToolsPage": "All Tools",
+  "changeMinorZeroX": "Minor (0.x)",
+  "inactiveInstallation": "Inactive install",
+  "installPathLabel": "Install path",
+  "launchersLabel": "Launchers",
+  "developerPendingUpdates": "{0} developer tool updates",
+  "aiPendingUpdates": "{0} AI environment updates",
+  "developerUpToDate": "All up to date",
+  "settingsTrackDeveloperTools": "Track AI and developer tools",
+  "settingsTrackDeveloperToolsHint": "Includes AI coding environments and developer tools in read-only startup checks, scheduled scans, and notifications.",
+  "moreItemsCount": "+{0} more",
+  "noAiToolsFound": "No installed AI coding environments found",
+  "noAiToolsFoundDesc": "Detected Codex CLI, Claude Code, Gemini CLI, OpenCode, T3 Code, agy, or uv/pipx AI tools appear here."
 }

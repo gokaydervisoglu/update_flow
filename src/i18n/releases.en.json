@@ -1,4 +1,9 @@
 {
+  "0.18.0": [
+    "Added a priority AI & Coding Environments tab under Developer Tools on Linux, along with an Overview update summary and a numeric sidebar badge.",
+    "Added launcher mapping and confirmed selective updates for Codex CLI, Claude Code, Gemini CLI, OpenCode, Antigravity CLI, T3 Code, Copilot CLI, uv/pipx tools, and bun, pnpm, and non-NVM npm packages.",
+    "Made 0.x minor updates selectable with explicit confirmation, and added optional startup and scheduled developer scans, persistent update history, and per-row version skipping or 7-day snooze."
+  ],
   "0.17.0": [
     "Redesigned the application with a sharper corporate look and added independent surface (Midnight, Carbon, Pure OLED, Light) and accent (Indigo, Monochrome, Steel Blue, Violet) theme options under Settings › Appearance.",
     "Simplified Overview to focus on summary status and consolidated secondary row and header actions into keyboard-accessible 3-dot (⋯) menus.",

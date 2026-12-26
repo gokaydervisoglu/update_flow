@@ -208,3 +208,69 @@ it("sürüm değişim etiketlerini Türkçeleştirerek gösterir", () => {
   expect(screen.queryByText("Minor")).toBeNull();
   expect(screen.queryByText("Patch")).toBeNull();
 });
+
+it("AI sekmesini varsayılan açar, başlatıcı ve pasif rozetlerini gösterir, Minor (0.x) seçilebilir", () => {
+  const skipPackagePermanent = vi.fn();
+  const codexActive = {
+    ...regular,
+    id: "ai-1",
+    name: "@openai/codex",
+    source: "npm · Node 24.11.0",
+    current: "0.177.4",
+    target: "0.180.0",
+    change: "Minor (0.x)",
+    single: false,
+    category: "ai",
+    active: true,
+    launchers: ["codex-t3"],
+    installPath: "/home/demo/.nvm/versions/node/v24.11.0/lib/node_modules/@openai/codex",
+    skipKey: "dev:npm:24.11.0:@openai/codex",
+  };
+  const codexInactive = {
+    ...codexActive,
+    id: "ai-2",
+    source: "npm · Node 24.24.0",
+    current: "0.175.0",
+    active: false,
+    launchers: [],
+    skipKey: "dev:npm:24.24.0:@openai/codex",
+  };
+  const runDeveloper = vi.fn();
+  state.data = {
+    developer: { items: [regular, codexInactive, codexActive], errors: [] },
+    runDeveloper,
+    refreshDeveloper: vi.fn(),
+    skipPackagePermanent,
+    skipped: [],
+    busyIds: new Set(),
+  };
+  render(<DeveloperToolsView />);
+
+  // AI sekmesi varsayılan açık; non-AI Vercel bu sekmede gizli.
+  expect(screen.getByRole("button", { name: /AI & Kodlama Ortamları/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(screen.queryByText("Vercel")).toBeNull();
+  expect(screen.getByText("codex-t3")).toBeVisible();
+  expect(screen.getByText("Pasif kurulum")).toBeVisible();
+  expect(screen.getAllByText("Minor (0.x)")).toHaveLength(2);
+
+  // Minor (0.x) seçilebilir ve aktif satır önce gelir.
+  const boxes = screen.getAllByRole("checkbox");
+  expect(boxes).toHaveLength(2);
+  fireEvent.click(boxes[0]);
+  fireEvent.click(screen.getByText(/Seçilenleri Güncelle/));
+  fireEvent.click(screen.getByText("Onayla ve güncelle"));
+  expect(runDeveloper).toHaveBeenCalledWith([codexActive]);
+
+  // 3 nokta menüsünden sürüm atlama çağrılır.
+  const menus = screen.getAllByRole("button", { name: /@openai\/codex · Paket işlemleri/ });
+  fireEvent.click(menus[0]);
+  fireEvent.click(screen.getByRole("menuitem", { name: /Sürümü atla/ }));
+  expect(skipPackagePermanent).toHaveBeenCalledWith(
+    "dev:npm:24.11.0:@openai/codex",
+    "@openai/codex",
+    { skippedVersion: "0.180.0" },
+  );
+});
