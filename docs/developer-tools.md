@@ -9,8 +9,19 @@ Faz E, v0.6.1 tabanındaki Linux akışına ayrı bir kategori ekler. İlk taram
 | Claude Code Native | Standart Linux bağlantısı, resmî SHA-256, yalıtılmış doctor ve kanal | Yalnız elle istek, resmî claude update, sürüm ve özet tekrar doğrulanır. |
 | Flutter ve Dart | ~/flutter, resmî kararlı Linux kataloğu | [Flutter upgrade](https://docs.flutter.dev/install/upgrade) yalnız temiz stable dalında, resmî origin ve eşleşen SDK revizyonuyla çalışır. SDK deposu değişir. Dart ayrı kurulmaz. |
 | Rust | ~/.rustup altında ana makinenin kararlı GNU araç zinciri | [rustup update](https://rust-lang.github.io/rustup/basics.html) ile yalnız o zincir güncellenir. rustup kendi kendini güncellemez. |
-| uv Python, uv araçları, pipx, Cargo | Standart kurulum dizinleri ve yerel kayıtlar | Yalnız envanter. T3 Code AppImage için yalnızca dosya varlığı kontrol edilir. |
-| Supabase CLI, cloudflared, uv, Bun, Deno ve NVM | İlk üçü ~/.local/bin, diğerleri ~/.bun, ~/.deno ve ~/.nvm. GitHub kararlı yayınlarıyla karşılaştırılır. | Yalnız takip. Sabit CLI yollarında sürüm sorgusu çalışır. NVM sürümü betikten okunur. Özel yollar izlenmez. |
+| uv Python, Cargo | Standart kurulum dizinleri ve yerel kayıtlar | Yalnız envanter. |
+| uv araçları ve pipx | Standart `~/.local/share/uv/tools`, `~/.local/share/pipx/venvs` kayıtları ve PyPI JSON API | Onaylı `uv tool upgrade` / `pipx upgrade` ve sürüm doğrulaması. AI araçları (`serena-agent`, `aider-chat`, `kimi-cli` vb.) AI sekmesinde öne çıkar. |
+| AI ve kodlama ortamları (#54) | Codex CLI (`@openai/codex` NVM / `~/.npm-global` / `fnm` / `mise` / `bun` / `pnpm` / bağımsız ELF), Claude Code (Native + npm), Gemini CLI, OpenCode, Antigravity CLI (`agy`), T3 Code (`AppImage` / `t3`), Copilot CLI (npm veya VS Code APT shim) | `AI & Kodlama Ortamları` öncelikli sekmesi; `~/.local/bin` / `~/bin` / `.desktop` başlatıcı/wrapper eşlemesi (`codex-t3` gibi; `.env` / `source` satırları okunmaz); `Minor (0.x)` seçmeli onaylı güncelleme; T3 Code AppImage yalnızca kapalıyken SHA-256 doğrulamalı atomik değişim. |
+| Supabase CLI, cloudflared, uv, Bun, Deno ve NVM | İlk üçü ~/.local/bin, diğerleri ~/.bun, ~/.deno ve ~/.nvm. GitHub kararlı yayınlarıyla karşılaştırılır (ETag önbellekli). | Yalnız takip. Sabit CLI yollarında sürüm sorgusu çalışır. NVM sürümü betikten okunur. Özel yollar izlenmez. |
+
+## AI ve kodlama ortamları (#54)
+
+- **Görünürlük ve takip:** Linux'ta açılışta (APT/Snap'i bloklamadan asenkron) ve Faz N zamanlanmış taramalarında salt okunur taranır; **Ayarlar › Otomatik Takip** altındaki *"AI ve geliştirici araçlarını takip et"* anahtarıyla (varsayılan açık) kapatılabilir. Genel Bakış özet satırında bekleyen AI/geliştirici güncellemeleri gösterilir; sol menüde sayısal rozet görünür.
+- **Başlatıcı / wrapper eşlemesi:** `~/.local/bin`, `~/bin` ve `~/.local/share/applications` altındaki sembolik bağlantılar, shell `exec` satırları ve `.desktop` `Exec=` girdileri salt okunur çözümlenir. Betikler çalıştırılmaz; `source` / `.` satırları ve `.env` gibi gizli dosyalar kesinlikle okunmaz. Çoklu Node/npm kurulumlarında başlatıcı veya varsayılan Node kullanan kurulum **aktif**, diğerleri **Pasif kurulum** olarak ayrılır.
+- **Seçmeli güncelleme ve `0.x` politikası:** `0.177.4 → 0.180.0` gibi `0.x` minor güncellemeler açık onay diyaloğu korunarak **Minor (0.x)** etiketiyle tekil ya da toplu seçilebilir. Gerçek **Major** yükseltmeler ayrı tekil onay gerektirir. Genel Bakış'taki **Tümünü Güncelle** yalnızca APT ve Snap içindir.
+- **GitHub ETag önbelleği:** GitHub Releases istekleri `If-None-Match` / `ETag` ve 15 dakikalık önbellekle anonim hız sınırını korur (`304 Not Modified` durumunda kayıtlı yanıt yenilenir).
+- **T3 Code AppImage:** Yalnızca `/proc` denetiminde T3 Code çalışmıyorken, GitHub `pingdotgg/t3code` sürümündeki `digest` veya `SHA256SUMS` üzerinden 64 karakterlik SHA-256 özeti ve ELF/AppImage sihirli baytları doğrulanıp atomik olarak değiştirilir.
+- **Geçmiş ve atlama/erteleme:** Tamamlanan ve başarısız geliştirici işlemleri `history.json` geçmişine yazılır. Güncellemesi olan satırların `⋯` menüsünden sürüm atlama, 7 gün erteleme ve kalıcı atlama (`skipped.json`) yapılabilir.
 
 ## Seçim, bildirim ve doğrulama
 

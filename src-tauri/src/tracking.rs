@@ -57,6 +57,9 @@ pub struct TrackingSettings {
     /// Çevrimdışı ve pil tasarrufu koşullarında arka plan sorgularını azalt.
     #[serde(default = "default_true")]
     pub respect_power_saver: bool,
+    /// AI ve geliştirici araçlarını açılış ve zamanlanmış taramalara dahil et.
+    #[serde(default = "default_true")]
+    pub track_developer_tools: bool,
 }
 
 fn default_true() -> bool {
@@ -72,6 +75,7 @@ impl Default for TrackingSettings {
             notify_security: true,
             notify_updates: false,
             respect_power_saver: true,
+            track_developer_tools: true,
         }
     }
 }
@@ -697,6 +701,22 @@ mod tests {
         assert!(settings.notify_security);
         assert!(!settings.notify_updates);
         assert!(settings.respect_power_saver);
+        assert!(settings.track_developer_tools);
+    }
+
+    #[test]
+    fn legacy_settings_json_defaults_track_developer_tools_to_true() {
+        let dir = temp_dir("legacy-dev-track");
+        let store = TrackingStore::new(&dir).unwrap();
+        fs::write(
+            store.settings_path(),
+            r#"{"closeToTray":false,"autostart":false,"scheduleHours":6,"notifySecurity":true,"notifyUpdates":false,"respectPowerSaver":true}"#,
+        )
+        .unwrap();
+        let read = store.read_settings();
+        assert_eq!(read.schedule_hours, 6);
+        assert!(read.track_developer_tools);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -711,10 +731,12 @@ mod tests {
                 notify_security: true,
                 notify_updates: true,
                 respect_power_saver: true,
+                track_developer_tools: false,
             })
             .unwrap();
         assert_eq!(saved.schedule_hours, 0);
         assert!(saved.close_to_tray);
+        assert!(!saved.track_developer_tools);
         assert_eq!(store.read_settings(), saved);
         let _ = fs::remove_dir_all(&dir);
     }

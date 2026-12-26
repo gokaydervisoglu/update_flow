@@ -589,5 +589,19 @@
   "changeMinor": "Ara sürüm",
   "changePatch": "Düzeltme",
   "changeBreakingRisk": "Uyumluluk riski",
-  "riskyChangeHint": "1.0 öncesi (0.x) veya ana sürüm geçişleri uyumsuzluk getirebilir; toplu güncellenmez, ayrı onay ister."
+  "riskyChangeHint": "1.0 öncesi (0.x) veya ana sürüm geçişleri uyumsuzluk getirebilir; toplu güncellenmez, ayrı onay ister.",
+  "aiEnvironmentsPage": "AI & Kodlama Ortamları",
+  "allToolsPage": "Tüm Araçlar",
+  "changeMinorZeroX": "Minor (0.x)",
+  "inactiveInstallation": "Pasif kurulum",
+  "installPathLabel": "Kurulum yolu",
+  "launchersLabel": "Başlatıcılar",
+  "developerPendingUpdates": "{0} geliştirici aracı güncellemesi",
+  "aiPendingUpdates": "{0} AI ortamı güncellemesi",
+  "developerUpToDate": "Tümü güncel",
+  "settingsTrackDeveloperTools": "AI ve geliştirici araçlarını takip et",
+  "settingsTrackDeveloperToolsHint": "Açılışta ve zamanlanmış kontrollerde AI kodlama ortamları ile geliştirici araçlarını salt okunur tarayıp bildirimlere dahil eder.",
+  "moreItemsCount": "+{0} diğer",
+  "noAiToolsFound": "Kurulu AI kodlama ortamı bulunamadı",
+  "noAiToolsFoundDesc": "Codex CLI, Claude Code, Gemini CLI, OpenCode, T3 Code, agy veya uv/pipx AI araçları tespit edildiğinde burada görünür."
 }

@@ -197,6 +197,7 @@ export interface TrackingSettings {
   notifySecurity: boolean;
   notifyUpdates: boolean;
   respectPowerSaver: boolean;
+  trackDeveloperTools?: boolean;
 }
 
 export interface EnvironmentStatus {
@@ -242,6 +243,11 @@ export interface DeveloperItem {
   automatic?: boolean | null;
   nodeAction?: "setDefault" | "installMajor" | "remove" | null;
   isDefault?: boolean;
+  category?: "ai" | "runtime" | "cli" | string;
+  active?: boolean;
+  launchers?: string[];
+  installPath?: string;
+  skipKey?: string;
   id: string;
   name: string;
   source: string;

@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import type { ViewId } from "../types";
 import { isSidebarViewVisible, type UiPreferences } from "../lib/uiPreferences";
+import { isDeveloperUpdateRow } from "../lib/developer";
 import { useStore } from "../store";
 import { cx } from "./ui";
 import { ReleaseNotesDialog } from "./ReleaseNotesDialog";
@@ -87,6 +88,7 @@ export function Sidebar({
     apt,
     snap,
     linuxSources,
+    developer,
     upgrading,
     busyIds,
     sys,
@@ -115,6 +117,8 @@ export function Sidebar({
       if (id === "snap") return snap?.length ?? 0;
       if (id === "linux-sources")
         return linuxSources?.items.filter((i) => i.status === "update").length ?? 0;
+      if (id === "developer")
+        return developer?.items.filter((r) => isDeveloperUpdateRow(r)).length ?? 0;
       return null;
     }
     // Windows

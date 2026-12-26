@@ -26,6 +26,7 @@ import {
   evaluateClientSchedule,
   isSkipEntryActive,
 } from "./lib/tracking";
+import { developerSkipId, isDeveloperUpdateRow } from "./lib/developer";
 import type {
   LinuxHealth,
   LinuxSourcesReport,
@@ -121,7 +122,7 @@ interface Store {
   developer: DeveloperReport | null;
   developerLoading: boolean;
   developerResult: string;
-  refreshDeveloper: () => Promise<void>;
+  refreshDeveloper: () => Promise<DeveloperReport | null>;
   runDeveloper: (rows: DeveloperItem[], confirmation?: string) => Promise<void>;
   snap: SnapPackage[] | null;
   snapLoading: boolean;
@@ -353,6 +354,8 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
   const [trackingSettings, setTrackingSettings] = useState<TrackingSettings>(
     defaultTrackingSettings,
   );
+  const [trackingLoaded, setTrackingLoaded] = useState(false);
+  const developerStartupRan = useRef(false);
   const [scanState, setScanState] = useState<ScanState | null>(null);
   const [envStatus, setEnvStatus] = useState<EnvironmentStatus | null>(null);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
@@ -360,6 +363,8 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
   trackingSettingsRef.current = trackingSettings;
   const scanStateRef = useRef(scanState);
   scanStateRef.current = scanState;
+  const skippedByIdRef = useRef(skippedById);
+  skippedByIdRef.current = skippedById;
 
   // Ortak state
   const [upgrading, setUpgrading] = useState(false);
@@ -902,10 +907,24 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
   }, [scanApt]);
   const refreshLinuxApps = useCallback(async () => { await refreshApt(); }, [refreshApt]);
 
-  const [developer, setDeveloper] = useState<DeveloperReport | null>(null);
+  const [developerRaw, setDeveloperRaw] = useState<DeveloperReport | null>(null);
   const [developerLoading, setDeveloperLoading] = useState(false);
   const [developerResult, setDeveloperResult] = useState("");
   const scanningDeveloper = useRef(false);
+  const developer = useMemo(
+    () =>
+      developerRaw
+        ? {
+            ...developerRaw,
+            items: developerRaw.items.filter(
+              (row) =>
+                Boolean(row.nodeAction) ||
+                !isHidden(developerSkipId(row), row.target || null),
+            ),
+          }
+        : null,
+    [developerRaw, isHidden],
+  );
   const [linuxSources, setLinuxSources] = useState<LinuxSourcesReport | null>(null);
   const [linuxSourcesLoading, setLinuxSourcesLoading] = useState(false);
   const [linuxSourcesError, setLinuxSourcesError] = useState<string | null>(null);
@@ -924,14 +943,17 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       setLinuxSourcesLoading(false);
     }
   }, []);
-  const refreshDeveloper = useCallback(async () => {
-    if (scanningDeveloper.current || upgradingRef.current) return;
+  const refreshDeveloper = useCallback(async (): Promise<DeveloperReport | null> => {
+    if (scanningDeveloper.current || upgradingRef.current) return null;
     scanningDeveloper.current = true;
     setDeveloperLoading(true);
     try {
-      setDeveloper(await api.developerScan());
+      const report = await api.developerScan();
+      setDeveloperRaw(report);
+      return report;
     } catch {
-      setDeveloper({ items: [], errors: [t("couldNotScanDeveloperTools")] });
+      setDeveloperRaw({ items: [], errors: [t("couldNotScanDeveloperTools")] });
+      return null;
     } finally {
       scanningDeveloper.current = false;
       setDeveloperLoading(false);
@@ -949,16 +971,44 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
     const ids = rows.map((r) => r.id);
     setBusyIds(new Set(ids));
     pushLog(t("developerLog") + rows.map((r) => r.name + " (" + r.source + ")").join(", "), "info");
+    const nowSec = Math.floor(Date.now() / 1000);
     try {
       const lines = removing ? await api.developerUpdate(ids,true,confirmation) : await api.developerUpdate(ids, rows.length === 1 && rows[0].single);
       lines.forEach((line) => pushLog(line, "done"));
       setActivity({ source, stage: removing ? lines.join(" ") : t("toolsVerified"), state: "success" });
       setDeveloperResult(lines.join("\n"));
+      api.historyRecord?.(
+        rows.map((r, idx) => ({
+          id: `dev-${nowSec}-${idx}-${r.id}`,
+          timestamp: nowSec,
+          source: r.source,
+          packageId: developerSkipId(r),
+          packageName: r.name,
+          fromVersion: r.current,
+          toVersion: r.target || t("latestVersionOnThisChannel"),
+          status: "success" as const,
+          message: lines[idx] ?? null,
+        })),
+      )?.then(setHistory).catch(() => {});
     } catch (e) {
-      const line = t("couldNotCompleteTheOperation") + errText(e);
+      const errMsg = errText(e);
+      const line = t("couldNotCompleteTheOperation") + errMsg;
       pushLog(line, "error");
       setActivity({ source, stage: t("operationIncomplete"), state: "failed" });
       setDeveloperResult(line);
+      api.historyRecord?.(
+        rows.map((r, idx) => ({
+          id: `dev-fail-${nowSec}-${idx}-${r.id}`,
+          timestamp: nowSec,
+          source: r.source,
+          packageId: developerSkipId(r),
+          packageName: r.name,
+          fromVersion: r.current,
+          toVersion: r.target || t("latestVersionOnThisChannel"),
+          status: "failed" as const,
+          message: errMsg,
+        })),
+      )?.then(setHistory).catch(() => {});
     } finally {
       upgradingRef.current = false;
       setUpgrading(false);
@@ -1173,14 +1223,26 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       }
 
       if (platform === "linux") {
-        const [aptRes, snapRes] = await Promise.all([
+        const trackDev = trackingSettingsRef.current.trackDeveloperTools !== false;
+        const [aptRes, snapRes, devRes] = await Promise.all([
           refreshApt().catch(() => null),
           refreshSnap().catch(() => null),
+          trackDev ? refreshDeveloper().catch(() => null) : Promise.resolve(null),
         ]);
-        const okCount = (aptRes ? 1 : 0) + (snapRes ? 1 : 0);
-        const status = okCount === 2 ? "ok" : okCount === 1 ? "partial" : "failed";
-        const securityCount = aptRes?.security ?? 0;
-        const totalCount = (aptRes?.packages.length ?? 0) + (snapRes?.length ?? 0);
+        const expected = trackDev ? 3 : 2;
+        const okCount = (aptRes ? 1 : 0) + (snapRes ? 1 : 0) + (devRes ? 1 : 0);
+        const status = okCount === expected ? "ok" : okCount > 0 ? "partial" : "failed";
+        const devVisibleUpdates = (devRes?.items ?? []).filter((item) => {
+          if (!isDeveloperUpdateRow(item)) return false;
+          const entry = skippedByIdRef.current.get(developerSkipId(item));
+          return !entry || !isSkipEntryActive(entry, item.target || null);
+        });
+        const devSec = devVisibleUpdates.filter((item) => item.security).length;
+        const securityCount = (aptRes?.security ?? 0) + devSec;
+        const totalCount =
+          (aptRes?.packages.length ?? 0) +
+          (snapRes?.length ?? 0) +
+          devVisibleUpdates.length;
         const recorded = await api
           .trackingRecordScan?.({
             status,
@@ -1216,17 +1278,34 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
         if (recorded) setScanState(recorded);
       }
     },
-    [platform, refreshApt, refreshSnap, refreshWinget, refreshWindowsUpdates],
+    [platform, refreshApt, refreshSnap, refreshDeveloper, refreshWinget, refreshWindowsUpdates],
   );
 
   // İlk açılışta takip ayarları, son tarama durumu, ortam ve geçmişi oku.
   useEffect(() => {
     if (platform !== "linux" && platform !== "windows") return;
-    api.trackingGetSettings?.().then(setTrackingSettings).catch(() => {});
+    const loadSettings = api.trackingGetSettings?.();
+    if (loadSettings) {
+      loadSettings
+        .then(setTrackingSettings)
+        .catch(() => {})
+        .finally(() => setTrackingLoaded(true));
+    } else {
+      setTrackingLoaded(true);
+    }
     api.trackingGetState?.().then(setScanState).catch(() => {});
     api.trackingEnvironmentStatus?.().then(setEnvStatus).catch(() => {});
     api.historyList?.().then(setHistory).catch(() => {});
   }, [platform]);
+
+  // Linux açılışında AI ve geliştirici araçlarını APT/Snap'i bloklamadan salt okunur tara.
+  useEffect(() => {
+    if (platform !== "linux" || !trackingLoaded || developerStartupRan.current) return;
+    developerStartupRan.current = true;
+    if (trackingSettingsRef.current.trackDeveloperTools !== false) {
+      void refreshDeveloper();
+    }
+  }, [platform, trackingLoaded, refreshDeveloper]);
 
   // Sistem tepsisinden "Şimdi Tara" seçildiğinde salt okunur taramayı çalıştır.
   useEffect(() => {

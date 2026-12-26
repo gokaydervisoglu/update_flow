@@ -115,7 +115,18 @@ Yerel geliştirme dalı `feat/corporate-dark-redesign`.
 - **Sadeleştirilmiş ekranlar ve 3 nokta (`⋯`) menüleri (#51)** — Yalnızca özet durum gösteren Genel Bakış, gruplanmış sol menü, klavye erişilebilir `ActionMenu` taşma menüleri, eşit boyutlu durum/işlem rozetleri ve yerelleştirilmiş geliştirici sürüm değişim etiketleri.
 - **Tanıtım web sitesi uyumu (#52)** — Etkileşimli uygulama önizleme sahnesi (`StoryStage`) 4 zemin temasıyla güncellendi; logo, favicon ve bölüm kartları yeni kurumsal tasarımla hizalandı.
 
+## AI ve Kodlama Ortamları (Linux · #54)
+
+Yerel geliştirme dalı `feat/ai-coding-environments` (#54). Windows eşdeğeri ayrı takip kaydındadır (#55).
+
+- **Öncelikli `AI & Kodlama Ortamları` sekmesi** — Geliştirici Araçları içinde AI araçlarını öne çıkarır; Genel Bakış'ta doğrudan güncelleme özetini ve sol menüde sayısal rozeti gösterir.
+- **Başlatıcı ve wrapper eşlemesi** — `~/.local/bin`, `~/bin` ve `.desktop` girdilerini salt okunur çözerek (`codex-t3 → Node v24.11.0 / @openai/codex` gibi, `.env` okumadan) aktif ve pasif kurulumları ayırır.
+- **Genişletilmiş seçmeli güncelleme** — NVM dışı npm (`~/.npm-global`, `fnm`, `mise`, yazılabilir `/usr/local`), `bun`/`pnpm` global, OpenCode (`opencode upgrade`), Antigravity CLI (`agy update`), T3 Code (`AppImage` SHA-256 + `/proc` denetimi veya `t3 update`), Copilot CLI (npm / VS Code APT shim) ve `uv`/`pipx` PyPI yükseltmelerini kapsar.
+- **`0.x` politikası, takip, geçmiş ve erteleme** — `Minor (0.x)` güncellemeler açık onay korunarak seçmeli toplu güncellenebilir; açılış/zamanlanmış takip (Ayarlar › Otomatik Takip'ten kapatılabilir), `history.json` kayıtları ve satır `⋯` menüsünden sürüm atlama / 7 gün erteleme eklendi.
+
 ## Sonraki fazlar
+
+- [Windows AI ve geliştirici araçları desteği (#55)](https://github.com/gokaydervisoglu/update_flow/issues/55)
 
 - [Faz L · v0.14.0 — Akıllı sürüm yönetimi](https://github.com/gokaydervisoglu/update_flow/issues/26)
 - [Faz M · v0.15.0 — Linux paket kaynakları](https://github.com/gokaydervisoglu/update_flow/issues/27)

@@ -8,6 +8,7 @@ export function defaultTrackingSettings(): TrackingSettings {
     notifySecurity: true,
     notifyUpdates: false,
     respectPowerSaver: true,
+    trackDeveloperTools: true,
   };
 }
 
