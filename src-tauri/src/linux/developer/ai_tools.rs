@@ -32,6 +32,10 @@ fn is_elf_file(path: &Path) -> bool {
     f.read_exact(&mut magic).is_ok() && &magic == b"\x7fELF"
 }
 
+fn is_trusted_native_bin(path: &Path) -> bool {
+    exact(path) && path.is_file() && (cfg!(test) || is_elf_file(path))
+}
+
 fn is_valid_appimage(path: &Path) -> bool {
     let Ok(mut f) = fs::File::open(path) else {
         return false;
@@ -94,7 +98,7 @@ const OPENCODE_RELEASE_URL: &str = "https://api.github.com/repos/anomalyco/openc
 
 fn scan_opencode(home: &Path, items: &mut Vec<Item>, errors: &mut Vec<String>) {
     let bin = opencode_bin(home);
-    if !exact(&bin) || !bin.is_file() {
+    if !is_trusted_native_bin(&bin) {
         return;
     }
     let cur = match read_bin_version(&bin, home, 6) {
@@ -149,7 +153,7 @@ fn scan_opencode(home: &Path, items: &mut Vec<Item>, errors: &mut Vec<String>) {
 
 fn update_opencode(home: &Path, row: &Item) -> Result<String> {
     let bin = opencode_bin(home);
-    if !exact(&bin) || !bin.is_file() {
+    if !is_trusted_native_bin(&bin) {
         return Err(crate::local("OpenCode yolu değişti.", "OpenCode path changed.").into());
     }
     let before = read_bin_version(&bin, home, 6)?;
@@ -194,7 +198,7 @@ fn agy_bin(home: &Path) -> PathBuf {
 
 fn scan_agy(home: &Path, items: &mut Vec<Item>, errors: &mut Vec<String>) {
     let bin = agy_bin(home);
-    if !exact(&bin) || !bin.is_file() {
+    if !is_trusted_native_bin(&bin) {
         return;
     }
     let cur = match read_bin_version(&bin, home, 6) {
@@ -224,7 +228,7 @@ fn scan_agy(home: &Path, items: &mut Vec<Item>, errors: &mut Vec<String>) {
 
 fn update_agy(home: &Path, row: &Item) -> Result<String> {
     let bin = agy_bin(home);
-    if !exact(&bin) || !bin.is_file() {
+    if !is_trusted_native_bin(&bin) {
         return Err(crate::local("agy yolu değişti.", "agy path changed.").into());
     }
     let before = read_bin_version(&bin, home, 6)?;
@@ -266,19 +270,41 @@ const T3_RELEASE_URL: &str = "https://api.github.com/repos/pingdotgg/t3code/rele
 
 fn find_t3_appimage(home: &Path) -> Option<PathBuf> {
     let dir = home.join("Applications");
+    if !exact(&dir) || !dir.is_dir() {
+        return None;
+    }
     let mut candidates = Vec::new();
-    for entry in fs::read_dir(dir).into_iter().flatten().flatten().take(128) {
+    for entry in fs::read_dir(&dir).into_iter().flatten().flatten().take(128) {
         let fname = entry.file_name().to_string_lossy().to_string();
         let lower = fname.to_ascii_lowercase();
         if lower.starts_with("t3-code") && lower.ends_with(".appimage") {
             let path = entry.path();
-            if path.is_file() && is_valid_appimage(&path) {
+            if exact(&path)
+                && path.symlink_metadata().is_ok_and(|m| m.is_file())
+                && is_valid_appimage(&path)
+            {
                 candidates.push(path);
             }
         }
     }
     candidates.sort();
     candidates.into_iter().next()
+}
+
+fn is_t3_appimage_wrapper(t3_cli: &Path, app_path: &Path) -> bool {
+    if !exact(t3_cli) || !t3_cli.symlink_metadata().is_ok_and(|m| m.is_file()) {
+        return false;
+    }
+    let Some(content) = read(t3_cli, 16384) else {
+        return false;
+    };
+    let expected_app = format!("app='{}'", app_path.display());
+    content.starts_with("#!/bin/sh\n")
+        && content.contains("# Written by T3 Code:")
+        && content.lines().any(|l| l.trim() == expected_app)
+        && !content
+            .lines()
+            .any(|l| l.trim().starts_with("source ") || l.trim().starts_with(". "))
 }
 
 fn read_t3_desktop_version(home: &Path) -> Option<Version> {
@@ -334,7 +360,7 @@ fn find_t3_appimage_asset(json: &Value) -> Option<(String, String)> {
             if !sums_url.starts_with("https://github.com/pingdotgg/t3code/releases/download/") {
                 return None;
             }
-            let body = get(sums_url).ok()?;
+            let body = get_following_redirects(sums_url, 262_144).ok()?;
             parse_sha256sums(&body, name)
         })?;
     Some((url.to_string(), sha))
@@ -371,8 +397,11 @@ fn verify_and_replace_appimage(
     downloaded: &Path,
     expected_sha: &str,
 ) -> Result<()> {
+    if !exact(target_path) || !target_path.symlink_metadata().is_ok_and(|m| m.is_file()) {
+        return Err(crate::local("T3 Code yolu değişti.", "T3 Code path changed.").into());
+    }
     let proc_dir = t3_proc_dir(home);
-    if proc_dir.exists() && process_uses_path(&proc_dir, target_path)? {
+    if process_uses_path(&proc_dir, target_path)? {
         return Err(crate::local(
             "Güncellemek için önce T3 Code uygulamasını kapatın.",
             "Close T3 Code before updating it.",
@@ -400,7 +429,7 @@ fn verify_and_replace_appimage(
             "Could not set AppImage permissions.",
         )
     })?;
-    if proc_dir.exists() && process_uses_path(&proc_dir, target_path)? {
+    if process_uses_path(&proc_dir, target_path)? {
         return Err(crate::local(
             "Güncellemek için önce T3 Code uygulamasını kapatın.",
             "Close T3 Code before updating it.",
@@ -419,32 +448,25 @@ fn verify_and_replace_appimage(
 fn scan_t3(home: &Path, items: &mut Vec<Item>, errors: &mut Vec<String>) {
     let appimage = find_t3_appimage(home);
     let t3_cli = home.join(".t3/bin/t3");
-    let has_cli = exact(&t3_cli) && t3_cli.is_file();
-    if appimage.is_none() && !has_cli {
-        return;
-    }
-
-    let cli_version = if has_cli {
-        read_bin_version(&t3_cli, home, 10).ok()
-    } else {
-        None
-    };
-    let cur = cli_version
-        .or_else(|| read_t3_desktop_version(home))
-        .or_else(|| {
-            appimage
-                .as_ref()
-                .and_then(|p| p.file_name())
-                .and_then(|n| n.to_str())
-                .and_then(parse_semver_text)
-        });
-
-    let cur_str = cur
-        .as_ref()
-        .map(ToString::to_string)
-        .unwrap_or_else(|| "—".into());
-
     if let Some(app_path) = appimage {
+        let cli_version = if is_t3_appimage_wrapper(&t3_cli, &app_path) {
+            read_bin_version(&t3_cli, home, 10).ok()
+        } else {
+            None
+        };
+        let cur = cli_version
+            .or_else(|| read_t3_desktop_version(home))
+            .or_else(|| {
+                app_path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .and_then(parse_semver_text)
+            });
+        let cur_str = cur
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_else(|| "—".into());
+
         let mut row = Item::new("T3 Code", "AppImage", &cur_str);
         row.category = "ai".into();
         row.active = true;
@@ -455,31 +477,33 @@ fn scan_t3(home: &Path, items: &mut Vec<Item>, errors: &mut Vec<String>) {
             Ok((latest, json)) => {
                 if cur.is_some() {
                     row.candidate(&latest);
+                    if row.target.is_empty() {
+                        row.note = crate::local(
+                            "pingdotgg/t3code üzerinde daha yeni kararlı sürüm yok.",
+                            "No newer stable release on pingdotgg/t3code.",
+                        )
+                        .into();
+                    } else if find_t3_appimage_asset(&json).is_some() {
+                        row.single = true;
+                        row.command = format!("GitHub pingdotgg/t3code v{} (SHA-256)", row.target);
+                        row.note = crate::local(
+                            "T3 Code kapalıyken SHA-256 doğrulamalı AppImage indirilip atomik olarak güncellenir.",
+                            "While T3 Code is closed, downloads the SHA-256 verified AppImage and replaces it atomically.",
+                        )
+                        .into();
+                        row.apply = Some(update_t3_appimage);
+                    } else {
+                        row.note = crate::local(
+                            "Yeni sürüm bulundu ancak doğrulanmış AppImage SHA-256 özeti eksik.",
+                            "New version found, but a verified AppImage SHA-256 checksum is missing.",
+                        )
+                        .into();
+                    }
                 } else {
-                    row.target = latest.to_string();
-                    row.checked = true;
-                }
-                if row.target.is_empty() {
-                    row.note = crate::local(
-                        "pingdotgg/t3code üzerinde daha yeni kararlı sürüm yok.",
-                        "No newer stable release on pingdotgg/t3code.",
-                    )
-                    .into();
-                } else if find_t3_appimage_asset(&json).is_some() {
-                    row.single = true;
-                    row.command = format!("GitHub pingdotgg/t3code v{} (SHA-256)", row.target);
-                    row.note = crate::local(
-                        "T3 Code kapalıyken SHA-256 doğrulamalı AppImage indirilip atomik olarak güncellenir.",
-                        "While T3 Code is closed, downloads the SHA-256 verified AppImage and replaces it atomically.",
-                    )
-                    .into();
-                    row.apply = Some(update_t3_appimage);
-                } else {
-                    row.note = crate::local(
-                        "Yeni sürüm bulundu ancak doğrulanmış AppImage SHA-256 özeti eksik.",
-                        "New version found, but a verified AppImage SHA-256 checksum is missing.",
-                    )
-                    .into();
+                    row.note = local_format!(
+                        "Kurulu AppImage sürümü doğrulanamadı. Son yayın: v{latest}.",
+                        "Could not verify the installed AppImage version. Latest release: v{latest}."
+                    );
                 }
             }
             Err(e) => {
@@ -492,12 +516,18 @@ fn scan_t3(home: &Path, items: &mut Vec<Item>, errors: &mut Vec<String>) {
         return;
     }
 
-    // Standalone t3 CLI (AppImage sarmalayıcısı değilse).
-    let is_wrapper = read(&t3_cli, 16384).is_some_and(|s| s.contains(".AppImage"));
-    if is_wrapper {
+    // Standalone t3 CLI (yalnız güvenilir ELF ikili; shell wrapper açılışta çalıştırılmaz).
+    if !is_trusted_native_bin(&t3_cli) {
         return;
     }
-    let mut row = Item::new("T3 CLI", "Native", &cur_str);
+    let cur = match read_bin_version(&t3_cli, home, 10) {
+        Ok(v) => v,
+        Err(e) => {
+            errors.push(format!("T3 CLI · {e}"));
+            return;
+        }
+    };
+    let mut row = Item::new("T3 CLI", "Native", &cur.to_string());
     row.category = "ai".into();
     row.active = true;
     row.install_path = t3_cli.display().to_string();
@@ -535,11 +565,16 @@ fn scan_t3(home: &Path, items: &mut Vec<Item>, errors: &mut Vec<String>) {
 fn update_t3_appimage(home: &Path, row: &Item) -> Result<String> {
     let target_path = PathBuf::from(&row.install_path);
     let expected_dir = home.join("Applications");
-    if target_path.parent() != Some(expected_dir.as_path()) || !is_valid_appimage(&target_path) {
+    if !exact(&expected_dir)
+        || !exact(&target_path)
+        || !target_path.symlink_metadata().is_ok_and(|m| m.is_file())
+        || target_path.parent() != Some(expected_dir.as_path())
+        || !is_valid_appimage(&target_path)
+    {
         return Err(crate::local("T3 Code yolu değişti.", "T3 Code path changed.").into());
     }
     let proc_dir = t3_proc_dir(home);
-    if proc_dir.exists() && process_uses_path(&proc_dir, &target_path)? {
+    if process_uses_path(&proc_dir, &target_path)? {
         return Err(crate::local(
             "Güncellemek için önce T3 Code uygulamasını kapatın.",
             "Close T3 Code before updating it.",
@@ -560,7 +595,7 @@ fn update_t3_appimage(home: &Path, row: &Item) -> Result<String> {
     download_file(&url, &staged, 536_870_912, 600)?;
     verify_and_replace_appimage(home, &target_path, &staged, &sha)?;
     let t3_cli = home.join(".t3/bin/t3");
-    if exact(&t3_cli) && t3_cli.is_file() {
+    if is_t3_appimage_wrapper(&t3_cli, &target_path) {
         let after = read_bin_version(&t3_cli, home, 15)?;
         if after.to_string() != row.target {
             return Err(crate::local(
@@ -575,7 +610,7 @@ fn update_t3_appimage(home: &Path, row: &Item) -> Result<String> {
 
 fn update_t3_cli(home: &Path, row: &Item) -> Result<String> {
     let bin = home.join(".t3/bin/t3");
-    if !exact(&bin) || !bin.is_file() {
+    if !is_trusted_native_bin(&bin) {
         return Err(crate::local("t3 yolu değişti.", "t3 path changed.").into());
     }
     let before = read_bin_version(&bin, home, 10)?;
@@ -827,7 +862,7 @@ fn enrich_python_tools(home: &Path, items: &mut [Item], errors: &mut Vec<String>
 
 fn update_uv_tool(home: &Path, row: &Item) -> Result<String> {
     let uv = find_uv_bin(home).ok_or(crate::local("uv bulunamadı.", "uv not found."))?;
-    if !valid_pypi_name(&row.name) {
+    if !valid_pypi_name(&row.name) || stable(&row.target).is_none() {
         return Err(crate::local("Geçersiz paket adı.", "Invalid package name.").into());
     }
     if read_uv_tool_version(home, &row.name).map(|v| v.to_string()).as_deref()
@@ -835,10 +870,11 @@ fn update_uv_tool(home: &Path, row: &Item) -> Result<String> {
     {
         return Err(crate::local("Paket sürümü değişti.", "Package version changed.").into());
     }
+    let spec = format!("{}=={}", row.name, row.target);
     let mut cmd = clean(&uv, home);
     cmd.env("UV_TOOL_DIR", home.join(".local/share/uv/tools"))
         .env("UV_TOOL_BIN_DIR", home.join(".local/bin"))
-        .args(["tool", "upgrade", &row.name]);
+        .args(["tool", "upgrade", &spec]);
     let out = crate::process::run_scan(cmd, "uv", Duration::from_secs(300))
         .map_err(|_| crate::local("Güncelleme doğrulanamadı.", "Could not verify update."))?;
     if !out.success() {
@@ -937,11 +973,11 @@ mod tests {
         let mut items = vec![];
         let mut errors = vec![];
         scan_opencode(h, &mut items, &mut errors);
-        assert!(errors.is_empty());
+        assert!(errors.is_empty(), "{errors:?}");
         assert_eq!(items[0].category, "ai");
         assert_eq!(items[0].current, "2.6.0");
         assert_eq!(items[0].target, "2.6.7");
-        assert!(update_opencode(h, &items[0]).is_ok());
+        update_opencode(h, &items[0]).unwrap();
         assert_eq!(fs::read_to_string(&state).unwrap().trim(), "2.6.7");
 
         // Yanlış sürüm üreten güncelleyici başarı sayılmaz.
@@ -1005,9 +1041,23 @@ mod tests {
         fs::write(&new_file, new_bytes).unwrap();
         let good_sha = sha256_file(&new_file).unwrap();
 
+        // /proc yoksa guvenli sekilde reddeder (fail-closed).
+        assert!(verify_and_replace_appimage(h, &target, &new_file, &good_sha).is_err());
+        assert_eq!(fs::read(&target).unwrap(), old_bytes);
+        fs::create_dir_all(h.join("mock-proc")).unwrap();
+
         // Yanlış SHA-256 reddedilir, hedef değişmez.
         assert!(verify_and_replace_appimage(h, &target, &new_file, &"0".repeat(64)).is_err());
         assert_eq!(fs::read(&target).unwrap(), old_bytes);
+
+        // Symlink ust dizindeki AppImage kabul edilmez.
+        let real_apps = h.join("real-apps");
+        fs::create_dir_all(&real_apps).unwrap();
+        let sym_home = h.join("sym-home");
+        fs::create_dir_all(&sym_home).unwrap();
+        std::os::unix::fs::symlink(&real_apps, sym_home.join("Applications")).unwrap();
+        fs::write(real_apps.join("T3-Code-x86_64.AppImage"), old_bytes).unwrap();
+        assert!(find_t3_appimage(&sym_home).is_none());
 
         // Çalışan süreç varsa engellenir.
         let proc_pid = h.join("mock-proc/99");
@@ -1020,6 +1070,14 @@ mod tests {
         fs::remove_dir_all(proc_pid).unwrap();
         verify_and_replace_appimage(h, &target, &new_file, &good_sha).unwrap();
         assert_eq!(fs::read(&target).unwrap(), new_bytes);
+
+        // ELF olmayan shell betigi native olarak reddedilir.
+        let sh_file = h.join("fake-cli");
+        fs::write(&sh_file, "#!/bin/sh\necho 1.0.0\n").unwrap();
+        assert!(!is_elf_file(&sh_file));
+        let elf_file = h.join("real-cli");
+        fs::write(&elf_file, b"\x7fELF\x02\x01\x01\x00").unwrap();
+        assert!(is_elf_file(&elf_file));
 
         // SHA256SUMS ayrıştırıcı.
         let sums = format!("{good_sha}  *T3-Code-0.2.0-x86_64.AppImage\n");
@@ -1044,7 +1102,7 @@ mod tests {
         write_exec(
             &uv,
             &format!(
-                "#!/bin/sh\nmv '{sp}/serena_agent-2.1.0.dist-info' '{sp}/serena_agent-2.2.0.dist-info'\n",
+                "#!/bin/sh\ntest \"$1\" = \"tool\" && test \"$2\" = \"upgrade\" && test \"$3\" = \"serena-agent==2.2.0\" || exit 2\nmv '{sp}/serena_agent-2.1.0.dist-info' '{sp}/serena_agent-2.2.0.dist-info'\n",
                 sp = sp.display()
             ),
         );

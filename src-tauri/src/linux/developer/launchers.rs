@@ -1,33 +1,101 @@
 //! Kullanıcı başlatıcıları (`~/.local/bin`, `~/bin`, `.desktop`) ile kurulu
 //! geliştirici araçlarını salt okunur eşleştirir. Betikler asla çalıştırılmaz;
-//! `source` / `.` satırları ve gizli ortam dosyaları kesinlikle okunmaz.
+//! gizli/yapılandırma dosyaları, `source` / `.` satırları ve symlink dizinler atlanır.
 
-use super::{nvm, support::read, Item};
+use super::{
+    nvm,
+    support::{exact, read},
+    Item,
+};
 use std::{
     fs,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
 struct LauncherEntry {
     name: String,
-    target: String,
+    targets: Vec<PathBuf>,
 }
 
-fn expand_home(token: &str, home: &Path) -> String {
-    let cleaned = token.trim_matches('"').trim_matches('\'');
-    let home_str = home.to_string_lossy();
-    if let Some(rest) = cleaned.strip_prefix("$HOME/") {
-        format!("{home_str}/{rest}")
-    } else if let Some(rest) = cleaned.strip_prefix("${HOME}/") {
-        format!("{home_str}/{rest}")
-    } else if let Some(rest) = cleaned.strip_prefix("~/") {
-        format!("{home_str}/{rest}")
+fn is_ignored_name(name: &str) -> bool {
+    if name.starts_with('.') {
+        return true;
+    }
+    let lower = name.to_ascii_lowercase();
+    lower.contains(".env")
+        || [
+            ".key", ".pem", ".p12", ".pfx", ".secret", ".token", ".json", ".toml", ".yml", ".yaml",
+            ".conf", ".cfg", ".ini",
+        ]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
+}
+
+fn split_shell_tokens(input: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut cur = String::new();
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let mut started = false;
+
+    for ch in input.chars() {
+        if escaped {
+            cur.push(ch);
+            escaped = false;
+            started = true;
+            continue;
+        }
+        if ch == '\\' && quote != Some('\'') {
+            escaped = true;
+            started = true;
+            continue;
+        }
+        if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            } else {
+                cur.push(ch);
+            }
+            started = true;
+            continue;
+        }
+        match ch {
+            '"' | '\'' => {
+                quote = Some(ch);
+                started = true;
+            }
+            c if c.is_whitespace() => {
+                if started {
+                    tokens.push(std::mem::take(&mut cur));
+                    started = false;
+                }
+            }
+            c => {
+                cur.push(c);
+                started = true;
+            }
+        }
+    }
+    if started {
+        tokens.push(cur);
+    }
+    tokens
+}
+
+fn expand_home(token: &str, home: &Path) -> PathBuf {
+    if let Some(rest) = token.strip_prefix("$HOME/") {
+        home.join(rest)
+    } else if let Some(rest) = token.strip_prefix("${HOME}/") {
+        home.join(rest)
+    } else if let Some(rest) = token.strip_prefix("~/") {
+        home.join(rest)
     } else {
-        cleaned.to_string()
+        PathBuf::from(token)
     }
 }
 
-fn extract_shell_exec_target(content: &str, home: &Path) -> Option<String> {
+fn extract_shell_exec_target(content: &str, home: &Path) -> Option<PathBuf> {
     if content.contains('\0') {
         return None;
     }
@@ -43,20 +111,20 @@ fn extract_shell_exec_target(content: &str, home: &Path) -> Option<String> {
         let Some(rest) = line.strip_prefix("exec ") else {
             continue;
         };
-        let mut iter = rest.split_whitespace().peekable();
-        while let Some(tok) = iter.peek().copied() {
+        let tokens = split_shell_tokens(rest);
+        let mut i = 0;
+        while i < tokens.len() {
+            let tok = tokens[i].as_str();
             if tok == "-a" {
-                iter.next();
-                iter.next();
+                i += 2;
                 continue;
             }
             if tok == "--" || tok.starts_with('-') {
-                iter.next();
+                i += 1;
                 continue;
             }
-            let target = expand_home(tok, home);
-            if !target.is_empty() {
-                return Some(target);
+            if !tok.is_empty() {
+                return Some(expand_home(tok, home));
             }
             break;
         }
@@ -64,21 +132,29 @@ fn extract_shell_exec_target(content: &str, home: &Path) -> Option<String> {
     None
 }
 
-fn extract_desktop_exec_target(content: &str, home: &Path) -> Option<String> {
+fn extract_desktop_exec_target(content: &str, home: &Path) -> Option<PathBuf> {
     if content.contains('\0') {
         return None;
     }
     for raw_line in content.lines() {
         let line = raw_line.trim();
         if let Some(rest) = line.strip_prefix("Exec=") {
-            let first = rest.split_whitespace().next()?;
-            let target = expand_home(first, home);
-            if !target.is_empty() {
-                return Some(target);
+            let first = split_shell_tokens(rest).into_iter().next()?;
+            if !first.is_empty() {
+                return Some(expand_home(&first, home));
             }
         }
     }
     None
+}
+
+fn push_with_canonical(out: &mut Vec<PathBuf>, p: PathBuf) {
+    if let Ok(canon) = p.canonicalize() {
+        if canon != p {
+            out.push(canon);
+        }
+    }
+    out.push(p);
 }
 
 fn collect_launchers(home: &Path) -> Vec<LauncherEntry> {
@@ -86,6 +162,9 @@ fn collect_launchers(home: &Path) -> Vec<LauncherEntry> {
     for dir_rel in [".local/bin", "bin", ".local/share/applications"] {
         let is_desktop = dir_rel.ends_with("applications");
         let dir = home.join(dir_rel);
+        if !exact(&dir) || !dir.is_dir() {
+            continue;
+        }
         for entry in fs::read_dir(&dir)
             .into_iter()
             .flatten()
@@ -93,23 +172,38 @@ fn collect_launchers(home: &Path) -> Vec<LauncherEntry> {
             .take(1024)
         {
             let name = entry.file_name().to_string_lossy().to_string();
-            if name.is_empty() || name.chars().any(char::is_control) {
+            if name.is_empty() || name.chars().any(char::is_control) || is_ignored_name(&name) {
                 continue;
             }
             let path = entry.path();
             if let Ok(link_target) = fs::read_link(&path) {
-                let resolved = path
-                    .canonicalize()
-                    .unwrap_or_else(|_| link_target.clone());
-                let text = format!(
-                    "{} {}",
-                    link_target.to_string_lossy(),
-                    resolved.to_string_lossy()
-                );
-                found.push(LauncherEntry { name, target: text });
+                let mut targets = Vec::new();
+                let absolute = if link_target.is_absolute() {
+                    link_target
+                } else {
+                    dir.join(link_target)
+                };
+                if let Ok(canon) = path.canonicalize() {
+                    targets.push(canon);
+                }
+                if !targets.contains(&absolute) {
+                    targets.push(absolute);
+                }
+                found.push(LauncherEntry { name, targets });
                 continue;
             }
-            if is_desktop && !name.ends_with(".desktop") {
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if !meta.is_file() || !exact(&path) {
+                continue;
+            }
+            if is_desktop {
+                if !name.ends_with(".desktop") {
+                    continue;
+                }
+            } else if meta.mode() & 0o111 == 0 {
+                // Çalıştırılabilir olmayan normal dosyalar (notlar, env/sır dosyaları) okunmaz.
                 continue;
             }
             let Some(content) = read(&path, 65536) else {
@@ -120,66 +214,71 @@ fn collect_launchers(home: &Path) -> Vec<LauncherEntry> {
             } else {
                 extract_shell_exec_target(&content, home)
             };
-            if let Some(target) = target {
-                found.push(LauncherEntry { name, target });
+            if let Some(target_path) = target {
+                let mut targets = Vec::new();
+                push_with_canonical(&mut targets, target_path);
+                found.push(LauncherEntry { name, targets });
             }
         }
     }
     found
 }
 
-fn matches_item(entry: &LauncherEntry, item: &Item, home: &Path) -> bool {
-    let target = entry.target.as_str();
-    if !item.install_path.is_empty() {
-        let install = Path::new(&item.install_path);
-        if target.contains(&item.install_path) {
+fn path_matches(candidate: &Path, expected: &Path) -> bool {
+    if candidate == expected {
+        return true;
+    }
+    if let Ok(canon) = expected.canonicalize() {
+        if candidate == canon {
             return true;
         }
-        if let Ok(canon) = install.canonicalize() {
-            let c_str = canon.to_string_lossy();
-            if target.contains(c_str.as_ref()) {
-                return true;
-            }
+    }
+    false
+}
+
+fn matches_item(entry: &LauncherEntry, item: &Item, home: &Path) -> bool {
+    if !item.install_path.is_empty() {
+        let install = Path::new(&item.install_path);
+        if entry.targets.iter().any(|t| path_matches(t, install)) {
+            return true;
         }
-        // AppImage wrapper betikleri (`t3`) bazen `APPIMAGE` veya dosya adını içerir.
         if item.source == "AppImage" {
-            if let Some(fname) = install.file_name().and_then(|s| s.to_str()) {
-                if target.contains(fname) {
+            if let Some(fname) = install.file_name() {
+                if entry.targets.iter().any(|t| t.file_name() == Some(fname)) {
                     return true;
                 }
             }
         }
     }
     if item.package_manager == "nvm" && !item.runtime.is_empty() {
-        let needle = format!("/versions/node/v{}/bin/", item.runtime);
-        if let Some(pos) = target.find(&needle) {
-            let after = &target[pos + needle.len()..];
-            let bin = after
-                .split([' ', '\t', '\n', '"', '\''])
-                .next()
-                .unwrap_or("");
-            if item.bin_names.iter().any(|b| b == bin) {
+        let suffix = PathBuf::from(format!(
+            ".nvm/versions/node/v{}/bin",
+            item.runtime
+        ));
+        for bin in &item.bin_names {
+            let expected_full = home.join(&suffix).join(bin);
+            let tail = PathBuf::from(format!("versions/node/v{}/bin/{bin}", item.runtime));
+            if entry
+                .targets
+                .iter()
+                .any(|t| path_matches(t, &expected_full) || t.ends_with(&tail))
+            {
                 return true;
             }
         }
     } else if !item.runtime_prefix.as_os_str().is_empty() && !item.bin_names.is_empty() {
         let prefix_bin = item.runtime_prefix.join("bin");
         for bin in &item.bin_names {
-            let full = prefix_bin.join(bin);
-            if target.contains(&full.to_string_lossy().to_string()) {
+            let expected = prefix_bin.join(bin);
+            if entry.targets.iter().any(|t| path_matches(t, &expected)) {
                 return true;
             }
         }
     }
-    let home_str = home.to_string_lossy();
     if !item.bin_names.is_empty() && item.source == "Native" {
         for bin in &item.bin_names {
-            let expected = PathBuf::from(home_str.as_ref())
-                .join(".local/bin")
-                .join(bin);
-            if entry.name == *bin
-                && target.contains(&expected.to_string_lossy().to_string())
-            {
+            let expected = home.join(".local/bin").join(bin);
+            if entry.name == *bin && entry.targets.iter().any(|t| path_matches(t, &expected)) {
                 return true;
             }
         }
@@ -220,7 +319,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     #[test]
-    fn maps_codex_wrapper_without_reading_sourced_env_file() {
+    fn maps_codex_wrapper_without_reading_secret_or_non_exec_files() {
         let tmp = Scratch::new(Path::new("/tmp")).unwrap();
         let home = &tmp.0;
         let secret_dir = home.join(".config/codex");
@@ -237,8 +336,50 @@ mod tests {
             home.display()
         );
         fs::write(&wrapper_path, exec_line).unwrap();
+        fs::set_permissions(&wrapper_path, fs::Permissions::from_mode(0o700)).unwrap();
+
+        // Benzer isimli baska bir arac yanlis eslesmemeli.
+        let other = bin_dir.join("codex-other-wrap");
+        fs::write(
+            &other,
+            format!(
+                "#!/bin/sh\nexec {}/.nvm/versions/node/v24.24.0/bin/codex-other \"$@\"\n",
+                home.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&other, fs::Permissions::from_mode(0o700)).unwrap();
+
+        // Gizli / .env / calistirilabilir olmayan dosyalar hic okunmaz.
+        let dot_env = bin_dir.join(".env");
+        fs::write(&dot_env, "exec /should/ignore\n").unwrap();
+        fs::set_permissions(&dot_env, fs::Permissions::from_mode(0o000)).unwrap();
+        let named_env = bin_dir.join("secrets.env");
+        fs::write(&named_env, "exec /should/ignore\n").unwrap();
+        fs::set_permissions(&named_env, fs::Permissions::from_mode(0o700)).unwrap();
+        let non_exec = bin_dir.join("notes");
+        fs::write(
+            &non_exec,
+            format!("exec {}/.nvm/versions/node/v24.24.0/bin/codex\n", home.display()),
+        )
+        .unwrap();
+        fs::set_permissions(&non_exec, fs::Permissions::from_mode(0o600)).unwrap();
+
+        // Symlink ust dizin reddedilir.
+        let outside = home.join("outside-bin");
+        fs::create_dir_all(&outside).unwrap();
+        let outside_wrap = outside.join("codex-linkdir");
+        fs::write(
+            &outside_wrap,
+            format!("exec {}/.nvm/versions/node/v24.24.0/bin/codex\n", home.display()),
+        )
+        .unwrap();
+        fs::set_permissions(&outside_wrap, fs::Permissions::from_mode(0o700)).unwrap();
+        std::os::unix::fs::symlink(&outside, home.join("bin")).unwrap();
 
         fs::write(bin_dir.join("binary-tool"), b"\x7fELF\x00exec /should/ignore").unwrap();
+        fs::set_permissions(bin_dir.join("binary-tool"), fs::Permissions::from_mode(0o700))
+            .unwrap();
 
         let claude_real = home.join(".local/share/claude/versions/2.1.358");
         fs::create_dir_all(claude_real.parent().unwrap()).unwrap();
@@ -275,6 +416,13 @@ mod tests {
         assert!(items[2].active);
         assert_eq!(items[2].launchers, vec!["claude"]);
 
+        // Tirnakli bosluklu yol ayristirmasi.
+        assert_eq!(
+            extract_shell_exec_target("exec \"$HOME/My Dir/bin/codex\" --flag\n", home),
+            Some(home.join("My Dir/bin/codex"))
+        );
+
         let _ = fs::set_permissions(&secret, fs::Permissions::from_mode(0o600));
+        let _ = fs::set_permissions(&dot_env, fs::Permissions::from_mode(0o600));
     }
 }

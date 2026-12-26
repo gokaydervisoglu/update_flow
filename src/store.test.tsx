@@ -143,6 +143,23 @@ function ChainProbe() {
         channel: "latest", change: "Patch", security: false, advisory: null,
         note: "", command: "demo", single: false,
       }])}>Aracı güncelle</button>
+      <button onClick={() => void runDeveloper([
+        {
+          id: "b-1", source: "npm", name: "alpha", current: "1.0.0", target: "1.0.1",
+          channel: "latest", change: "Patch", security: false, advisory: null,
+          note: "", command: "alpha", single: false,
+        },
+        {
+          id: "b-2", source: "npm", name: "beta", current: "1.0.0", target: "1.0.1",
+          channel: "latest", change: "Patch", security: false, advisory: null,
+          note: "", command: "beta", single: false,
+        },
+        {
+          id: "b-3", source: "npm", name: "gamma", current: "1.0.0", target: "1.0.1",
+          channel: "latest", change: "Patch", security: false, advisory: null,
+          note: "", command: "gamma", single: false,
+        },
+      ])}>Toplu güncelle</button>
       <span>{linuxAppsError}</span>
       <button onClick={() => { void refreshApt(); void refreshLinuxApps(); }}>İkisini tara</button>
       <span>APT {apt?.length} Snap {snap?.length} DEV {developer?.items.length ?? "null"}</span>
@@ -263,6 +280,28 @@ describe("StoreProvider", () => {
     expect(mocks.api.trackingRecordScan).toHaveBeenLastCalledWith(
       expect.objectContaining({ totalCount: 2, securityCount: 0, notify: true }),
     );
+  });
+
+  it("kısmi geliştirici tarama hatasını ok yerine partial kaydeder ve toplu hatada geçmişi doğru ayırır", async () => {
+    mocks.api.developerScan.mockResolvedValue({
+      items: [],
+      errors: ["OpenCode · Ağ hatası"],
+    });
+    await mountLinuxChain();
+    await act(async () => { fireEvent.click(screen.getByText("Takip tara")); });
+    expect(mocks.api.trackingRecordScan).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: "partial" }),
+    );
+
+    mocks.api.developerUpdate.mockRejectedValueOnce(
+      "alpha · npm — doğrulandı\nbeta · npm — hata Kalan işlemler başlatılmadı.",
+    );
+    await act(async () => { fireEvent.click(screen.getByText("Toplu güncelle")); });
+    expect(mocks.api.historyRecord).toHaveBeenCalledWith([
+      expect.objectContaining({ packageName: "alpha", status: "success" }),
+      expect.objectContaining({ packageName: "beta", status: "failed" }),
+      expect.objectContaining({ packageName: "gamma", status: "cancelled" }),
+    ]);
   });
 
   it("H1 tercihler okunamazsa toplu işlem başlamaz", async () => {

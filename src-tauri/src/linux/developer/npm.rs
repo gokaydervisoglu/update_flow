@@ -241,8 +241,98 @@ fn user_writable_dir(path: &Path) -> bool {
     meta.is_dir() && meta.uid() == uid && (meta.mode() & 0o200 != 0)
 }
 
-fn find_system_bin(candidates: &[PathBuf]) -> Option<PathBuf> {
-    candidates.iter().find(|p| exact(p) && p.is_file()).cloned()
+fn find_system_bin(home: &Path, candidates: &[PathBuf]) -> Option<PathBuf> {
+    let canon_home = home.canonicalize().ok();
+    for p in candidates {
+        let Ok(canon) = p.canonicalize() else {
+            continue;
+        };
+        if !canon.is_file() {
+            continue;
+        }
+        let trusted = canon.starts_with(Path::new("/usr/"))
+            || canon.starts_with(Path::new("/bin/"))
+            || canon_home
+                .as_deref()
+                .is_some_and(|ch| canon.starts_with(ch));
+        if trusted {
+            return Some(canon);
+        }
+    }
+    None
+}
+
+fn packages_in_pnpm(prefix: &Path) -> Result<Packages> {
+    let canon_prefix = prefix.canonicalize().map_err(|_| {
+        crate::local(
+            "Global paket dizini doğrulanamadı.",
+            "Could not verify global package directory.",
+        )
+    })?;
+    let dir = prefix.join("node_modules");
+    let mut names = vec![];
+    for entry in fs::read_dir(&dir)
+        .map_err(|_| crate::local("Paketler okunamadı.", "Could not read packages."))?
+    {
+        let e = entry.map_err(|_| crate::local("Paket okunamadı.", "Could not read package."))?;
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
+        if name.starts_with('@') {
+            for sub in fs::read_dir(dir.join(&name))
+                .map_err(|_| crate::local("Paketler okunamadı.", "Could not read packages."))?
+            {
+                let sub = sub.map_err(|_| crate::local("Paket okunamadı.", "Could not read package."))?;
+                let sub_name = sub.file_name().to_string_lossy().into_owned();
+                if !sub_name.starts_with('.') {
+                    names.push(format!("{name}/{sub_name}"));
+                }
+            }
+        } else {
+            names.push(name);
+        }
+    }
+    let mut map = Packages::new();
+    for name in names {
+        if !valid(&name) {
+            return Err(crate::local("Geçersiz paket adı.", "Invalid package name.").into());
+        }
+        let pkg_path = dir.join(&name);
+        let canon_pkg = pkg_path.canonicalize().map_err(|_| {
+            crate::local(
+                "Bağlantılı global paket doğrulanamadı.",
+                "Could not verify linked global package.",
+            )
+        })?;
+        if !canon_pkg.starts_with(&canon_prefix) || !canon_pkg.is_dir() {
+            return Err(crate::local(
+                "Bağlantılı global paket algılandı.",
+                "Found a linked global package.",
+            )
+            .into());
+        }
+        let m: Value = serde_json::from_str(
+            &read(&canon_pkg.join("package.json"), 1024 * 1024).ok_or(crate::local(
+                "Paket kaydı okunamadı.",
+                "Could not read package record.",
+            ))?,
+        )
+        .map_err(|_| crate::local("Geçersiz paket kaydı.", "Invalid package record."))?;
+        if m["name"] != name {
+            return Err(crate::local(
+                "Paket adı ile dizin uyuşmuyor.",
+                "Package name does not match directory.",
+            )
+            .into());
+        }
+        let v = m["version"].as_str().and_then(stable).ok_or(crate::local(
+            "Kararlı paket sürümü okunamadı.",
+            "Could not read stable package version.",
+        ))?;
+        map.insert(name, v.to_string());
+    }
+    Ok(map)
 }
 
 fn scan_prefix_packages(
@@ -257,7 +347,11 @@ fn scan_prefix_packages(
     items: &mut Vec<Item>,
     errors: &mut Vec<String>,
 ) {
-    let set = match packages_in(modules_dir) {
+    let set = match if package_manager == "pnpm" {
+        packages_in_pnpm(prefix)
+    } else {
+        packages_in(modules_dir)
+    } {
         Ok(m) => m,
         Err(e) => {
             if !only_ai {
@@ -266,9 +360,7 @@ fn scan_prefix_packages(
             return;
         }
     };
-    let writable = package_manager != "npm"
-        || prefix.starts_with(Path::new("/usr/local")) && user_writable_dir(modules_dir)
-        || !prefix.starts_with(Path::new("/usr/local"));
+    let writable = user_writable_dir(modules_dir);
     for (name, current) in &set {
         if only_ai && !is_ai_package(name) {
             continue;
@@ -408,12 +500,15 @@ fn scan_extra_prefixes(
 
     let pnpm_global = home.join(".local/share/pnpm/global/5");
     if pnpm_global.join("node_modules").is_dir() {
-        let has_pnpm = find_system_bin(&[
-            home.join(".local/share/pnpm/pnpm"),
-            home.join(".local/bin/pnpm"),
-            PathBuf::from("/usr/local/bin/pnpm"),
-            PathBuf::from("/usr/bin/pnpm"),
-        ])
+        let has_pnpm = find_system_bin(
+            home,
+            &[
+                home.join(".local/share/pnpm/pnpm"),
+                home.join(".local/bin/pnpm"),
+                PathBuf::from("/usr/local/bin/pnpm"),
+                PathBuf::from("/usr/bin/pnpm"),
+            ],
+        )
         .is_some();
         candidates.push((
             pnpm_global.clone(),
@@ -667,7 +762,7 @@ fn update_extra_npm(home: &Path, row: &Item) -> Result<String> {
         return Err(crate::local("npm yolu değişti.", "npm path changed.").into());
     }
     let modules_dir = prefix.join("lib/node_modules");
-    if prefix.starts_with(Path::new("/usr/local")) && !user_writable_dir(&modules_dir) {
+    if !user_writable_dir(&modules_dir) {
         return Err(crate::local(
             "Dizin mevcut kullanıcıya yazılabilir değil.",
             "Directory is not writable by the current user.",
@@ -684,10 +779,13 @@ fn update_extra_npm(home: &Path, row: &Item) -> Result<String> {
         install(&tmp.0, &prefix, &row.name, &row.target)?;
     } else {
         compatible(&row.name, &row.target)?;
-        let npm_bin = find_system_bin(&[
-            PathBuf::from("/usr/bin/npm"),
-            PathBuf::from("/usr/local/bin/npm"),
-        ])
+        let npm_bin = find_system_bin(
+            home,
+            &[
+                PathBuf::from("/usr/bin/npm"),
+                PathBuf::from("/usr/local/bin/npm"),
+            ],
+        )
         .ok_or(crate::local("npm bulunamadı.", "npm not found."))?;
         let mut c = clean(&npm_bin, tmp.0.as_path());
         c.current_dir(&tmp.0)
@@ -733,6 +831,13 @@ fn update_bun(home: &Path, row: &Item) -> Result<String> {
     if !exact(&bun) || !bun.is_file() || !exact(&modules_dir) {
         return Err(crate::local("Bun yolu değişti.", "Bun path changed.").into());
     }
+    if !user_writable_dir(&modules_dir) {
+        return Err(crate::local(
+            "Dizin mevcut kullanıcıya yazılabilir değil.",
+            "Directory is not writable by the current user.",
+        )
+        .into());
+    }
     let before = packages_in(&modules_dir)?;
     if before.get(&row.name) != Some(&row.current) {
         return Err(crate::local("Paket sürümü değişti.", "Package version changed.").into());
@@ -755,19 +860,29 @@ fn update_bun(home: &Path, row: &Item) -> Result<String> {
 }
 
 fn update_pnpm(home: &Path, row: &Item) -> Result<String> {
-    let pnpm = find_system_bin(&[
-        home.join(".local/share/pnpm/pnpm"),
-        home.join(".local/bin/pnpm"),
-        PathBuf::from("/usr/local/bin/pnpm"),
-        PathBuf::from("/usr/bin/pnpm"),
-    ])
+    let pnpm = find_system_bin(
+        home,
+        &[
+            home.join(".local/share/pnpm/pnpm"),
+            home.join(".local/bin/pnpm"),
+            PathBuf::from("/usr/local/bin/pnpm"),
+            PathBuf::from("/usr/bin/pnpm"),
+        ],
+    )
     .ok_or(crate::local("pnpm bulunamadı.", "pnpm not found."))?;
     let prefix = row.runtime_prefix.clone();
     let modules_dir = prefix.join("node_modules");
     if !exact(&modules_dir) {
         return Err(crate::local("pnpm yolu değişti.", "pnpm path changed.").into());
     }
-    let before = packages_in(&modules_dir)?;
+    if !user_writable_dir(&modules_dir) {
+        return Err(crate::local(
+            "Dizin mevcut kullanıcıya yazılabilir değil.",
+            "Directory is not writable by the current user.",
+        )
+        .into());
+    }
+    let before = packages_in_pnpm(&prefix)?;
     if before.get(&row.name) != Some(&row.current) {
         return Err(crate::local("Paket sürümü değişti.", "Package version changed.").into());
     }
@@ -777,7 +892,7 @@ fn update_pnpm(home: &Path, row: &Item) -> Result<String> {
         .args(["add", "-g", "--ignore-scripts"])
         .arg(format!("{}@{}", row.name, row.target));
     run(c, 180)?;
-    let after = packages_in(&modules_dir)?;
+    let after = packages_in_pnpm(&prefix)?;
     if after.get(&row.name) != Some(&row.target) {
         return Err(crate::local(
             "Paket sürümü doğrulanamadı.",
@@ -875,6 +990,72 @@ mod tests {
         assert_eq!(gemini.package_manager, "bun");
         assert_eq!(gemini.target, "0.11.0");
         assert!(gemini.apply.is_some());
+    }
+
+    #[test]
+    fn pnpm_linked_packages_and_readonly_prefix_guard() {
+        let tmp = Scratch::new(Path::new("/tmp")).unwrap();
+        let h = &tmp.0;
+        let prefix = h.join(".local/share/pnpm/global/5");
+        let store_pkg = prefix.join("node_modules/.pnpm/@openai+codex@0.177.4/node_modules/@openai/codex");
+        fs::create_dir_all(&store_pkg).unwrap();
+        fs::write(
+            store_pkg.join("package.json"),
+            r#"{"name":"@openai/codex","version":"0.177.4","bin":{"codex":"bin/codex.js"}}"#,
+        )
+        .unwrap();
+        let scope_dir = prefix.join("node_modules/@openai");
+        fs::create_dir_all(&scope_dir).unwrap();
+        std::os::unix::fs::symlink(&store_pkg, scope_dir.join("codex")).unwrap();
+
+        let pkgs = packages_in_pnpm(&prefix).unwrap();
+        assert_eq!(pkgs.get("@openai/codex").map(String::as_str), Some("0.177.4"));
+
+        // Prefix disina kacan symlink reddedilir.
+        let outside = h.join("outside-pkg");
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(
+            outside.join("package.json"),
+            r#"{"name":"prettier","version":"3.0.0"}"#,
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(&outside, prefix.join("node_modules/prettier")).unwrap();
+        assert!(packages_in_pnpm(&prefix).is_err());
+        fs::remove_file(prefix.join("node_modules/prettier")).unwrap();
+
+        // Salt okunur prefixte guncelleme kapali kalir.
+        let ro_prefix = h.join("ro-prefix");
+        let ro_mod = ro_prefix.join("lib/node_modules");
+        let ro_pkg = ro_mod.join("@openai/codex");
+        fs::create_dir_all(&ro_pkg).unwrap();
+        fs::write(
+            ro_pkg.join("package.json"),
+            r#"{"name":"@openai/codex","version":"0.177.4"}"#,
+        )
+        .unwrap();
+        super::super::support::fixture(
+            "https://registry.npmjs.org/@openai%2fcodex/latest",
+            r#"{"name":"@openai/codex","version":"0.180.0"}"#,
+        );
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&ro_mod, fs::Permissions::from_mode(0o500)).unwrap();
+        let mut ro_items = vec![];
+        let mut ro_errors = vec![];
+        scan_prefix_packages(
+            &ro_prefix,
+            &ro_mod,
+            "npm · ro",
+            "npm",
+            true,
+            true,
+            "npm install -g",
+            Some(update_extra_npm),
+            &mut ro_items,
+            &mut ro_errors,
+        );
+        fs::set_permissions(&ro_mod, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(ro_items.len(), 1);
+        assert!(ro_items[0].apply.is_none());
     }
     #[test]
     fn runtime_differences() {

@@ -19,7 +19,12 @@ pub fn scan(home: &Path, items: &mut Vec<Item>) -> Result<()> {
         if let Ok(m) = serde_json::from_str::<Value>(&data) {
             for (name, key) in [("Flutter", "flutterVersion"), ("Dart", "dartSdkVersion")] {
                 if let Some(v) = m[key].as_str() {
-                    add(items, name, "Flutter SDK", v)
+                    add(items, name, "Flutter SDK", v);
+                    if let Some(last) = items.last_mut() {
+                        if last.name == name && last.source == "Flutter SDK" {
+                            last.skip_key = format!("dev:flutter:{}", name.to_ascii_lowercase());
+                        }
+                    }
                 }
             }
         }
@@ -39,7 +44,12 @@ pub fn scan(home: &Path, items: &mut Vec<Item>) -> Result<()> {
             .and_then(|s| s.strip_prefix("cpython-"))
             .and_then(|s| s.split('-').next())
         {
-            add(items, "Python", "uv", v)
+            add(items, "Python", "uv", v);
+            if let Some(last) = items.last_mut() {
+                if last.name == "Python" && last.source == "uv" {
+                    last.skip_key = format!("dev:uv:python:{v}");
+                }
+            }
         }
     }
     for e in fs::read_dir(home.join(".rustup/toolchains"))
@@ -68,7 +78,9 @@ pub fn scan(home: &Path, items: &mut Vec<Item>) -> Result<()> {
                 };
                 if stable(v).is_some() {
                     add(items, "Rust", source, v);
-                    items.last_mut().unwrap().runtime = channel.to_string_lossy().into_owned();
+                    let last = items.last_mut().unwrap();
+                    last.runtime = channel.to_string_lossy().into_owned();
+                    last.skip_key = format!("dev:rustup:{}", last.runtime);
                 }
             }
         }

@@ -281,6 +281,7 @@ export function DeveloperToolsView() {
             )}
             onClick={() => {
               setTabChoice(tab.id);
+              setSelected([]);
               setPlan([]);
             }}
           >

@@ -116,6 +116,7 @@ pub fn scan(home: &Path, items: &mut Vec<Item>) -> Result<()> {
                 crate::local("Yönetici", "Manager"),
                 &version.to_string(),
             );
+            manager.skip_key = "dev:nvm:manager".into();
             manager.note = crate::local(
                 "Node.js kurulumlarından ayrı izlenir.",
                 "Tracked separately from Node.js installations.",
@@ -137,6 +138,7 @@ fn inventory(
     let default = read(&home.join(".nvm/alias/default"), 128).unwrap_or_default();
     for v in all {
         let mut row = Item::new("Node.js", "NVM", &v.to_string());
+        row.skip_key = format!("dev:nvm:node:{v}");
         let pinned = launchers(home, &row.current);
         if default.trim().trim_start_matches('v') == row.current {
             row.is_default = true;
@@ -494,6 +496,9 @@ mod tests {
         );
         assert!(rows[0].command.is_empty());
         assert_eq!(rows[0].target, "24.24.0");
+        assert_eq!(rows[0].skip_key, "dev:nvm:node:24.11.0");
+        assert_eq!(rows[1].skip_key, "dev:nvm:node:24.24.0");
+        assert_ne!(rows[0].skip_key, rows[1].skip_key);
         assert!(rows[1].target.is_empty() && rows[2].target.is_empty());
         assert_eq!(read(&h.join(".nvm/alias/default"), 128).unwrap(), "24.11.0");
     }

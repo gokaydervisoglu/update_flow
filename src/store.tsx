@@ -996,18 +996,44 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
       pushLog(line, "error");
       setActivity({ source, stage: t("operationIncomplete"), state: "failed" });
       setDeveloperResult(line);
+      const resultLines = errMsg.split("\n").filter(Boolean);
+      const matchedOrder =
+        resultLines.length > 0 &&
+        resultLines.length <= rows.length &&
+        resultLines.every((entry, idx) =>
+          entry.startsWith(`${rows[idx].name} · ${rows[idx].source} —`),
+        );
       api.historyRecord?.(
-        rows.map((r, idx) => ({
-          id: `dev-fail-${nowSec}-${idx}-${r.id}`,
-          timestamp: nowSec,
-          source: r.source,
-          packageId: developerSkipId(r),
-          packageName: r.name,
-          fromVersion: r.current,
-          toVersion: r.target || t("latestVersionOnThisChannel"),
-          status: "failed" as const,
-          message: errMsg,
-        })),
+        rows.map((r, idx) => {
+          if (matchedOrder) {
+            const failIdx = resultLines.length - 1;
+            const status =
+              idx < failIdx ? "success" : idx === failIdx ? "failed" : "cancelled";
+            return {
+              id: `dev-${status}-${nowSec}-${idx}-${r.id}`,
+              timestamp: nowSec,
+              source: r.source,
+              packageId: developerSkipId(r),
+              packageName: r.name,
+              fromVersion: r.current,
+              toVersion: r.target || t("latestVersionOnThisChannel"),
+              status,
+              message:
+                idx <= failIdx ? resultLines[idx] : t("notStartedAfterFailure"),
+            };
+          }
+          return {
+            id: `dev-fail-${nowSec}-${idx}-${r.id}`,
+            timestamp: nowSec,
+            source: r.source,
+            packageId: developerSkipId(r),
+            packageName: r.name,
+            fromVersion: r.current,
+            toVersion: r.target || t("latestVersionOnThisChannel"),
+            status: "failed" as const,
+            message: errMsg,
+          };
+        }),
       )?.then(setHistory).catch(() => {});
     } finally {
       upgradingRef.current = false;
@@ -1230,8 +1256,12 @@ const StoreInner = memo(function StoreInner({ children }: { children: ReactNode 
           trackDev ? refreshDeveloper().catch(() => null) : Promise.resolve(null),
         ]);
         const expected = trackDev ? 3 : 2;
-        const okCount = (aptRes ? 1 : 0) + (snapRes ? 1 : 0) + (devRes ? 1 : 0);
-        const status = okCount === expected ? "ok" : okCount > 0 ? "partial" : "failed";
+        const devOk = devRes !== null && devRes.errors.length === 0;
+        const devHasPartial = devRes !== null && devRes.errors.length > 0;
+        const okCount = (aptRes ? 1 : 0) + (snapRes ? 1 : 0) + (trackDev && devOk ? 1 : 0);
+        const anyData = Boolean(aptRes || snapRes || (trackDev && devRes && devRes.items.length > 0));
+        const status =
+          okCount === expected ? "ok" : okCount > 0 || devHasPartial || anyData ? "partial" : "failed";
         const devVisibleUpdates = (devRes?.items ?? []).filter((item) => {
           if (!isDeveloperUpdateRow(item)) return false;
           const entry = skippedByIdRef.current.get(developerSkipId(item));
