@@ -9,13 +9,15 @@
 
 UpdateFlow, Windows ve Debian tabanlı Linux için ücretsiz bir masaüstü güncelleme yöneticisidir. Bekleyen güncellemeleri tek pencerede gösterir, seçtiklerinizi tek izinle sırayla kurar ve çalıştırdığı her komutu günlüğe yazar.
 
-![Örnek paketlerle Linux'ta UpdateFlow genel bakış ekranı](docs/overview.en.png)
+![UpdateFlow v0.18.0 genel bakış ekranı — Linux, güvenlik ve AI araçları güncellemeleri](docs/overview.tr.png)
 
 | Platform | Neler yapabilirsiniz |
 | --- | --- |
 | Windows | winget ile uygulamaları güncelleyin, paketleri askıya alın ya da atlayın, Windows Update sonuçlarını görün ve kurmak için Ayarlar'ı açın, GPU sürücüsünü kontrol edip NVIDIA App'i açın. |
 | Linux | Masaüstü uygulamalarını, APT sistem paketlerini (güvenlik güncellemeleri işaretli) ve Snap paketlerini güncelleyin. Paketleri kaynağa göre atlayın. Geliştirici araçlarını ayrıca yönetin. |
 | İkisi de | İlerlemeyi canlı günlükte izleyin, aynı işi yapan terminal komutunu kopyalayın, tanı çalıştırıp JSON raporu kaydedin. |
+
+![UpdateFlow ekran görüntüleri kolajı: AI ve kodlama ortamları, Windows WinGet uygulamaları, Linux APT güvenlik güncellemeleri ve özelleştirilebilir açık/koyu temalar](docs/collage.tr.png)
 
 Bu sayfa `main` dalını anlatır. Yayınlanmış sürümlerde bazı özellikler henüz olmayabilir.
 

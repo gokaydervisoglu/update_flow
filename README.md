@@ -9,13 +9,15 @@
 
 UpdateFlow is a free desktop update manager for Windows and Debian-based Linux. It shows available updates in one window, installs the ones you pick in order with a single approval, and logs every command it runs.
 
-![UpdateFlow overview on Linux with sample packages](docs/overview.en.png)
+![UpdateFlow v0.18.0 overview on Linux with security and AI tool updates](docs/overview.en.png)
 
 | Platform | What you can do |
 | --- | --- |
 | Windows | Update apps with WinGet, pin or skip packages, see Windows Update results and open Settings to install them, check GPU drivers and open NVIDIA App. |
 | Linux | Update desktop apps, APT system packages (security updates marked) and Snap packages. Skip packages by source. Manage developer tools separately. |
 | Both | Follow progress in the live log, copy the matching terminal command, run diagnostics and save a JSON report. |
+
+![UpdateFlow screenshots collage: AI & coding environments, Windows WinGet apps, Linux APT security updates, and customizable light/dark themes](docs/collage.en.png)
 
 This page describes the `main` branch. Published builds may have fewer features.
 
